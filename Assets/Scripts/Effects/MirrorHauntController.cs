@@ -13,8 +13,6 @@ namespace Canal420.Effects
 {
     public class MirrorHauntController : MonoBehaviour
     {
-        private const int ReflectionWidth = 512;
-
         [Header("Aparição 3D Real na Porta do Banheiro (Dia 2)")]
         [SerializeField] private GameObject doorwayApparitionObject;
         [SerializeField] private Renderer mirrorGlassRenderer;
@@ -25,8 +23,9 @@ namespace Canal420.Effects
         private RenderTexture reflectionRT;
         private Material runtimeMirrorMaterial;
         private readonly Plane[] mainFrustumPlanes = new Plane[6];
-        private int lastRtWidth = 0;
-        private int lastRtHeight = 0;
+        private Vector3 lastMirrorEye;
+        private float nextMirrorRefresh;
+        private bool mirrorWasVisible;
 
         private Light bathroomSconceLight = null;
         private Light bathroomCeilingLight = null;
@@ -243,7 +242,7 @@ namespace Canal420.Effects
         {
             if (isRunningSequence) return;
             if (Application.isPlaying && !isActiveAndEnabled) return;
-            if ((DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded)) || ObjectiveHUD.IsBlockingModalOpen)
+            if ((DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded)) || ObjectiveHUD.IsGameplayInputSuppressed)
                 return;
 
             if (activeDay == GameDay.Day2)
@@ -262,7 +261,12 @@ namespace Canal420.Effects
             if (!Application.isPlaying) return;
 
             Camera mainCam = Camera.main;
-            if (mainCam == null) return;
+            if (mainCam == null || ObjectiveHUD.IsGameplayInputSuppressed)
+            {
+                if (reflectionCamera != null && reflectionCamera.enabled) reflectionCamera.enabled = false;
+                RestoreBathroomDoorOverrideIfNeeded();
+                return;
+            }
 
             UpdatePlanarMirrorCamera(mainCam);
             UpdateDoorwayApparitionTurnVanish(mainCam);
@@ -436,7 +440,7 @@ namespace Canal420.Effects
 
         private IEnumerator ShowMirrorDoorDiscrepancyThoughtRoutine(bool doorWasPhysicallyClosed)
         {
-            yield return new WaitForSeconds(0.42f);
+            yield return NarrativeTime.Wait(0.42f);
             if ((activeDay == GameDay.Day2 || activeDay == GameDay.Day3)
                 && (DayManager.Instance == null || !DayManager.Instance.IsTransitioning))
             {
@@ -468,21 +472,23 @@ namespace Canal420.Effects
             EnsureMirrorRendererReference();
             if (mirrorGlassRenderer == null) return;
 
-            EnsureReflectionTextureMatchesAspect(mainCam.aspect);
+            EnsureReflectionTexture();
             if (reflectionCamera == null || reflectionRT == null)
             {
                 EnsurePlanarReflectionRig();
             }
             if (reflectionCamera == null || reflectionRT == null) return;
 
-            // Pause, day transitions, Day 4 epilogue, or demo end never need live mirror rendering.
+            // Pause, main menu, day transitions, Day 4 epilogue, or demo end never need live mirror rendering.
             bool blockedByGameState = Time.timeScale <= 0.001f
+                || MainMenuUI.IsAnyOpen
                 || (DayManager.Instance != null &&
                     (DayManager.Instance.IsTransitioning ||
                      DayManager.Instance.IsDemoEnded ||
                      DayManager.Instance.CurrentDay == GameDay.Day4_Prelude));
             if (blockedByGameState)
             {
+                mirrorWasVisible = false;
                 if (reflectionCamera.enabled) reflectionCamera.enabled = false;
                 return;
             }
@@ -505,11 +511,22 @@ namespace Canal420.Effects
 
             if (!shouldRender)
             {
+                mirrorWasVisible = false;
                 if (reflectionCamera.enabled) reflectionCamera.enabled = false;
                 return;
             }
 
-            if (!reflectionCamera.enabled) reflectionCamera.enabled = true;
+            // Retain live parallax and every haunting frame. A stationary mirror still updates steam
+            // and lighting, without submitting another full camera for each idle player frame.
+            bool moving = (camPos - lastMirrorEye).sqrMagnitude > 0.000001f;
+            bool animate = isRunningSequence || doorwayApparitionActive || isMirrorDoorDiscrepancyArmed ||
+                (cachedFlashlight != null && cachedFlashlight.IsLightOn);
+            bool refresh = !mirrorWasVisible || moving || animate || Time.unscaledTime >= nextMirrorRefresh;
+            mirrorWasVisible = true;
+            if (reflectionCamera.enabled != refresh) reflectionCamera.enabled = refresh;
+            if (!refresh) return;
+            lastMirrorEye = camPos;
+            nextMirrorRefresh = Time.unscaledTime + 1f / 20f;
             SyncReflectionCameraToMain(mainCam);
         }
 
@@ -593,75 +610,50 @@ namespace Canal420.Effects
             if (reflectionCamera == null || mirrorGlassRenderer == null || mainCam == null)
                 return;
 
-            Vector3 camPos = mainCam.transform.position;
-            Vector3 mirrorPos = mirrorGlassRenderer.transform.position;
-            Vector3 mirrorNormal = -transform.forward;
+            // The glass is a box. Use its front surface as the window into the reflected room.
+            // Its asymmetric frustum depends on the eye position alone, even when looking obliquely.
+            Transform pane = mirrorGlassRenderer.transform;
+            Vector3 normal = -pane.forward;
+            Vector3 halfSize = pane.lossyScale * 0.5f;
+            Vector3 center = pane.position + normal * halfSize.z;
+            Vector3 eye = mainCam.transform.position;
+            Vector3 virtualEye = center + Vector3.Reflect(eye - center, normal);
+            Vector3 toPane = center - virtualEye;
+            float distance = Mathf.Max(0.01f, Vector3.Dot(toPane, normal));
+            float near = distance + 0.006f;
+            float scale = near / distance;
+            float x = Vector3.Dot(toPane, -pane.right);
+            float y = Vector3.Dot(toPane, pane.up);
+            float far = distance + 12f;
 
-            // Exact positive-determinant virtual reflection camera:
-            // Reflects position, forward, and up across the mirror front glass surface (offset 4mm from center).
-            // Because Right = Up x Forward flips sign under reflection, PlanarMirror.shader flips screenUV.x
-            // to reproduce the exact planar mirror perspective from inside OR outside the bathroom.
-            Vector3 planeOrigin = mirrorPos + mirrorNormal * 0.004f;
-            Vector3 mirroredPos = planeOrigin + Vector3.Reflect(camPos - planeOrigin, mirrorNormal);
-            Vector3 mirroredFwd = Vector3.Reflect(mainCam.transform.forward, mirrorNormal).normalized;
-            Vector3 mirroredUp = Vector3.Reflect(mainCam.transform.up, mirrorNormal).normalized;
-
-            reflectionCamera.transform.SetPositionAndRotation(
-                mirroredPos,
-                Quaternion.LookRotation(mirroredFwd, mirroredUp)
-            );
-
-            reflectionCamera.ResetProjectionMatrix();
-            reflectionCamera.fieldOfView = mainCam.fieldOfView;
-            reflectionCamera.aspect = mainCam.aspect;
-            reflectionCamera.nearClipPlane = mainCam.nearClipPlane;
-            reflectionCamera.farClipPlane = 28f;
-
-            // Oblique near clip plane aligned just in front of the mirror frame so Parede_Norte & frame never occlude reflection
-            Vector3 clipPointWorld = planeOrigin + mirrorNormal * 0.012f;
-            Vector3 cpos = reflectionCamera.worldToCameraMatrix.MultiplyPoint(clipPointWorld);
-            Vector3 cnormal = reflectionCamera.worldToCameraMatrix.MultiplyVector(mirrorNormal).normalized;
-            Vector4 clipPlane = new Vector4(cnormal.x, cnormal.y, cnormal.z, -Vector3.Dot(cpos, cnormal));
-            reflectionCamera.projectionMatrix = reflectionCamera.CalculateObliqueMatrix(clipPlane);
+            reflectionCamera.transform.SetPositionAndRotation(virtualEye, Quaternion.LookRotation(normal, pane.up));
+            reflectionCamera.nearClipPlane = near;
+            reflectionCamera.farClipPlane = far;
+            reflectionCamera.projectionMatrix = Matrix4x4.Frustum(
+                (x - halfSize.x) * scale, (x + halfSize.x) * scale,
+                (y - halfSize.y) * scale, (y + halfSize.y) * scale, near, far);
         }
 
-        private void EnsureReflectionTextureMatchesAspect(float aspect)
+        private void EnsureReflectionTexture()
         {
             if (!Application.isPlaying) return;
-            float clampedAspect = Mathf.Clamp(aspect, 0.75f, 2.6f);
-            int targetW = ReflectionWidth;
-            int targetH = Mathf.Clamp(Mathf.RoundToInt(ReflectionWidth / clampedAspect), 224, 512);
-            // Round to multiple of 4 for clean GPU alignment
-            targetH = Mathf.Max(224, (targetH / 4) * 4);
-
-            if (reflectionRT != null && lastRtWidth == targetW && lastRtHeight == targetH)
-                return;
-
             if (reflectionRT != null)
             {
-                if (reflectionCamera != null) reflectionCamera.targetTexture = null;
-                reflectionRT.Release();
-                Destroy(reflectionRT);
-                reflectionRT = null;
+                if (!reflectionRT.IsCreated()) reflectionRT.Create();
+                return;
             }
 
-            reflectionRT = new RenderTexture(targetW, targetH, 16, RenderTextureFormat.DefaultHDR);
-            reflectionRT.name = "RT_Espelho_Banheiro";
-            reflectionRT.filterMode = FilterMode.Bilinear;
-            reflectionRT.wrapMode = TextureWrapMode.Clamp;
-            reflectionRT.useMipMap = false;
+            // All pixels cover the 0.764 x 0.824 m pane regardless of screen resolution.
+            reflectionRT = new RenderTexture(352, 380, 24, RenderTextureFormat.DefaultHDR)
+            {
+                name = "RT_Espelho_Banheiro",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                useMipMap = false
+            };
             reflectionRT.Create();
-            lastRtWidth = targetW;
-            lastRtHeight = targetH;
-
-            if (reflectionCamera != null)
-            {
-                reflectionCamera.targetTexture = reflectionRT;
-            }
-            if (runtimeMirrorMaterial != null)
-            {
-                runtimeMirrorMaterial.SetTexture(ReflectionTexProp, reflectionRT);
-            }
+            if (reflectionCamera != null) reflectionCamera.targetTexture = reflectionRT;
+            if (runtimeMirrorMaterial != null) runtimeMirrorMaterial.SetTexture(ReflectionTexProp, reflectionRT);
         }
 
         private void UpdateDoorwayApparitionTurnVanish(Camera mainCam)
@@ -689,7 +681,8 @@ namespace Canal420.Effects
             float dotMirror = Vector3.Dot(camFwd, toMirror);
 
             // Confirm player actually looked up into the mirror while the figure stood motionless behind them
-            if (dotMirror > 0.50f && doorwayApparitionAge >= 0.10f)
+            if (dotMirror > 0.50f && doorwayApparitionAge >= 0.10f &&
+                reflectionCamera != null && reflectionCamera.enabled)
             {
                 playerSawApparitionInMirror = true;
             }
@@ -715,7 +708,7 @@ namespace Canal420.Effects
 
         private IEnumerator ShowEmptyDoorwayReactionRoutine()
         {
-            yield return new WaitForSeconds(0.55f);
+            yield return NarrativeTime.Wait(0.55f);
             if (activeDay == GameDay.Day2 && (DayManager.Instance == null || !DayManager.Instance.IsTransitioning))
             {
                 if (InteractionSystem.Instance != null)
@@ -774,8 +767,7 @@ namespace Canal420.Effects
 
             if (reflectionRT == null)
             {
-                float initialAspect = Camera.main != null ? Camera.main.aspect : (16f / 9f);
-                EnsureReflectionTextureMatchesAspect(initialAspect);
+                EnsureReflectionTexture();
             }
 
             if (reflectionCamera == null)
@@ -804,6 +796,9 @@ namespace Canal420.Effects
                 {
                     urpData = camGo.AddComponent<UniversalAdditionalCameraData>();
                 }
+                reflectionCamera.cullingMask = AtmosphericParticlesController.ReflectionMask;
+                urpData.requiresColorOption = CameraOverrideOption.Off;
+                urpData.requiresDepthOption = CameraOverrideOption.Off;
                 urpData.renderPostProcessing = false;
                 urpData.renderShadows = true;
             }

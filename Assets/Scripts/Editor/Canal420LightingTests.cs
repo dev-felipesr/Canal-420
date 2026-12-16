@@ -27,7 +27,7 @@ namespace Canal420.EditorTools
     [TestFixture]
     public class Canal420LightingTests
     {
-        private const string SessionKey = "Canal420_LightingTests_Verified_v60";
+        private const string SessionKey = "Canal420_LightingTests_Verified_v71";
         private static int pendingRebuildRetries = 10;
 
         static Canal420LightingTests()
@@ -109,7 +109,10 @@ namespace Canal420.EditorTools
                     }
                 }
             }
-            if (casa.transform.Find("Greybox_Arquitetura_v47") == null || !phase3SceneBuilt || !phase4SceneBuilt || !audioReady || wiredTv == null || probes == null || probes.Length != 8 || probes[0] == null)
+            Transform ovenPlateCheckTr = FindChildRecursive(casa.transform, "Prato_Tampado_Forno");
+            BoxCollider ovenPlateCheckCol = ovenPlateCheckTr != null ? ovenPlateCheckTr.GetComponent<BoxCollider>() : null;
+            bool m4CollidersReady = ovenPlateCheckCol != null && ovenPlateCheckCol.enabled && !ovenPlateCheckCol.isTrigger;
+            if (casa.transform.Find("Greybox_Arquitetura_v53") == null || !phase3SceneBuilt || !phase4SceneBuilt || !m4CollidersReady || !audioReady || wiredTv == null || probes == null || probes.Length != 8 || probes[0] == null)
             {
                 if (pendingRebuildRetries-- > 0)
                 {
@@ -122,9 +125,22 @@ namespace Canal420.EditorTools
             RunAllSuiteAndValidators(fromAutoHook: true);
         }
 
+        [OneTimeSetUp]
+        public void EnsureSampleSceneLoadedForTests()
+        {
+            if (GameObject.Find("Casa_Base") == null)
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+            }
+        }
+
         [MenuItem("Canal 420/Executar Auditoria e Testes de Iluminação", priority = 15)]
         public static void MenuRunAllSuite()
         {
+            if (GameObject.Find("Casa_Base") == null)
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+            }
             RunAllSuiteAndValidators(fromAutoHook: false);
         }
 
@@ -135,10 +151,21 @@ namespace Canal420.EditorTools
         {
             EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
             Canal420GreyboxBuilder.MenuBuildResidence();
-            MenuRunAllSuite();
+            RunAllSuiteBatch();
         }
 
-        private static void RunAllSuiteAndValidators(bool fromAutoHook)
+        public static void RunAllSuiteBatch()
+        {
+            EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+            int failed = RunAllSuiteAndValidators(fromAutoHook: false);
+            Canal420SceneValidator.ValidateAllBatch();
+            if (failed > 0)
+            {
+                throw new InvalidOperationException($"Canal420LightingTests.RunAllSuiteBatch failed with {failed} failing test(s).");
+            }
+        }
+
+        private static int RunAllSuiteAndValidators(bool fromAutoHook)
         {
             var tests = new Canal420LightingTests();
             Action[] cases =
@@ -164,7 +191,11 @@ namespace Canal420.EditorTools
                 tests.Phase2RetroSurfacesArtworksAndHudSuppressionInvariants,
                 tests.Phase3SkinnedRigPsychologicalEventsAndClimaxInvariants,
                 tests.P0StabilityAudioPerformanceAndUiInvariants,
-                tests.P1PauseProjectorDoorAndAudioMixInvariants
+                tests.P1PauseProjectorDoorAndAudioMixInvariants,
+                tests.M1VisualShadersCookiesWindowsAndParticlesInvariants,
+                tests.M2AudioBusesLimiterRainDesyncSpectrumAndSilenceInvariants,
+                tests.M3VerbsInventoryModalsSettingsAndMainMenuInvariants,
+                tests.M4NarrativeCohesionDay3VertigoEnvironmentalLoreAndClocksInvariants
             };
 
             int passed = 0;
@@ -187,9 +218,14 @@ namespace Canal420.EditorTools
             {
                 Debug.Log($"[Canal 420 LightingTests] TODOS OS TESTES PASSARAM ({passed}/{cases.Length}) {(fromAutoHook ? "[AutoCheck]" : "[Manual]")}.");
             }
+            else
+            {
+                Debug.LogError($"[Canal 420 LightingTests] RESUMO: {passed}/{cases.Length} passaram, {failed} falharam.");
+            }
 
             Canal420SceneValidator.ValidateOpenScene();
             Canal420SceneValidator.AuditSceneGeometry();
+            return failed;
         }
 
         [Test]
@@ -197,7 +233,7 @@ namespace Canal420.EditorTools
         {
             GameObject casa = GameObject.Find("Casa_Base");
             Assert.IsNotNull(casa, "Casa_Base missing from active scene.");
-            Assert.IsNotNull(casa.transform.Find("Greybox_Arquitetura_v47"), "SampleScene is not yet rebuilt to Greybox_Arquitetura_v47.");
+            Assert.IsNotNull(casa.transform.Find("Greybox_Arquitetura_v53"), "SampleScene is not yet rebuilt to Greybox_Arquitetura_v53.");
 
             Assert.IsNull(RenderSettings.skybox, "RenderSettings.skybox must be null in closed indoor horror scene.");
             Assert.IsNull(RenderSettings.sun, "RenderSettings.sun must be null.");
@@ -309,6 +345,8 @@ namespace Canal420.EditorTools
                 Assert.LessOrEqual(l.range, 6.0f, $"{l.name} range exceeds room bounds.");
                 Assert.LessOrEqual(l.spotAngle, 142f, $"{l.name} spotAngle too wide.");
                 Assert.LessOrEqual(l.shadowNearPlane, 0.12f, $"{l.name} shadowNearPlane too large.");
+                Assert.LessOrEqual(Vector3.Angle(l.transform.forward, Vector3.down), 9.0f,
+                    $"{l.name} ceiling plafon tilt exceeds realistic downward limit (9 deg).");
 
                 Transform fixtureRoot = l.transform.parent;
                 Assert.IsNotNull(fixtureRoot);
@@ -325,10 +363,30 @@ namespace Canal420.EditorTools
                 Light halo = onState.GetComponentInChildren<Light>(true);
                 Assert.IsNotNull(halo, $"{fixtureRoot.name} missing HaloLight inside Estado_Ligado.");
                 Assert.AreEqual(LightShadows.None, halo.shadows, $"{halo.name} ceiling halo must stay shadowless.");
+                Assert.AreEqual(LightType.Point, halo.type);
+                Assert.AreEqual(1, onState.GetComponentsInChildren<Light>(true).Length, fixtureRoot.name);
+                Vector3 offset = l.transform.position - halo.transform.position;
+                Assert.Less(new Vector2(offset.x, offset.z).magnitude, 0.001f, "Keep the diffuse return under its own dome.");
+                Assert.That(offset.y, Is.InRange(0.1f, 0.35f));
+                Assert.That(halo.range, Is.InRange(2f, 3.5f));
+                uint mask = halo.GetComponent<UniversalAdditionalLightData>().renderingLayers;
+                Assert.AreEqual(0u, mask & 1u, "The diffuse proxy must not illuminate Default.");
+                Assert.AreEqual(DayManager.CeilingReturnMask(l.transform.position), mask, halo.name);
+                Assert.AreEqual(DayManager.CeilingSourceMask(l.transform.position),
+                    (uint)l.GetComponent<UniversalAdditionalLightData>().renderingLayers, l.name);
 
                 Color.RGBToHSV(l.color, out _, out float sat, out _);
                 Assert.LessOrEqual(sat, 0.45f, $"{l.name} saturation {sat:F2} exceeds natural low-key cap (0.45).");
             }
+
+            // Check the actual emitters (including their offsets), not the ceiling anchors.
+            Light center = FindLight(roomLights, "luz_corredor_centro");
+            AssertBeamCoverage(center, new Vector3(2.503f, 1.48f, 1.28f));
+            AssertBeamCoverage(center, new Vector3(2.50f, 1.69f, 1.07f));
+            AssertBeamCoverage(center, new Vector3(2.50f, 0f, 1.28f));
+            Light daughters = FindLight(roomLights, "luz_quartofilhas");
+            AssertBeamCoverage(daughters, new Vector3(3.04f, 1.42f, 0.548f));
+            AssertBeamCoverage(daughters, new Vector3(3.48f, 1.46f, 0.548f));
 
             // Desk lamp tucked under hood with ON/OFF versions
             Assert.AreEqual(LightType.Spot, deskLight.type);
@@ -348,6 +406,18 @@ namespace Canal420.EditorTools
                 Light sec = secondaryLights[i];
                 Assert.IsNotNull(sec);
                 Assert.AreNotEqual(LightShadows.None, sec.shadows, $"{sec.name} must cast shadows.");
+                Assert.IsNotNull(sec.cookie, sec.name);
+                if (sec.type == LightType.Point)
+                {
+                    var shade = sec.cookie as Cubemap;
+                    Assert.IsNotNull(shade, sec.name);
+                    int mid = shade.width / 2;
+                    Vector2 flux = sec.name.Contains("Abajur") ? AtmosphericParticlesController.BedsideTransmission
+                        : AtmosphericParticlesController.FloorTransmission;
+                    Assert.AreEqual(flux.x, shade.GetPixel(CubemapFace.NegativeY, mid, mid).r, 0.005f, sec.name);
+                    Assert.AreEqual(flux.y, shade.GetPixel(CubemapFace.PositiveY, mid, mid).r, 0.005f, sec.name);
+                    Assert.Less(shade.GetPixel(CubemapFace.PositiveX, mid, mid).r, Mathf.Min(flux.x, flux.y), sec.name);
+                }
                 string sn = sec.name.ToLowerInvariant();
                 Transform onState = sec.transform.parent.Find("Estado_Ligado");
                 Transform offState = sec.transform.parent.Find("Estado_Desligado");
@@ -389,7 +459,8 @@ namespace Canal420.EditorTools
                 Light fill = fillLights[i];
                 Assert.IsNotNull(fill);
                 Assert.AreEqual(LightType.Spot, fill.type, $"Architectural fill {fill.name} must be an inward-aimed Spot.");
-                Assert.AreEqual(LightShadows.None, fill.shadows);
+                Assert.AreNotEqual(LightShadows.None, fill.shadows, $"Architectural fill {fill.name} must cast shadows so archway walls and furniture occlude spill.");
+                Assert.LessOrEqual(fill.spotAngle, 76f, $"Architectural fill {fill.name} cone too wide for archway aperture.");
                 Color.RGBToHSV(fill.color, out _, out float sat, out _);
                 Assert.LessOrEqual(sat, 0.35f);
             }
@@ -415,7 +486,29 @@ namespace Canal420.EditorTools
                 Assert.Greater(p.size.x, 1.0f);
                 Assert.Greater(p.size.y, 2.0f);
                 Assert.Greater(p.size.z, 1.0f);
+                Assert.AreEqual(0, p.cullingMask & ~AtmosphericParticlesController.ReflectionMask, p.name);
+                Assert.Greater(p.blendDistance, 0f, p.name);
             }
+
+            // URP's box weight is the nearest distance to a face divided by the blend distance.
+            float Weight(string id, Vector3 point)
+            {
+                ReflectionProbe p = Array.Find(probes, item => item.name == "Probe_" + id);
+                Assert.IsNotNull(p, id);
+                Vector3 offset = p.transform.InverseTransformPoint(point) - p.center;
+                Vector3 inset = p.size * 0.5f - new Vector3(Mathf.Abs(offset.x), Mathf.Abs(offset.y), Mathf.Abs(offset.z));
+                return Mathf.Clamp01(Mathf.Min(inset.x, inset.y, inset.z) / p.blendDistance);
+            }
+            for (int i = -12; i <= 12; i++)
+            {
+                Vector3 kitchenArch = new Vector3(-2.86f + i * 0.01f, 0f, -2.66f);
+                Vector3 hallArch = new Vector3(-0.7f, 0f, 0.46f + i * 0.01f);
+                Vector3 bend = new Vector3(1.78f, 0f, 1.98f + i * 0.01f);
+                Assert.GreaterOrEqual(Weight("Cozinha", kitchenArch) + Weight("Sala", kitchenArch), 0.99f);
+                Assert.GreaterOrEqual(Weight("Sala", hallArch) + Weight("Corredor_Principal", hallArch), 0.99f);
+                Assert.GreaterOrEqual(Weight("Corredor_Principal", bend) + Weight("Corredor_AlaNorte", bend), 0.99f);
+            }
+            Assert.AreEqual(0f, Weight("Corredor_AlaNorte", new Vector3(2.50f, 1.48f, 1.28f)));
         }
 
         [Test]
@@ -447,7 +540,57 @@ namespace Canal420.EditorTools
                 foreach (GameDay day in new[] { GameDay.Day1, GameDay.Day2, GameDay.Day3, GameDay.Day4_Prelude })
                 {
                     applyLighting.Invoke(dm, new object[] { day });
+                    Assert.AreEqual(day == GameDay.Day4_Prelude ? 1f : 0f, Shader.GetGlobalFloat("_Canal420DawnFactor"), 0.001f,
+                        $"_Canal420DawnFactor mismatch on {day}.");
+                    if (day == GameDay.Day1 || day == GameDay.Day2)
+                    {
+                        Light spill = fillLights[0];
+                        Assert.AreEqual(FindLight(roomLights, "luz_cozinha").color, spill.color);
+                        Assert.AreEqual(day == GameDay.Day1 ? 0.15f : 0.11f, spill.intensity, 0.001f);
+
+                        // Room 1 (Master Bedroom v50) chiaroscuro overhead vs Margaret bedside vigil at 50% brightness
+                        Assert.AreEqual(day == GameDay.Day1 ? 1.34f * 0.64f : 0.90f * 0.56f,
+                            FindLight(roomLights, "luz_quarto_cian").intensity, 0.001f,
+                            $"Master bedroom overhead intensity mismatch on {day}.");
+                        Assert.AreEqual(day == GameDay.Day1 ? 0.62f : 0.44f,
+                            FindLight(secondaryLights, "luz_abajur_margaret").intensity, 0.001f,
+                            $"Margaret bedside lamp intensity mismatch on {day}.");
+
+                        // Room 3 (Corridor & East Wing v51) 3-pool chiaroscuro calibration at 50% brightness
+                        Assert.AreEqual(day == GameDay.Day1 ? 1.34f * 0.68f : 0.90f * 0.60f,
+                            FindLight(roomLights, "luz_corredor_oeste").intensity, 0.001f,
+                            $"West corridor intensity mismatch on {day}.");
+                        Assert.AreEqual(day == GameDay.Day1 ? 1.34f * 0.56f : 0.90f * 0.48f,
+                            FindLight(roomLights, "luz_corredor_centro").intensity, 0.001f,
+                            $"Center corridor intensity mismatch on {day}.");
+                        Assert.AreEqual(day == GameDay.Day1 ? 0.48f : 0.36f,
+                            FindLight(roomLights, "luz_corredor_leste").intensity, 0.001f,
+                            $"East corridor intensity mismatch on {day}.");
+                    }
+                    if (day == GameDay.Day2)
+                    {
+                        Light ceiling = FindLight(roomLights, "luz_sala_estar");
+                        FieldInfo dayField = typeof(DayManager).GetField("currentDay", BindingFlags.Instance | BindingFlags.NonPublic);
+                        var originalDay = dm.CurrentDay;
+                        try
+                        {
+                            dayField.SetValue(dm, day);
+                            Assert.AreEqual(0.504f, ceiling.intensity, 0.001f);
+                            dm.SetBroadcastCeilingDip(0.5f);
+                            Assert.AreEqual(0.342f, ceiling.intensity, 0.001f);
+                            dm.SetBroadcastCeilingDip(1f);
+                            Assert.AreEqual(0.18f, ceiling.intensity, 0.001f);
+                            Assert.AreEqual(0.11f, fillLights[0].intensity, 0.001f);
+                        }
+                        finally { dayField.SetValue(dm, originalDay); }
+                    }
                     Assert.IsNull(RenderSettings.skybox, $"Skybox must stay null on {day}.");
+                    Assert.IsNull(RenderSettings.sun, $"No external sun on {day}.");
+                    foreach (Light fixture in Object.FindObjectsByType<Light>(FindObjectsInactive.Include))
+                    {
+                        Color.RGBToHSV(fixture.color, out _, out float saturation, out _);
+                        Assert.LessOrEqual(saturation, 0.45f, $"{fixture.name} exceeds the saturation budget on {day}.");
+                    }
                     Assert.AreEqual(AmbientMode.Trilight, RenderSettings.ambientMode, $"Trilight ambient required on {day}.");
                     Assert.GreaterOrEqual(RenderSettings.ambientEquatorColor.maxColorComponent, 0.045f, $"Ambient too dark (black crush risk) on {day}.");
                     Assert.LessOrEqual(RenderSettings.ambientEquatorColor.b,
@@ -463,6 +606,11 @@ namespace Canal420.EditorTools
                         Assert.AreEqual(0f, mainLight.intensity, $"houseMainLight intensity must remain 0 on {day}.");
                     }
                 }
+
+                typeof(DayManager).GetMethod("ApplyMainMenuShowcaseLightingOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(dm, new object[] { 1f });
+                Assert.IsFalse(fillLights[0].enabled, "The menu must not light the living room from the kitchen.");
+                Assert.AreEqual(0f, fillLights[0].intensity);
 
                 // Day 3 Total Blackout (Apagão Geral): ALL room & secondary lamps strictly OFF before breaker restore
                 applyLighting.Invoke(dm, new object[] { GameDay.Day3 });
@@ -488,8 +636,15 @@ namespace Canal420.EditorTools
                 AssertCeilingLampState(FindLight(roomLights, "luz_cozinha"), expectedOn: true, "Kitchen after Day 3 breaker restore");
                 AssertCeilingLampState(FindLight(roomLights, "luz_banheiro"), expectedOn: true, "Bathroom after Day 3 breaker restore");
                 AssertFixtureVisualState(FindLight(secondaryLights, "luz_abajur_margaret"), expectedOn: true, "Estado_Ligado", "Estado_Desligado", "Abajur after Day 3 breaker restore");
+                Assert.AreEqual(0.62f * 0.34f, FindLight(roomLights, "luz_quarto_cian").intensity, 0.001f, "Bedroom overhead intensity after Day 3 breaker restore.");
+                Assert.AreEqual(0.68f, FindLight(secondaryLights, "luz_abajur_margaret").intensity, 0.001f, "Margaret bedside lamp intensity after Day 3 breaker restore.");
+                Assert.AreEqual(0.48f, FindLight(roomLights, "luz_corredor_oeste").intensity, 0.001f, "West corridor intensity after Day 3 breaker restore.");
+                Assert.AreEqual(0.56f, FindLight(roomLights, "luz_corredor_centro").intensity, 0.001f, "Center corridor intensity after Day 3 breaker restore.");
+                Assert.AreEqual(0.46f, FindLight(roomLights, "luz_corredor_leste").intensity, 0.001f, "East corridor intensity after Day 3 breaker restore.");
                 AssertFixtureVisualState(FindLight(secondaryLights, "luz_arandela_banheiro"), expectedOn: true, "Estado_Ligado", "Estado_Desligado", "Bathroom sconce after Day 3 breaker restore");
                 Assert.IsTrue(FindLight(fillLights, "fill_spill_arcocozinha").enabled, "Kitchen spill must turn ON after Day 3 breaker restore.");
+                Assert.AreEqual(FindLight(roomLights, "luz_cozinha").color, fillLights[0].color);
+                Assert.AreEqual(0.10f, fillLights[0].intensity, 0.001f);
 
                 // Day 3 Safe Unlocked Brownout: peripheral rooms dim into brownout but remain enabled & navigable (> 0.10f)
                 FieldInfo safeUnlockedField = typeof(DayManager).GetField("day3SafeUnlocked", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -511,6 +666,7 @@ namespace Canal420.EditorTools
                 Assert.AreEqual(0.76f * 0.22f, FindLight(roomLights, "luz_banheiro").intensity, 0.001f, "Bathroom brownout exact multiplier at 50% brightness.");
                 Assert.AreEqual(0.62f * 0.22f, FindLight(roomLights, "luz_quarto_cian").intensity, 0.001f, "Bedroom brownout exact multiplier at 50% brightness.");
                 Assert.AreEqual(0.18f, FindLight(roomLights, "luz_corredor_oeste").intensity, 0.001f, "West corridor brownout exact multiplier at 50% brightness.");
+                Assert.AreEqual(0.56f * 0.42f, FindLight(roomLights, "luz_corredor_centro").intensity, 0.001f, "Center corridor brownout exact multiplier at 50% brightness.");
                 Assert.AreEqual(0.14f, FindLight(roomLights, "luz_escritorio").intensity, 0.001f, "Office brownout exact multiplier at 50% brightness.");
                 Assert.AreEqual(0.42f, deskLight.intensity, 0.001f, "Office banker lamp brownout exact multiplier at 50% brightness.");
                 Assert.AreEqual(0.26f, FindLight(secondaryLights, "luz_abajur_margaret").intensity, 0.001f, "Abajur brownout exact multiplier at 50% brightness.");
@@ -545,11 +701,13 @@ namespace Canal420.EditorTools
                 dm.ApplyShadowQualityToInteriorLights(false);
                 for (int i = 0; i < roomLights.Length; i++)
                     Assert.AreEqual(LightShadows.Hard, roomLights[i].shadows, $"{roomLights[i].name} must cast Hard shadows on Low quality.");
+                Assert.AreEqual(LightShadows.Hard, fillLights[0].shadows, "Kitchen doorway spill must cast Hard shadows on Low quality.");
                 Assert.AreEqual(LightShadows.Hard, tvLight.shadows, "TV light must cast Hard shadows on Low quality.");
 
                 dm.ApplyShadowQualityToInteriorLights(true);
                 for (int i = 0; i < roomLights.Length; i++)
                     Assert.AreEqual(LightShadows.Soft, roomLights[i].shadows, $"{roomLights[i].name} must cast Soft shadows on Medium..Ultra quality.");
+                Assert.AreEqual(LightShadows.Soft, fillLights[0].shadows, "Kitchen doorway spill must cast Soft shadows on Medium..Ultra quality.");
                 Assert.AreEqual(LightShadows.Soft, tvLight.shadows, "TV light must cast Soft shadows on Medium..Ultra quality.");
             }
             finally
@@ -601,7 +759,17 @@ namespace Canal420.EditorTools
             Assert.IsTrue(vol.sharedProfile.TryGet<Tonemapping>(out _), "VolumeProfile missing Tonemapping.");
             Assert.IsTrue(vol.sharedProfile.TryGet<Bloom>(out Bloom bloomComp), "VolumeProfile missing Bloom.");
             Assert.GreaterOrEqual(bloomComp.threshold.value, 1.10f, "Bloom threshold must stay >= 1.10 so regular surfaces never fog/wash out.");
-            Assert.IsTrue(vol.sharedProfile.TryGet<ColorAdjustments>(out _), "VolumeProfile missing ColorAdjustments.");
+            Assert.IsTrue(bloomComp.highQualityFiltering.value);
+            Assert.AreEqual(Color.white, bloomComp.tint.value);
+            Assert.AreEqual(1.28f, bloomComp.threshold.value, 0.001f);
+            Assert.IsTrue(vol.sharedProfile.TryGet<FilmGrain>(out FilmGrain grain));
+            Assert.AreEqual(FilmGrainLookup.Medium3, grain.type.value);
+            Assert.AreEqual(0.16f, grain.intensity.value, 0.001f);
+            Assert.AreEqual(0.76f, grain.response.value, 0.001f);
+            Assert.IsTrue(vol.sharedProfile.TryGet<ColorAdjustments>(out var grade), "VolumeProfile missing ColorAdjustments.");
+            Assert.AreEqual(SanityEffects.ReferenceExposureEV + GetPrivateField<float>(sanity, "burnoutExposure"),
+                grade.postExposure.value, 0.001f, "Day 1 preview and gameplay at 50% must match.");
+            Assert.AreEqual(GetPrivateField<float>(sanity, "burnoutContrast"), grade.contrast.value, 0.001f);
             Assert.IsTrue(vol.sharedProfile.TryGet<LiftGammaGain>(out LiftGammaGain lggComp), "VolumeProfile missing LiftGammaGain.");
             Assert.LessOrEqual(lggComp.lift.value.z, lggComp.lift.value.x + 0.005f, "VolumeProfile LiftGammaGain.lift must not boost blue shadow haze.");
             Assert.LessOrEqual(Mathf.Abs(lggComp.gamma.value.w), 0.005f, "VolumeProfile LiftGammaGain.gamma.w must stay neutral (no milky wash).");
@@ -611,7 +779,18 @@ namespace Canal420.EditorTools
             Assert.IsNotNull(mainCam, "Main Camera missing.");
             UniversalAdditionalCameraData camData = mainCam.GetComponent<UniversalAdditionalCameraData>();
             Assert.IsNotNull(camData, "Main Camera missing UniversalAdditionalCameraData.");
+            Assert.IsTrue(mainCam.allowHDR && camData.dithering, "Preserve dark gradations in the gameplay camera.");
             Assert.IsTrue(camData.renderPostProcessing, "Main Camera UniversalAdditionalCameraData.renderPostProcessing must be true so Day 1-4 SanityEffects render.");
+        }
+
+        private static void AssertBeamCoverage(Light source, Vector3 point)
+        {
+            Assert.IsNotNull(source);
+            Assert.IsNotNull(source.cookie, source.name);
+            Vector3 delta = point - source.transform.position;
+            Assert.Less(delta.magnitude, source.range, $"{source.name} range at {point}");
+            Assert.Less(Vector3.Angle(source.transform.forward, delta), source.spotAngle * 0.5f - 4f,
+                $"{source.name} must clear the penumbra at {point}");
         }
 
         private static void AssertCeilingLampState(Light l, bool expectedOn, string context)
@@ -621,6 +800,11 @@ namespace Canal420.EditorTools
             Assert.IsNotNull(halo, $"Missing HaloLight under {l.transform.parent.name}");
             Assert.AreEqual(expectedOn, halo.enabled, $"HaloLight enabled mismatch for {context}");
             if (!expectedOn) Assert.AreEqual(0f, halo.intensity, $"HaloLight intensity must be 0 when off ({context})");
+            else
+            {
+                Assert.AreEqual(l.color, halo.color, context);
+                Assert.AreEqual(l.intensity * DayManager.CeilingReturn, halo.intensity, 0.00051f, context);
+            }
         }
 
         private static void AssertFixtureVisualState(Light l, bool expectedOn, string onName, string offName, string context)
@@ -661,6 +845,16 @@ namespace Canal420.EditorTools
                 refresh.Invoke(safe, null);
                 Assert.IsTrue(visorLight.enabled, "Visor light must turn ON when revealed and powered.");
                 Assert.LessOrEqual(visorLight.range, 0.80f, "Visor light range must remain strictly localized to keypad.");
+                Assert.AreEqual(LightType.Spot, visorLight.type);
+                Assert.Less(visorLight.transform.position.x + visorLight.range, 2.68f, "Spill behind the safe reaches the daughters' room.");
+                Transform firstKey = visorLight.transform.parent.Find("Tecla_Cofre_0_1");
+                Assert.IsNotNull(firstKey);
+                Assert.Less(Vector3.Angle(visorLight.transform.forward, firstKey.position - visorLight.transform.position),
+                    visorLight.spotAngle * 0.5f, "Display must light the keypad.");
+                safe.CutDisplayPower();
+                refresh.Invoke(safe, null);
+                Assert.IsFalse(visorLight.enabled, "Late keypad updates must respect the trap blackout.");
+                Assert.AreEqual(0f, visorLight.intensity);
             }
             finally
             {
@@ -1060,6 +1254,7 @@ namespace Canal420.EditorTools
                 Assert.IsNotNull(grazeLight);
                 Assert.IsTrue(rimLight.enabled);
                 Assert.IsTrue(grazeLight.enabled);
+                Assert.AreNotEqual(LightShadows.None, rimLight.shadows, "Margaret backlight must cast shadows so her silhouette blocks the rim light.");
                 Assert.AreEqual(1.35f, rimLight.intensity, 0.001f, "Margaret backlight intensity must be 1.35f.");
                 Assert.AreEqual(0.035f, grazeLight.intensity, 0.0005f, "Margaret face graze light intensity must be 0.035f.");
                 setChiaroscuro.Invoke(dm, new object[] { false, 0f });
@@ -1567,14 +1762,14 @@ namespace Canal420.EditorTools
 
                 curDayField.SetValue(dm, GameDay.Day3);
                 Assert.IsFalse(dm.CanConsumeStimulantCapsule(out _), "Stimulant capsule must wait until Day 3 flashlight is collected.");
-                Assert.IsTrue(dm.IsDay3PrePillGateBlocked(out _), "Breaker/portrait must be blocked before Day 3 flashlight.");
+                Assert.IsFalse(dm.IsDay3PrePillGateBlocked(out _), "M4 systemic vertigo replaces the old rigid pre-pill breaker gate.");
 
                 InventoryState.AddItem("lanterna_dia3");
                 Assert.IsTrue(dm.CanConsumeStimulantCapsule(out _), "Stimulant capsule must be consumable on Day 3 after getting flashlight.");
-                Assert.IsTrue(dm.IsDay3PrePillGateBlocked(out _), "Breaker/portrait must stay blocked until mandatory Day 3 pill is swallowed.");
+                Assert.IsFalse(dm.IsDay3PrePillGateBlocked(out _), "Breaker/portrait remains freely accessible while chemical vertigo pressures pill use.");
 
                 mandatoryPillField.SetValue(dm, true);
-                Assert.IsFalse(dm.IsDay3PrePillGateBlocked(out _), "Breaker/portrait gate must unlock after flashlight + mandatory pill.");
+                Assert.IsFalse(dm.IsDay3PrePillGateBlocked(out _), "Breaker/portrait gate remains open after flashlight + pill.");
 
                 boostActiveField.SetValue(dm, true);
                 Assert.IsFalse(dm.CanConsumeStimulantCapsule(out _), "Stimulant capsule must respect cooldown while boost/rebound is active.");
@@ -1666,13 +1861,18 @@ namespace Canal420.EditorTools
             Assert.IsNotNull(restoreTrapAmb);
             try
             {
+                ReflectionProbe[] roomProbes = GetPrivateField<ReflectionProbe[]>(dm, "interiorReflectionProbes");
                 setPitchBlack.Invoke(dm, null);
+                Assert.AreEqual(1f, Shader.GetGlobalFloat("_Canal420TrapBlackout"));
+                foreach (var p in roomProbes) Assert.AreEqual(0f, p.intensity, p.name);
                 Assert.AreEqual(Color.black, RenderSettings.ambientSkyColor);
                 Assert.AreEqual(Color.black, RenderSettings.ambientEquatorColor);
                 Assert.AreEqual(Color.black, RenderSettings.ambientGroundColor);
                 Assert.AreEqual(0f, RenderSettings.reflectionIntensity, 0.0001f);
 
                 restoreTrapAmb.Invoke(dm, null);
+                Assert.AreEqual(0f, Shader.GetGlobalFloat("_Canal420TrapBlackout"));
+                foreach (var p in roomProbes) Assert.AreEqual(0.08f, p.intensity, 0.0001f, p.name);
                 Assert.Greater(RenderSettings.ambientEquatorColor.maxColorComponent, 0.01f);
                 Assert.Greater(RenderSettings.reflectionIntensity, 0.20f);
             }
@@ -1896,6 +2096,152 @@ namespace Canal420.EditorTools
                 Assert.LessOrEqual(Mathf.Abs(minY), 0.005f,
                     $"Child chair '{chairName}' must be grounded at Y=0.000m (actual min.y={minY:F4}m).");
             }
+
+            // 5. Room 1 (Master Bedroom v50) & Shared Systems (Doors, Ceiling Plafons, Storytelling Props)
+            AssertMeshAssetAssigned(casa.transform, "Porta_Quarto_Cian_Pivot/Detalhes_Folha_Porta/Alavanca_Pivo_A/Alavanca_Macaneta_A", "Mesh_Alavanca_Porta_A");
+            AssertMeshAssetAssigned(casa.transform, "Luz_Quarto_Cian/Estado_Ligado/Cupula_Fosca", "Mesh_Cupula_Plafon_Opalina");
+            AssertMeshAssetAssigned(casa.transform, "Cama_Casal_Cian/Travesseiro_Intocado_Margaret (1)", "Mesh_Travesseiro_Macio");
+            AssertMeshAssetAssigned(casa.transform, "Cama_Casal_Cian/Travesseiro_Intocado_Margaret", "Mesh_Travesseiro_Macio");
+            var home = casa.transform.Find("Greybox_Arquitetura_v53");
+            Assert.IsNotNull(home);
+            Assert.IsNotNull(home.Find("Estante_Sala/Porta_Retrato_Criado_Margaret (1)/Quadro_Inclinado/Foto_PortaRetrato"));
+            Assert.IsNotNull(home.Find("Criado_Mudo_Margaret/Brinco_Perola_Margaret (1)/Cylinder"));
+            foreach (string removed in new[] { "Bloco_Notas_Escritorio", "Casaco_Entrada_Grp", "Tampa_Olho_Magico",
+                         "Listra_Central", "Barra_Reforco_Base_A", "Miojo_Fio_1", "Pano_Topo_Geladeira", "Rotulo_Lata_Cafe" })
+                Assert.IsNull(FindChildRecursive(casa.transform, removed), removed);
+            foreach (string panel in new[] { "Espelho_Porta", "Fundo_Escuro_Aereo_2" })
+                Assert.AreEqual("M_Vidro_Espelhado_Armarios", FindChildRecursive(home, panel).GetComponent<MeshRenderer>().sharedMaterial.name);
+            foreach (string door in new[] { "Sul_Esq", "Sul_Dir", "Norte_Sul", "Norte" })
+            {
+                var leaf = FindChildRecursive(home.Find("Guarda_Roupa_Cian"), "Porta_" + door + "_Pivot");
+                for (int i = 0; i < 3; i++)
+                {
+                    var hinge = leaf.Find($"Dobradica_{door}_{i}");
+                    Assert.IsNotNull(hinge);
+                    Assert.Less(Mathf.Abs(hinge.localPosition.z), 0.004f);
+                }
+            }
+            AssertMeshAssetAssigned(casa.transform, "Cama_Casal_Cian/Manta_Peseira_Casal", "Mesh_Manta_Peseira_Cama");
+
+            Assert.IsNull(FindChildRecursive(casa.transform, "Espelho_Penteadeira_Comoda"), "Espelho_Penteadeira_Comoda was removed (wall above Comoda_Quarto stays clean).");
+            Assert.IsNull(FindChildRecursive(casa.transform, "Quadro_Parede_Leste_Quarto"), "Quadro_Parede_Leste_Quarto was removed (east wall stays clean).");
+            Assert.IsNull(FindChildRecursive(casa.transform, "Lixeira_Quarto"), "Lixeira_Quarto was removed.");
+            Assert.IsNull(FindChildRecursive(casa.transform, "Caixa_Guardada_1"), "Caixa_Guardada_1 was removed.");
+            Assert.IsNull(FindChildRecursive(casa.transform, "Caixa_Topo_GuardaRoupa"), "Caixa_Topo_GuardaRoupa was removed.");
+            Assert.IsNull(FindChildRecursive(casa.transform, "Lote_Casal_M_Folder_Kraft_On_1"), "Bedroom kraft batch must no longer be generated.");
+
+            Assert.IsNull(FindChildRecursive(casa.transform, "Cesto_Roupas_Quarto"), "Cesto_Roupas_Quarto was removed.");
+            Assert.IsNull(FindChildRecursive(casa.transform, "Quadro_Virado_Quarto"), "Quadro_Virado_Quarto was removed.");
+            Assert.IsNotNull(FindChildRecursive(casa.transform, "Chinelo_Margaret_Esq"), "Chinelo_Margaret_Esq missing on east side of bed.");
+            Assert.IsNotNull(FindChildRecursive(casa.transform, "Porta_Retrato_Criado_Margaret"), "Porta_Retrato_Criado_Margaret missing on Margaret's nightstand.");
+
+            string[] bedroomFloorProps = { "Cadeira_Valet_Quarto" };
+            foreach (string propName in bedroomFloorProps)
+            {
+                Transform propTr = FindChildRecursive(casa.transform, propName);
+                Assert.IsNotNull(propTr, $"Bedroom v50 floor prop '{propName}' missing.");
+                MeshRenderer[] mrs = propTr.GetComponentsInChildren<MeshRenderer>(true);
+                float minY = float.MaxValue;
+                foreach (MeshRenderer mr in mrs)
+                {
+                    if (mr == null) continue;
+                    MeshFilter mf = mr.GetComponent<MeshFilter>();
+                    if (mf != null && mf.sharedMesh != null)
+                    {
+                        Matrix4x4 m = mr.transform.localToWorldMatrix;
+                        Vector3[] vs = mf.sharedMesh.vertices;
+                        for (int i = 0; i < vs.Length; i++)
+                        {
+                            float wy = m.MultiplyPoint3x4(vs[i]).y;
+                            if (wy < minY) minY = wy;
+                        }
+                    }
+                }
+                Assert.LessOrEqual(Mathf.Abs(minY), 0.005f,
+                    $"Bedroom prop '{propName}' must be grounded at Y=0.000m (actual min.y={minY:F4}m).");
+            }
+
+            // 6. Room 3 (Corridor & East Wing v51) & Shared Systems (SH-11 Framed Pictures, SH-12 Mail Bundles, SH-13 Brass Keys)
+            AssertMeshAssetAssigned(casa.transform, "Gravura_Baia/Moldura_Externa_Perfil", "Mesh_Moldura_Quadro_L_100");
+            AssertMeshAssetAssigned(casa.transform, "Gravura_Porto/Moldura_Externa_Perfil", "Mesh_Moldura_Quadro_L_100");
+            AssertMeshAssetAssigned(casa.transform, "Contas_Debaixo_Porta/Envelope_Grp_1/Envelope_1", "Mesh_Envelope_90s");
+            AssertMeshAssetAssigned(casa.transform, "Painel_Rua_Sup", "Mesh_Painel_Rua_Sup");
+            AssertMeshAssetAssigned(casa.transform, "Corrente_Elo_0", "Mesh_Elo_Corrente_Porta");
+            AssertMeshAssetAssigned(casa.transform, "Corrente_Elo_11", "Mesh_Elo_Corrente_Porta");
+            AssertMeshAssetAssigned(casa.transform, "Capacho_Entrada/Moldura_Capacho", "Mesh_Moldura_Capacho_Entrada");
+            AssertMeshAssetAssigned(casa.transform, "Cabideiro_Entrada/Haste", "Mesh_Coluna_Cabideiro_90s");
+
+            Transform gateKeyTr = FindChildRecursive(casa.transform, "Chaveiro_Portao");
+            Assert.IsNotNull(gateKeyTr, "Chaveiro_Portao missing.");
+            float gateKeyMinLocalY = float.MaxValue;
+            Matrix4x4 gateKeyToLocal = gateKeyTr.worldToLocalMatrix;
+            foreach (MeshFilter mf in gateKeyTr.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                Matrix4x4 m = gateKeyToLocal * mf.transform.localToWorldMatrix;
+                Vector3[] vs = mf.sharedMesh.vertices;
+                for (int i = 0; i < vs.Length; i++)
+                {
+                    float ly = m.MultiplyPoint3x4(vs[i]).y;
+                    if (ly < gateKeyMinLocalY) gateKeyMinLocalY = ly;
+                }
+            }
+            Assert.GreaterOrEqual(gateKeyMinLocalY, -0.0001f,
+                $"SH-13 key geometry must never sink below local Y=0 (Chaveiro_Portao minLocalY={gateKeyMinLocalY:F5}m).");
+
+            Transform runnerTr = FindChildRecursive(casa.transform, "Passadeira_Corredor");
+            Assert.IsNotNull(runnerTr, "Passadeira_Corredor missing.");
+            float runnerMaxX = float.MinValue;
+            foreach (MeshFilter mf in runnerTr.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                Matrix4x4 m = mf.transform.localToWorldMatrix;
+                Vector3[] vs = mf.sharedMesh.vertices;
+                for (int i = 0; i < vs.Length; i++)
+                {
+                    float wx = m.MultiplyPoint3x4(vs[i]).x;
+                    if (wx > runnerMaxX) runnerMaxX = wx;
+                }
+            }
+            Assert.LessOrEqual(runnerMaxX, 2.05f,
+                $"Passadeira_Corredor east fringe ({runnerMaxX:F3}m) must stay <= 2.05m (>= 13cm clear of Day 3 plaster shards).");
+
+            GameObject d2RootForV51 = FindInactiveRoot("Props_Dia2");
+            Assert.IsNotNull(d2RootForV51, "Props_Dia2 not found.");
+            Transform d2Norm1 = FindChildRecursive(d2RootForV51.transform, "Quadro_Normal_1");
+            Transform d2Norm2 = FindChildRecursive(d2RootForV51.transform, "Quadro_Normal_2");
+            Assert.IsNotNull(d2Norm1, "Quadro_Normal_1 missing.");
+            Assert.IsNotNull(d2Norm2, "Quadro_Normal_2 missing.");
+            Assert.IsNull(d2Norm1.Find("Prego_Suspensao"), "Quadro_Normal_1 must not duplicate persistent wall nail Prego_Parede_Familia_1_D2.");
+            Assert.IsNull(d2Norm2.Find("Prego_Suspensao"), "Quadro_Normal_2 must not duplicate persistent wall nail Prego_Parede_Familia_2_D2.");
+
+            GameObject d3RootForV51 = FindInactiveRoot("Props_Dia3");
+            Assert.IsNotNull(d3RootForV51, "Props_Dia3 not found.");
+            AssertMeshAssetAssigned(d3RootForV51.transform, "Quadro_Margaret_Parede/Moldura_Externa_Perfil", "Mesh_Moldura_Quadro_P_125");
+            AssertMeshAssetAssigned(d3RootForV51.transform, "Cofre_Parede_1009/Moldura_Cofre_Externa", "Mesh_Moldura_Cofre_1009");
+            AssertMeshAssetAssigned(d3RootForV51.transform, "Cofre_Parede_1009/Porta_Cofre_Pivot/Tecla_Cofre_0_0", "Mesh_Tecla_Cofre_90s");
+            AssertMeshAssetAssigned(d3RootForV51.transform, "Cofre_Parede_1009/Chave_Latao_PortaFilhas/Chave_Latao_Detalhada/Ponta_Chave", "Mesh_Ponta_Chave");
+            AssertMeshAssetAssigned(d3RootForV51.transform, "Lascas_Gesso_Quadro_1", "Mesh_Lasca_Gesso_1");
+            AssertMeshAssetAssigned(d3RootForV51.transform, "Lascas_Gesso_Quadro_2", "Mesh_Lasca_Gesso_2");
+            Assert.IsNotNull(FindChildRecursive(d3RootForV51.transform, "Plugue_DC_Desconectado"),
+                "Day 3 unplugged DC plug cue missing on Secretaria_Eletronica_D3.");
+
+            Transform safeV51Tr = FindChildRecursive(d3RootForV51.transform, "Cofre_Parede_1009");
+            Assert.IsNotNull(safeV51Tr, "Cofre_Parede_1009 missing.");
+            float minSafeWorldX = float.MaxValue;
+            foreach (MeshFilter mf in safeV51Tr.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                Matrix4x4 m = mf.transform.localToWorldMatrix;
+                Vector3[] vs = mf.sharedMesh.vertices;
+                for (int i = 0; i < vs.Length; i++)
+                {
+                    float wx = m.MultiplyPoint3x4(vs[i]).x;
+                    if (wx < minSafeWorldX) minSafeWorldX = wx;
+                }
+            }
+            Assert.GreaterOrEqual(minSafeWorldX, 2.519f,
+                $"Cofre_Parede_1009 protrudes to X={minSafeWorldX:F4}m and must stay strictly recessed behind Quadro_Margaret_Parede (Fundo_Quadro maxX=2.5173m).");
         }
 
         [Test]
@@ -2124,6 +2470,7 @@ namespace Canal420.EditorTools
             Material cabMetalMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/Greybox/M_Office_Cabinet_Metal.mat");
             Assert.IsNotNull(cabMetalMat, "M_Office_Cabinet_Metal.mat missing.");
             Assert.AreEqual("Universal Render Pipeline/Lit", cabMetalMat.shader.name, "M_Office_Cabinet_Metal must be flat URP Lit painted metal.");
+            Assert.LessOrEqual(cabMetalMat.GetFloat("_Metallic"), 0.08f, "M_Office_Cabinet_Metal painted enamel must stay dielectric (metallic <= 0.08).");
             Assert.IsNull(cabMetalMat.GetTexture("_BaseMap"), "M_Office_Cabinet_Metal must have no diffuse texture.");
 
             GameObject casa = GameObject.Find("Casa_Base");
@@ -2804,6 +3151,15 @@ namespace Canal420.EditorTools
                 Assert.IsNotNull(canvasRoot);
                 Assert.IsNotNull(FindChildRecursive(canvasRoot.transform, "Btn_RestartGame"), "GameSettingsUI must provide Btn_RestartGame.");
                 Assert.IsNotNull(FindChildRecursive(canvasRoot.transform, "Btn_QuitGame"), "GameSettingsUI must provide Btn_QuitGame.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "HUD_Settings_Container"), "Persistent top-right [ESC] Opções HUD clutter must stay removed.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "Header_OSD_Tag"), "Unnecessary CH-420 // SISTEMA tag must stay removed.");
+
+                UnityEngine.UI.Text[] settingsTexts = canvasRoot.GetComponentsInChildren<UnityEngine.UI.Text>(true);
+                for (int si = 0; si < settingsTexts.Length; si++)
+                {
+                    Assert.GreaterOrEqual(settingsTexts[si].fontSize, 14,
+                        $"GameSettingsUI text '{settingsTexts[si].name}' fontSize ({settingsTexts[si].fontSize}) is below minimum 1080p caption scale (14).");
+                }
             }
             finally
             {
@@ -2874,6 +3230,942 @@ namespace Canal420.EditorTools
                 if (keypadRoot != null) Object.DestroyImmediate(keypadRoot);
                 Object.DestroyImmediate(safeHost);
             }
+        }
+
+        private static void AssertEditablePropsAndGameBatches()
+        {
+            foreach (var renderer in Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include))
+                Assert.IsFalse(renderer.name.StartsWith("Lote_", StringComparison.Ordinal), renderer.name);
+            var umbrella = GameObject.Find("Cabideiro_Entrada")?.transform.Find("Guarda_Chuva");
+            Assert.IsNotNull(umbrella);
+            Assert.IsNotNull(umbrella.GetComponent<PropSelectionRoot>());
+            Assert.IsNotNull(umbrella.Find("Cabo_J_Curvo"));
+            Assert.IsNotNull(umbrella.Find("Tecido_Fechado"));
+            Assert.IsNotNull(umbrella.Find("Ponteira_Guarda_Chuva"));
+            foreach (var part in umbrella.GetComponentsInChildren<MeshRenderer>(true))
+                Assert.IsTrue(part.enabled, part.name);
+
+            // Exercise the real processor without touching the editable scene or the user's undo stack.
+            Scene preview = EditorSceneManager.OpenPreviewScene("Assets/Scenes/SampleScene.unity");
+            try
+            {
+                new Canal420ProcessGameScene().OnProcessScene(preview, null);
+                AssertGameBatches(preview);
+            }
+            finally
+            {
+                foreach (var root in preview.GetRootGameObjects())
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+                    if (filter.name.StartsWith("Lote_", StringComparison.Ordinal) && !EditorUtility.IsPersistent(filter.sharedMesh))
+                        Object.DestroyImmediate(filter.sharedMesh);
+                EditorSceneManager.ClosePreviewScene(preview);
+            }
+        }
+
+        internal static void AssertGameBatches(Scene scene)
+        {
+            var batchNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (GameObject root in scene.GetRootGameObjects())
+            foreach (MeshRenderer renderer in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (!renderer.name.StartsWith("Lote_", StringComparison.Ordinal)) continue;
+                Assert.IsTrue(batchNames.Add(renderer.name), $"Duplicate room batch after rebuild: {renderer.name}");
+                Assert.IsTrue(renderer.enabled, renderer.name);
+                // Converting an exact edge into AABB center +/- extents can round it outwards
+                // by a few ULPs. Only the assertion allows a 0.01 mm margin at room boundaries.
+                Bounds bounds = renderer.bounds;
+                bounds.Expand(-0.00002f);
+                string room = Canal420GreyboxBuilder.DecorationRoom(bounds.min);
+                Assert.IsNotNull(room, renderer.name);
+                Assert.AreEqual(room, Canal420GreyboxBuilder.DecorationRoom(bounds.max), renderer.name);
+                StringAssert.StartsWith("Lote_" + room + "_", renderer.name);
+                Assert.AreNotEqual(0, (int)(GameObjectUtility.GetStaticEditorFlags(renderer.gameObject) & StaticEditorFlags.BatchingStatic), renderer.name);
+                Assert.IsNull(renderer.GetComponent<Collider>(), renderer.name);
+                Assert.AreEqual(1, renderer.sharedMaterials.Length, renderer.name);
+                var mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                if (renderer.isPartOfStaticBatch)
+                {
+                    // Unity packs several renderers into one mesh after scene processing.
+                    // Validate this renderer's slice, not the size of that shared buffer.
+                    var batch = new SerializedObject(renderer).FindProperty("m_StaticBatchInfo");
+                    Assert.IsNotNull(batch, renderer.name);
+                    Assert.AreEqual(1, batch.FindPropertyRelative("subMeshCount").intValue, renderer.name);
+                    Assert.That(batch.FindPropertyRelative("firstSubMesh").intValue, Is.InRange(0, mesh.subMeshCount - 1), renderer.name);
+                }
+                else
+                {
+                    Assert.AreEqual(1, mesh.subMeshCount, renderer.name);
+                }
+            }
+            Assert.Greater(batchNames.Count, 0, "Expected room-local decoration batches.");
+        }
+
+        [Test]
+        public void M1VisualShadersCookiesWindowsAndParticlesInvariants()
+        {
+            // 1. URP PC_RPAsset supports light cookies, HDR, and soft shadows; PC_Renderer has active SSAO
+            UniversalRenderPipelineAsset rpAsset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
+            Assert.IsNotNull(rpAsset, "Assets/Settings/PC_RPAsset.asset missing.");
+            Assert.IsTrue(rpAsset.useRenderingLayers, "Opal returns require URP rendering layers.");
+            Assert.AreEqual(8, Shader.GetGlobalVectorArray("_CanalRoomBounds").Length);
+            Assert.IsTrue(rpAsset.supportsLightCookies, "PC_RPAsset must have supportsLightCookies enabled for M1 cookies.");
+            Assert.IsTrue(rpAsset.supportsHDR, "PC_RPAsset must have HDR enabled.");
+            Assert.AreEqual(ColorGradingMode.HighDynamicRange, rpAsset.colorGradingMode, "Prevent quantizing the shadow lift in the LDR LUT.");
+            Assert.IsTrue(rpAsset.supportsSoftShadows, "PC_RPAsset must have SoftShadows enabled.");
+
+            UniversalRendererData rendererData = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
+            Assert.IsNotNull(rendererData, "Assets/Settings/PC_Renderer.asset missing.");
+            bool hasActiveSsao = false;
+            foreach (ScriptableRendererFeature feat in rendererData.rendererFeatures)
+            {
+                if (feat != null && feat.isActive && feat.GetType().Name.Contains("ScreenSpaceAmbientOcclusion"))
+                {
+                    hasActiveSsao = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(hasActiveSsao, "PC_Renderer must have an active ScreenSpaceAmbientOcclusion renderer feature.");
+
+            Assert.IsTrue(rpAsset.useSRPBatcher, "The PC pipeline must keep the SRP Batcher enabled.");
+            AssertEditablePropsAndGameBatches();
+
+            // 2. All custom M1 shaders compile and exist
+            MethodInfo checkSrp = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityCode",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(Shader), typeof(int) }, null);
+            Assert.IsNotNull(checkSrp, "Recheck the shader compatibility API after a Unity upgrade.");
+            string[] requiredShaders =
+            {
+                "Canal420/LowPolyDirtyLit",
+                "Canal420/CRTPhosphorDisplay",
+                "Canal420/RainyWindowGlass",
+                "Canal420/NightWindowBackdrop",
+                "Canal420/VolumetricLightCone",
+                "Canal420/PlanarMirror"
+            };
+            for (int i = 0; i < requiredShaders.Length; i++)
+            {
+                Shader sh = Shader.Find(requiredShaders[i]);
+                Assert.IsNotNull(sh, $"Required custom shader missing: {requiredShaders[i]}");
+                Assert.IsFalse(ShaderUtil.ShaderHasError(sh), sh.name);
+                Assert.AreEqual(0, (int)checkSrp.Invoke(null, new object[] { sh, 0 }), $"{sh.name} is not SRP Batcher compatible.");
+            }
+
+            // 3. Generated M1 light cookies exist
+            string[] cookiePaths =
+            {
+                Canal420LightCookieGenerator.FlashlightCookiePath,
+                Canal420LightCookieGenerator.CeilingPlafonCookiePath,
+                Canal420LightCookieGenerator.BankerHoodCookiePath,
+                Canal420LightCookieGenerator.Folder + "/Tex_Cookie_VanityBar.png",
+                Canal420LightCookieGenerator.Folder + "/Tex_Cookie_CRT.png"
+            };
+            for (int i = 0; i < cookiePaths.Length; i++)
+            {
+                Texture2D cTex = AssetDatabase.LoadAssetAtPath<Texture2D>(cookiePaths[i]);
+                Assert.IsNotNull(cTex, $"Missing M1 light cookie asset: {cookiePaths[i]}");
+                Assert.GreaterOrEqual(cTex.width, 128, $"Cookie {cookiePaths[i]} resolution unexpectedly small.");
+            }
+
+            // 4. AtmosphericParticlesController present in scene and never caches ParticleSystem module structs across frames
+            AtmosphericParticlesController atmo = Object.FindAnyObjectByType<AtmosphericParticlesController>(FindObjectsInactive.Include);
+            Assert.IsNotNull(atmo, "AtmosphericParticlesController must exist in SampleScene.");
+            foreach (FieldInfo fi in typeof(AtmosphericParticlesController).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+            {
+                Assert.AreNotEqual(typeof(ParticleSystem.EmissionModule), fi.FieldType,
+                    $"AtmosphericParticlesController must not cache ParticleSystem.EmissionModule in field '{fi.Name}' (breaks on Hot Reload).");
+                Assert.AreNotEqual(typeof(ParticleSystem.MainModule), fi.FieldType,
+                    $"AtmosphericParticlesController must not cache ParticleSystem.MainModule in field '{fi.Name}' (breaks on Hot Reload).");
+            }
+
+            // 5. Window glass and night backdrop materials use M1 shaders
+            foreach (string glassName in new[] { "M_Clear_Glass", "M_Frosted_Glass" })
+            {
+                Material glass = AssetDatabase.LoadAssetAtPath<Material>($"Assets/Materials/Greybox/{glassName}.mat");
+                Assert.IsNotNull(glass, glassName);
+                Assert.AreEqual(1f, glass.GetFloat("_BlendModePreserveSpecular"), glassName);
+                Assert.AreEqual((float)UnityEngine.Rendering.BlendMode.One, glass.GetFloat("_SrcBlend"), glassName);
+                Assert.IsTrue(glass.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON"), glassName);
+            }
+
+            GameObject casa = GameObject.Find("Casa_Base");
+            Assert.IsNotNull(casa, "Casa_Base missing.");
+            Transform southGlass = FindChildRecursive(casa.transform, "Vidro_Janela_SalaSul");
+            Assert.IsNotNull(southGlass, "Vidro_Janela_SalaSul missing.");
+            MeshRenderer glassMr = southGlass.GetComponent<MeshRenderer>();
+            Assert.IsNotNull(glassMr?.sharedMaterial, "Vidro_Janela_SalaSul material missing.");
+            Assert.AreEqual("Canal420/RainyWindowGlass", glassMr.sharedMaterial.shader.name,
+                "Living room window glass must use Canal420/RainyWindowGlass.");
+
+            Transform southSeal = FindChildRecursive(casa.transform, "ShadowBox_SalaSul_Fundo");
+            Assert.IsNotNull(southSeal, "ShadowBox_SalaSul_Fundo opaque light-seal missing.");
+
+            Transform southBackdrop = FindChildRecursive(casa.transform, "ShadowBox_SalaSul_Backdrop");
+            Assert.IsNotNull(southBackdrop, "ShadowBox_SalaSul_Backdrop missing.");
+            MeshRenderer backMr = southBackdrop.GetComponent<MeshRenderer>();
+            Assert.IsNotNull(backMr?.sharedMaterial, "ShadowBox_SalaSul_Backdrop material missing.");
+            Assert.AreEqual("Canal420/NightWindowBackdrop", backMr.sharedMaterial.shader.name,
+                "Window exterior shadowbox backdrop must use Canal420/NightWindowBackdrop.");
+
+            // 6. ProceduralCRTFeed MainMenuStandby renders authentic luminous standby snow
+            GameObject crtHost = new GameObject("__Test_CRT_MainMenuStandby");
+            try
+            {
+                ProceduralCRTFeed crt = crtHost.AddComponent<ProceduralCRTFeed>();
+                crt.SetMode(CRTFeedMode.MainMenuStandby, renderImmediately: true);
+                Assert.AreEqual(CRTFeedMode.MainMenuStandby, crt.ActiveMode);
+                Assert.Greater(crt.CurrentBrightness01, 0.08f, "MainMenuStandby CRT feed must emit visible glow.");
+                Assert.Greater(crt.DominantFrameColor.b, crt.DominantFrameColor.r,
+                    "MainMenuStandby CRT feed should carry cool blue-cyan phosphor cast.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(crtHost);
+            }
+        }
+
+        [Test]
+        public void M2AudioBusesLimiterRainDesyncSpectrumAndSilenceInvariants()
+        {
+            // 1. All 8 AudioBus enum channels exist
+            Assert.AreEqual(8, Enum.GetValues(typeof(AudioBus)).Length, "Expected all 8 AudioBus channels.");
+
+            // 2. Rain WAV file exists, has natural smooth non-tonal waveform, low crest factor, and seamless loop wrap
+            string rainPath = Path.Combine(Application.dataPath, "Audio/Ambience/rain_window_loop.wav");
+            Assert.IsTrue(File.Exists(rainPath), "Assets/Audio/Ambience/rain_window_loop.wav missing.");
+            float[] rainSamples = ReadMonoPcm16WavSamples(rainPath, out int rainSr);
+            Assert.AreEqual(44100, rainSr, "rain_window_loop.wav must be 44100 Hz.");
+            Assert.GreaterOrEqual(rainSamples.Length, 44100 * 8, "rain_window_loop.wav should be at least 8 seconds long.");
+
+            double sumSq = 0.0, sum = 0.0;
+            float peak = 0f;
+            for (int i = 0; i < rainSamples.Length; i++)
+            {
+                float s = rainSamples[i];
+                sum += s;
+                sumSq += s * s;
+                float a = Mathf.Abs(s);
+                if (a > peak) peak = a;
+            }
+            float rms = (float)Math.Sqrt(sumSq / rainSamples.Length);
+            float dc = (float)(sum / rainSamples.Length);
+            float crest = peak / Mathf.Max(0.0001f, rms);
+            float wrapDiff = Mathf.Abs(rainSamples[0] - rainSamples[rainSamples.Length - 1]);
+
+            Assert.Greater(rms, 0.08f, "rain_window_loop.wav RMS too quiet.");
+            Assert.Less(rms, 0.30f, "rain_window_loop.wav RMS too hot.");
+            Assert.Less(Mathf.Abs(dc), 0.005f, $"rain_window_loop.wav has excess DC offset ({dc:F5}).");
+            Assert.Less(crest, 4.8f, $"rain_window_loop.wav has unnatural harsh spike crest factor ({crest:F2}; old buggy clip was 6.37).");
+            Assert.Less(wrapDiff, 0.002f, $"rain_window_loop.wav has audible loop seam discontinuity ({wrapDiff:F5}).");
+
+            // Check that no tonal resonant sine spike dominates the spectrum (old buggy clip had 85x peaks at 883/1033/3036 Hz)
+            double e883 = MeasureGoertzelPower(rainSamples, 44100, 883.0, 4096, 4096);
+            double e950 = MeasureGoertzelPower(rainSamples, 44100, 950.0, 4096, 4096);
+            double e1033 = MeasureGoertzelPower(rainSamples, 44100, 1033.0, 4096, 4096);
+            double e3036 = MeasureGoertzelPower(rainSamples, 44100, 3036.0, 4096, 4096);
+            double e2850 = MeasureGoertzelPower(rainSamples, 44100, 2850.0, 4096, 4096);
+            Assert.Less(e883 / (e950 + 1e-9), 12.0, "rain_window_loop.wav still has narrowband 883 Hz tonal ping artifact.");
+            Assert.Less(e1033 / (e950 + 1e-9), 12.0, "rain_window_loop.wav still has narrowband 1033 Hz tonal ping artifact.");
+            Assert.Less(e3036 / (e2850 + 1e-9), 12.0, "rain_window_loop.wav still has narrowband 3036 Hz tonal ping artifact.");
+
+            // Check natural tactile glass/sill raindrop patter contrast (10ms p99/p50) & organic gust modulation (100ms CV)
+            int w10 = 441;
+            var r10 = new List<float>(rainSamples.Length / w10);
+            for (int i = 0; i + w10 <= rainSamples.Length; i += w10)
+            {
+                double segSq = 0.0;
+                for (int j = 0; j < w10; j++) segSq += rainSamples[i + j] * rainSamples[i + j];
+                r10.Add((float)Math.Sqrt(segSq / w10));
+            }
+            r10.Sort();
+            float patterRatio = r10[(int)(r10.Count * 0.99f)] / Mathf.Max(0.0001f, r10[r10.Count / 2]);
+            Assert.GreaterOrEqual(patterRatio, 1.50f,
+                $"rain_window_loop.wav lacks tactile raindrop patter micro-dynamics (10ms p99/p50={patterRatio:F2}, flat static was 1.29).");
+
+            int w100 = 4410;
+            var r100 = new List<float>(rainSamples.Length / w100);
+            double sum100 = 0.0;
+            for (int i = 0; i + w100 <= rainSamples.Length; i += w100)
+            {
+                double segSq = 0.0;
+                for (int j = 0; j < w100; j++) segSq += rainSamples[i + j] * rainSamples[i + j];
+                float v = (float)Math.Sqrt(segSq / w100);
+                r100.Add(v);
+                sum100 += v;
+            }
+            double mean100 = sum100 / Math.Max(1, r100.Count);
+            double var100 = 0.0;
+            for (int i = 0; i < r100.Count; i++) var100 += (r100[i] - mean100) * (r100[i] - mean100);
+            double cv100 = Math.Sqrt(var100 / Math.Max(1, r100.Count)) / Math.Max(1e-6, mean100);
+            Assert.GreaterOrEqual(cv100, 0.09,
+                $"rain_window_loop.wav lacks natural rain squall/breeze modulation (100ms CV={cv100:F3}).");
+
+            // 3. Fridge & ballast loops wrap cleanly without 2nd-derivative step clicks
+            string[] humLoops = { "Audio/Ambience/fridge_hum_loop.wav", "Audio/Ambience/ballast_buzz_loop.wav" };
+            for (int h = 0; h < humLoops.Length; h++)
+            {
+                string p = Path.Combine(Application.dataPath, humLoops[h]);
+                Assert.IsTrue(File.Exists(p), $"Missing ambience loop: {humLoops[h]}");
+                float[] hs = ReadMonoPcm16WavSamples(p, out _);
+                float d2Wrap = Mathf.Abs((hs[0] - hs[hs.Length - 1]) - (hs[hs.Length - 1] - hs[hs.Length - 2]));
+                Assert.Less(d2Wrap, 0.015f, $"{humLoops[h]} has loop-wrap slope click (d2={d2Wrap:F5}).");
+            }
+
+            // 4. Procedural CreateRainWindowLoop fallback produces smooth non-zero audio with low crest factor
+            MethodInfo rainFallbackMi = typeof(Canal420AudioManager).GetMethod("CreateRainWindowLoop", BindingFlags.Static | BindingFlags.NonPublic);
+            Assert.IsNotNull(rainFallbackMi, "CreateRainWindowLoop missing.");
+            AudioClip fallbackRain = rainFallbackMi.Invoke(null, new object[] { new System.Random(4207) }) as AudioClip;
+            try
+            {
+                Assert.IsNotNull(fallbackRain);
+                float[] fb = new float[fallbackRain.samples];
+                Assert.IsTrue(fallbackRain.GetData(fb, 0));
+                float fbPeak = 0f;
+                double fbSq = 0.0;
+                for (int i = 0; i < fb.Length; i++)
+                {
+                    float a = Mathf.Abs(fb[i]);
+                    if (a > fbPeak) fbPeak = a;
+                    fbSq += fb[i] * fb[i];
+                }
+                float fbRms = (float)Math.Sqrt(fbSq / fb.Length);
+                Assert.Greater(fbRms, 0.03f, "Fallback rain clip is nearly silent.");
+                Assert.Less(fbPeak / Mathf.Max(0.0001f, fbRms), 5.5f, "Fallback rain clip still has harsh impulse clicks.");
+            }
+            finally
+            {
+                if (fallbackRain != null) Object.DestroyImmediate(fallbackRain);
+            }
+
+            // 5. AudioManager scene instance has customRainWindow, customFridgeHum, customBallastBuzz, customDay4Bed wired
+            Canal420AudioManager audioMgr = Object.FindAnyObjectByType<Canal420AudioManager>();
+            Assert.IsNotNull(audioMgr, "Canal420AudioManager missing.");
+            Assert.IsNotNull(GetPrivateField<AudioClip>(audioMgr, "customRainWindow"), "customRainWindow not assigned.");
+            Assert.IsNotNull(GetPrivateField<AudioClip>(audioMgr, "customFridgeHum"), "customFridgeHum not assigned.");
+            Assert.IsNotNull(GetPrivateField<AudioClip>(audioMgr, "customBallastBuzz"), "customBallastBuzz not assigned.");
+            Assert.IsNotNull(GetPrivateField<AudioClip>(audioMgr, "customDay4Bed"), "customDay4Bed not assigned.");
+
+            // 6. ApplySmoothZeroTailRolloff empirically verified via GetCustomCurve & serialized rolloffCustomCurve
+            GameObject rolloffHost = new GameObject("__Test_Rolloff_M2");
+            try
+            {
+                AudioSource testSrc = rolloffHost.AddComponent<AudioSource>();
+
+                // Empirically verify Unity 6's own freshly-created AudioSource (default maxDistance=500) uses normalized [0..1] rolloffCustomCurve
+                using (SerializedObject defaultSo = new SerializedObject(testSrc))
+                {
+                    AnimationCurve defaultSerCurve = defaultSo.FindProperty("rolloffCustomCurve")?.animationCurveValue;
+                    Assert.IsNotNull(defaultSerCurve, "Default AudioSource rolloffCustomCurve missing.");
+                    Assert.GreaterOrEqual(defaultSerCurve.length, 2);
+                    Assert.AreEqual(0f, defaultSerCurve.keys[0].time, 0.002f, "Default AudioSource rolloffCustomCurve must start at t=0.");
+                    Assert.AreEqual(1f, defaultSerCurve.keys[defaultSerCurve.length - 1].time, 0.002f,
+                        $"Unity 6 default AudioSource (maxDistance={testSrc.maxDistance}) rolloffCustomCurve must end at normalized t=1.0.");
+                }
+
+                (float minD, float maxD, string tag)[] rolloffCases =
+                {
+                    (1.35f, 8.50f, "RainWindow_SalaSul"),
+                    (0.65f, 8.20f, "FridgeHum")
+                };
+
+                for (int c = 0; c < rolloffCases.Length; c++)
+                {
+                    float minD = rolloffCases[c].minD;
+                    float maxD = rolloffCases[c].maxD;
+                    string tag = rolloffCases[c].tag;
+
+                    Canal420AudioManager.ApplySmoothZeroTailRolloff(testSrc, minD, maxD);
+                    Assert.AreEqual(AudioRolloffMode.Custom, testSrc.rolloffMode, $"{tag} rolloffMode must be Custom.");
+                    Assert.AreEqual(minD, testSrc.minDistance, 0.001f, $"{tag} minDistance mismatch.");
+                    Assert.AreEqual(maxD, testSrc.maxDistance, 0.001f, $"{tag} maxDistance mismatch.");
+
+                    AnimationCurve apiCurve = testSrc.GetCustomCurve(AudioSourceCurveType.CustomRolloff);
+                    Assert.IsNotNull(apiCurve, $"{tag} GetCustomCurve returned null.");
+                    Assert.GreaterOrEqual(apiCurve.length, 5, $"{tag} GetCustomCurve expected at least 5 keyframes.");
+
+                    SerializedObject srcSo = new SerializedObject(testSrc);
+                    SerializedProperty rolloffProp = srcSo.FindProperty("rolloffCustomCurve");
+                    Assert.IsNotNull(rolloffProp, $"{tag} serialized rolloffCustomCurve missing.");
+                    AnimationCurve serCurve = rolloffProp.animationCurveValue;
+                    Assert.IsNotNull(serCurve, $"{tag} serialized rolloffCustomCurve is null.");
+                    Assert.GreaterOrEqual(serCurve.length, 5, $"{tag} serialized rolloffCustomCurve expected >= 5 keyframes.");
+
+                    // Internal serialized rolloffCustomCurve MUST live strictly on normalized [0..1] over [0..maxDistance]
+                    float tMin = minD / maxD;
+                    float tNear = Mathf.Lerp(tMin, 1f, 0.30f);
+                    float tFar = Mathf.Lerp(tMin, 1f, 0.64f);
+                    string serKeyDump = string.Join(", ", System.Array.ConvertAll(serCurve.keys, k => $"({k.time:F4}:{k.value:F3} in={k.inTangent:F2} out={k.outTangent:F2})"));
+                    string apiKeyDump = string.Join(", ", System.Array.ConvertAll(apiCurve.keys, k => $"({k.time:F4}:{k.value:F3} in={k.inTangent:F2} out={k.outTangent:F2})"));
+
+                    Assert.AreEqual(0f, serCurve.keys[0].time, 0.002f, $"{tag} serialized curve start time wrong. ser=[{serKeyDump}] api=[{apiKeyDump}]");
+                    Assert.AreEqual(1f, serCurve.keys[serCurve.length - 1].time, 0.002f, $"{tag} serialized curve must end at normalized t=1.0! ser=[{serKeyDump}] api=[{apiKeyDump}]");
+                    Assert.AreEqual(1f, serCurve.Evaluate(0f), 0.005f, $"{tag} ser(0) != 1. ser=[{serKeyDump}]");
+                    Assert.AreEqual(1f, serCurve.Evaluate(tMin), 0.005f, $"{tag} ser(tMin) != 1. ser=[{serKeyDump}]");
+                    Assert.AreEqual(0.44f, serCurve.Evaluate(tNear), 0.015f, $"{tag} ser(tNear) != 0.44. ser=[{serKeyDump}]");
+                    Assert.AreEqual(0.14f, serCurve.Evaluate(tFar), 0.015f, $"{tag} ser(tFar) != 0.14. ser=[{serKeyDump}]");
+                    Assert.AreEqual(0f, serCurve.Evaluate(1f), 0.002f, $"{tag} ser(1) != 0. ser=[{serKeyDump}]");
+
+                    // Interior knots must have smooth negative slopes (no flat 0-tangent shelves)
+                    Assert.Less(serCurve.keys[2].inTangent, -0.1f, $"{tag} tNear inTangent is flat! ser=[{serKeyDump}]");
+                    Assert.Less(serCurve.keys[2].outTangent, -0.1f, $"{tag} tNear outTangent is flat! ser=[{serKeyDump}]");
+                    Assert.Less(serCurve.keys[3].inTangent, -0.1f, $"{tag} tFar inTangent is flat! ser=[{serKeyDump}]");
+                    Assert.Less(serCurve.keys[3].outTangent, -0.1f, $"{tag} tFar outTangent is flat! ser=[{serKeyDump}]");
+
+                    // Verify strict monotonicity and zero overshoot/undershoot across 64 samples of BOTH serCurve and apiCurve
+                    float prevSer = serCurve.Evaluate(0f);
+                    for (int s = 1; s <= 64; s++)
+                    {
+                        float u = s / 64f;
+                        float val = serCurve.Evaluate(u);
+                        Assert.LessOrEqual(val, 1.0005f, $"{tag} serCurve overshot 1.0 at u={u:F3}: {val:F4}");
+                        Assert.GreaterOrEqual(val, -0.0005f, $"{tag} serCurve undershot 0.0 at u={u:F3}: {val:F4}");
+                        Assert.LessOrEqual(val, prevSer + 0.0005f, $"{tag} serCurve is non-monotonic at u={u:F3}: prev={prevSer:F4} cur={val:F4}");
+                        if (u > tMin + 0.02f)
+                        {
+                            Assert.Less(val, prevSer, $"{tag} serCurve stalled/flat-shelved past minDistance at u={u:F3}: prev={prevSer:F4} cur={val:F4}");
+                        }
+                        prevSer = val;
+                    }
+
+                    float apiEnd = apiCurve.keys[apiCurve.length - 1].time;
+                    Assert.IsTrue(Mathf.Abs(apiEnd - 1f) < 0.002f || Mathf.Abs(apiEnd - maxD) < 0.005f,
+                        $"{tag} apiCurve end time ({apiEnd:F4}) must be normalized 1.0 or maxDistance {maxD:F2}. api=[{apiKeyDump}]");
+                    Assert.Less(apiCurve.keys[2].inTangent, -0.05f, $"{tag} apiCurve tNear inTangent flat! api=[{apiKeyDump}]");
+                    Assert.Less(apiCurve.keys[2].outTangent, -0.05f, $"{tag} apiCurve tNear outTangent flat! api=[{apiKeyDump}]");
+                    Assert.Less(apiCurve.keys[3].inTangent, -0.02f, $"{tag} apiCurve tFar inTangent flat! api=[{apiKeyDump}]");
+                    Assert.Less(apiCurve.keys[3].outTangent, -0.02f, $"{tag} apiCurve tFar outTangent flat! api=[{apiKeyDump}]");
+                    float apiMinT = tMin * apiEnd;
+                    Assert.AreEqual(1f, apiCurve.Evaluate(0f), 0.005f, $"{tag} api(0) != 1. api=[{apiKeyDump}]");
+                    Assert.AreEqual(1f, apiCurve.Evaluate(apiMinT), 0.005f, $"{tag} api(min) != 1. api=[{apiKeyDump}]");
+                    Assert.AreEqual(0.44f, apiCurve.Evaluate(tNear * apiEnd), 0.015f, $"{tag} api(midNear) != 0.44. api=[{apiKeyDump}]");
+                    Assert.AreEqual(0.14f, apiCurve.Evaluate(tFar * apiEnd), 0.015f, $"{tag} api(midFar) != 0.14. api=[{apiKeyDump}]");
+                    Assert.AreEqual(0f, apiCurve.Evaluate(apiEnd), 0.002f, $"{tag} api(end) != 0. api=[{apiKeyDump}]");
+                    float prevApi = apiCurve.Evaluate(0f);
+                    for (int s = 1; s <= 64; s++)
+                    {
+                        float t = (s / 64f) * apiEnd;
+                        float val = apiCurve.Evaluate(t);
+                        Assert.LessOrEqual(val, 1.0005f, $"{tag} apiCurve overshot 1.0 at t={t:F3}: {val:F4}");
+                        Assert.GreaterOrEqual(val, -0.0005f, $"{tag} apiCurve undershot 0.0 at t={t:F3}: {val:F4}");
+                        Assert.LessOrEqual(val, prevApi + 0.0005f, $"{tag} apiCurve non-monotonic at t={t:F3}");
+                        prevApi = val;
+                    }
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(rolloffHost);
+            }
+
+            // 7. Rain window acoustic occlusion raycasts: unobstructed inside own room (standing & crouched = 0.0) & occluded across rooms (>= 1.0)
+            Physics.SyncTransforms();
+            Vector3[] rainWins = Canal420AudioManager.RainWindowWorldPositions;
+            Assert.AreEqual(4, rainWins.Length, "Expected 4 rain window world positions.");
+
+            (Vector3 listenerPos, int winIdx, float maxDist, string label)[] unobstructedChecks =
+            {
+                (MainMenuUI.ShowcaseCameraPosition, 0, 8.5f, "MainMenuShowcase -> SalaSul"),
+                (new Vector3(-0.84f, 1.60f, -3.50f), 0, 8.5f, "SalaCenter -> SalaSul"),
+                (new Vector3(-0.84f, 1.30f, -2.14f), 0, 8.5f, "SalaSofa -> SalaSul"),
+                (new Vector3(-2.40f, 1.50f, -5.50f), 0, 8.5f, "SalaSouthWestOblique -> SalaSul"),
+                (new Vector3(-0.20f, 0.96f, -4.90f), 0, 8.5f, "SalaCrouchedNearWindow -> SalaSul"),
+                (new Vector3(-2.22f, 1.60f, 4.20f),  1, 7.8f, "QuartoSpawnDia1 -> QuartoNorte"),
+                (new Vector3(0.30f,  1.60f, 5.50f),  1, 7.8f, "QuartoMargaretSide -> QuartoNorte"),
+                (new Vector3(-0.50f, 1.50f, 5.85f),  1, 7.8f, "QuartoNorthWallOblique -> QuartoNorte"),
+                (new Vector3(-2.20f, 0.96f, 5.10f),  1, 7.8f, "QuartoCrouchedNearWindow -> QuartoNorte"),
+                (new Vector3(-4.74f, 1.60f, -2.95f), 2, 7.8f, "CozinhaCenter -> CozinhaOeste"),
+                (new Vector3(-5.60f, 1.60f, -5.00f), 2, 7.8f, "CozinhaFridge -> CozinhaOeste"),
+                (new Vector3(-6.30f, 1.50f, -4.80f), 2, 7.8f, "CozinhaWestWallOblique -> CozinhaOeste"),
+                (new Vector3(-5.80f, 0.96f, -3.10f), 2, 7.8f, "CozinhaCrouchedNearWindow -> CozinhaOeste"),
+                (new Vector3(3.18f,  1.32f, 3.29f),  3, 8.0f, "QuartoFilhasSpawnD4 -> QuartoFilhas"),
+                (new Vector3(4.20f,  1.60f, 5.00f),  3, 8.0f, "QuartoFilhasBed1 -> QuartoFilhas"),
+                (new Vector3(5.40f,  0.96f, 3.29f),  3, 8.0f, "QuartoFilhasCrouchedNearWindow -> QuartoFilhas")
+            };
+            for (int i = 0; i < unobstructedChecks.Length; i++)
+            {
+                var c = unobstructedChecks[i];
+                float w = audioMgr.ComputeOcclusionWeight(c.listenerPos, rainWins[c.winIdx], c.maxDist);
+                Assert.AreEqual(0f, w, 0.001f, $"Rain window falsely self-occluded for '{c.label}' (weight={w:F2}).");
+            }
+
+            (Vector3 listenerPos, int winIdx, float maxDist, string label)[] occludedChecks =
+            {
+                (new Vector3(4.00f,  1.60f, -2.50f), 0, 8.5f, "Office -> SalaSul"),
+                (new Vector3(-4.80f, 1.60f, 4.00f),  1, 7.8f, "Bathroom -> QuartoNorte"),
+                (new Vector3(-2.22f, 1.60f, 4.20f),  0, 12f,  "MasterBedroom -> SalaSul"),
+                (new Vector3(-0.84f, 1.60f, -3.00f), 1, 12f,  "LivingRoom -> QuartoNorte"),
+                (new Vector3(1.78f,  1.60f, 3.20f),  3, 8.0f, "EastCorridor -> QuartoFilhas")
+            };
+            for (int i = 0; i < occludedChecks.Length; i++)
+            {
+                var c = occludedChecks[i];
+                float w = audioMgr.ComputeOcclusionWeight(c.listenerPos, rainWins[c.winIdx], c.maxDist);
+                Assert.GreaterOrEqual(w, 1.0f, $"Cross-room rain window must be occluded for '{c.label}' (weight={w:F2}).");
+            }
+        }
+
+        [Test]
+        public void M3VerbsInventoryModalsSettingsAndMainMenuInvariants()
+        {
+            // 1. InventoryState unified key contract with DoorInteractable.PlayerHasSafeKey
+            InventoryState.ClearAll();
+            try
+            {
+                Assert.IsFalse(DoorInteractable.PlayerHasSafeKey);
+                DoorInteractable.PlayerHasSafeKey = true;
+                Assert.IsTrue(InventoryState.HasItem(InventoryState.SafeCorridorKeyId),
+                    "Setting DoorInteractable.PlayerHasSafeKey must grant InventoryState.SafeCorridorKeyId.");
+                DoorInteractable.PlayerHasSafeKey = false;
+                Assert.IsFalse(InventoryState.HasItem(InventoryState.SafeCorridorKeyId),
+                    "Clearing DoorInteractable.PlayerHasSafeKey must remove InventoryState.SafeCorridorKeyId.");
+
+                InventoryItemDef officeKeyDef = InventoryState.GetItemDefinition("chave_escritorio");
+                Assert.IsNotNull(officeKeyDef);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(officeKeyDef.displayName));
+                InventoryItemDef safeKeyDef = InventoryState.GetItemDefinition(InventoryState.SafeCorridorKeyId);
+                Assert.IsNotNull(safeKeyDef);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(safeKeyDef.displayName));
+            }
+            finally
+            {
+                InventoryState.ClearAll();
+            }
+
+            // 2. DocumentJournalUI record & clear contract
+            GameObject journalHost = new GameObject("__Test_Journal_M3");
+            try
+            {
+                DocumentJournalUI journal = journalHost.AddComponent<DocumentJournalUI>();
+                journal.ClearRecords();
+                journal.RecordDocument("MEMORANDO TESTE", "Conteúdo teste.", DocumentStyle.CorporateMemo);
+                journal.RecordClue("clue_test_1", "Pista Teste", "Descrição pista.");
+                Assert.AreEqual(1, journal.DocumentCount, "DocumentJournalUI must record documents.");
+                Assert.AreEqual(1, journal.ClueCount, "DocumentJournalUI must record clues.");
+                journal.ClearRecords();
+                Assert.AreEqual(0, journal.DocumentCount + journal.ClueCount, "DocumentJournalUI.ClearRecords must empty all entries.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(journalHost);
+            }
+
+            // 3. MainMenuUI checkpoint persistence, skip-flag peek/consume, and live-3D scrim UI hierarchy
+            int prevSaved = PlayerPrefs.HasKey("Canal420_SavedDay") ? PlayerPrefs.GetInt("Canal420_SavedDay") : -1;
+            GameObject menuHost = new GameObject("__Test_MainMenu_M3");
+            try
+            {
+                MainMenuUI.ClearDayCheckpoint();
+                Assert.IsFalse(MainMenuUI.HasSavedDayCheckpoint());
+                MainMenuUI.SaveDayCheckpoint(GameDay.Day2);
+                Assert.IsTrue(MainMenuUI.HasSavedDayCheckpoint());
+                Assert.AreEqual(GameDay.Day2, MainMenuUI.GetSavedDayCheckpoint());
+
+                MainMenuUI.SkipMainMenuAndLogoOnNextLoad(skipMainMenu: true, skipStudioLogo: true);
+                Assert.IsTrue(MainMenuUI.PeekSkipMainMenuFlag(), "PeekSkipMainMenuFlag must not consume the flag.");
+                Assert.IsTrue(MainMenuUI.ConsumeSkipMainMenuFlag(), "ConsumeSkipMainMenuFlag must return true once.");
+                Assert.IsFalse(MainMenuUI.PeekSkipMainMenuFlag(), "ConsumeSkipMainMenuFlag must clear the flag.");
+                Assert.IsTrue(MainMenuUI.ConsumeSkipStudioLogoFlag());
+
+                MainMenuUI menu = menuHost.AddComponent<MainMenuUI>();
+                MethodInfo buildUi = typeof(MainMenuUI).GetMethod("BuildUIIfNeeded", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.IsNotNull(buildUi);
+                buildUi.Invoke(menu, null);
+                GameObject canvasRoot = GetPrivateField<GameObject>(menu, "canvasRoot");
+                Assert.IsNotNull(canvasRoot, "MainMenuUI canvasRoot not created.");
+                Transform scrimTr = FindChildRecursive(canvasRoot.transform, "Overlay_LeftScrim");
+                Assert.IsNotNull(scrimTr, "Live 3D left gradient scrim missing.");
+                UnityEngine.UI.RawImage scrimRaw = scrimTr.GetComponent<UnityEngine.UI.RawImage>();
+                Texture2D scrimTex = scrimRaw != null ? scrimRaw.texture as Texture2D : null;
+                Assert.IsNotNull(scrimTex, "Overlay_LeftScrim texture missing.");
+                Color rightHalfSample = scrimTex.GetPixelBilinear(0.46f, 0.5f);
+                Assert.LessOrEqual(rightHalfSample.a, 0.02f,
+                    $"Overlay_LeftScrim must be crystal clear over the right 3D living-room showcase (alpha at u=0.46 was {rightHalfSample.a:F2}).");
+                Assert.IsNotNull(FindChildRecursive(canvasRoot.transform, "Btn_Continue"), "Btn_Continue missing.");
+                Assert.IsNotNull(FindChildRecursive(canvasRoot.transform, "Btn_Play"), "Btn_Play missing.");
+                Assert.IsNotNull(FindChildRecursive(canvasRoot.transform, "Btn_Options"), "Btn_Options missing.");
+                Assert.IsNotNull(FindChildRecursive(canvasRoot.transform, "Btn_Quit"), "Btn_Quit missing.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "Btn_Controls"), "Redundant Btn_Controls should stay inside Options.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "OSD_RecStatus"), "Decorative REC telemetry must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "OSD_DateStamp"), "Decorative VHS date counter must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "Tag_Overline"), "Unnecessary overline tag must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "Subtitle_Tagline"), "Unnecessary marketing tagline must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "OSD_FooterTitle"), "Duplicate footer title must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "OSD_FlavorHint"), "Noisy bottom navigation bar must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "Overlay_Scanlines"), "Full-screen fake scanlines must remain removed from Main Menu.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "Title_Echo"), "Chromatic glitch echo behind title must remain removed.");
+                Assert.IsNull(FindChildRecursive(canvasRoot.transform, "End_Tag"), "Unnecessary end-screen header tag must remain removed.");
+
+                UnityEngine.UI.Text[] menuTexts = canvasRoot.GetComponentsInChildren<UnityEngine.UI.Text>(true);
+                for (int ti = 0; ti < menuTexts.Length; ti++)
+                {
+                    Assert.GreaterOrEqual(menuTexts[ti].fontSize, 14,
+                        $"MainMenuUI text '{menuTexts[ti].name}' fontSize ({menuTexts[ti].fontSize}) is below minimum 1080p caption scale (14).");
+                }
+
+                // Unobstructed 3D sightline from Start Screen showcase camera to TV_Sala screen
+                GameObject tvObj = FindInActiveOrInactive("TV_Sala");
+                Assert.IsNotNull(tvObj, "TV_Sala missing.");
+                Vector3 camPos = MainMenuUI.ShowcaseCameraPosition;
+                Vector3 tvScreenAim = tvObj.transform.position + new Vector3(0f, 0.28f, 0.22f);
+                Vector3 toTv = tvScreenAim - camPos;
+                if (Physics.Raycast(camPos, toTv.normalized, out RaycastHit tvHit, toTv.magnitude - 0.05f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    Assert.IsTrue(tvHit.transform == tvObj.transform || tvHit.transform.IsChildOf(tvObj.transform),
+                        $"MainMenu showcase camera sightline to TV_Sala is occluded by '{tvHit.transform.name}' at dist {tvHit.distance:F2}m.");
+                }
+            }
+            finally
+            {
+                Object.DestroyImmediate(menuHost);
+                if (prevSaved >= 1 && prevSaved <= 3)
+                {
+                    PlayerPrefs.SetInt("Canal420_SavedDay", prevSaved);
+                }
+                else
+                {
+                    PlayerPrefs.DeleteKey("Canal420_SavedDay");
+                }
+                PlayerPrefs.Save();
+            }
+
+            // 4. FlashlightController anomaly & focus APIs work without throwing
+            GameObject flashHost = new GameObject("__Test_Flashlight_M3");
+            try
+            {
+                FlashlightController fc = flashHost.AddComponent<FlashlightController>();
+                fc.SetAnomalyIntensity(0.75f);
+                Assert.AreEqual(0.75f, GetPrivateField<float>(fc, "externalAnomaly01"), 0.001f);
+                fc.SetAnomalyIntensity(0f);
+                Assert.AreEqual(0f, GetPrivateField<float>(fc, "externalAnomaly01"), 0.001f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(flashHost);
+            }
+
+            // 5. GameSettingsUI must NOT overwrite Camera.main.fieldOfView while MainMenuUI.IsMainMenuOpen is true
+            GameSettingsUI settingsScene = Object.FindAnyObjectByType<GameSettingsUI>();
+            PlayerController pcScene = Object.FindAnyObjectByType<PlayerController>();
+            Camera mainCamScene = Camera.main;
+            Assert.IsNotNull(settingsScene, "GameSettingsUI missing.");
+            Assert.IsNotNull(pcScene, "PlayerController missing.");
+            Assert.IsNotNull(mainCamScene, "Main Camera missing.");
+
+            GameObject fovMenuHost = new GameObject("__Test_MainMenu_FovGuard");
+            MainMenuUI prevMenuInst = MainMenuUI.Instance;
+            float savedCamFov = mainCamScene.fieldOfView;
+            float savedPlayerFov = pcScene.BaseFOV;
+            FieldInfo settingsOpenFi = typeof(GameSettingsUI).GetField("isSettingsOpen", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo settingsFovFi = typeof(GameSettingsUI).GetField("currentFov", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo applyPrefsMi = typeof(GameSettingsUI).GetMethod("ApplyPlayerPreferences", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo menuOpenFi = typeof(MainMenuUI).GetField("isMainMenuOpen", BindingFlags.Instance | BindingFlags.NonPublic);
+            PropertyInfo menuInstProp = typeof(MainMenuUI).GetProperty("Instance", BindingFlags.Static | BindingFlags.Public);
+            Assert.IsNotNull(settingsOpenFi);
+            Assert.IsNotNull(settingsFovFi);
+            Assert.IsNotNull(applyPrefsMi);
+            Assert.IsNotNull(menuOpenFi);
+            Assert.IsNotNull(menuInstProp);
+            bool savedSettingsOpen = (bool)settingsOpenFi.GetValue(settingsScene);
+            float savedSettingsFov = (float)settingsFovFi.GetValue(settingsScene);
+            try
+            {
+                MainMenuUI tempMenu = fovMenuHost.AddComponent<MainMenuUI>();
+                menuInstProp.SetValue(null, tempMenu);
+                menuOpenFi.SetValue(tempMenu, true);
+                settingsOpenFi.SetValue(settingsScene, true);
+                settingsFovFi.SetValue(settingsScene, 78f);
+                mainCamScene.fieldOfView = MainMenuUI.ShowcaseCameraFov;
+
+                applyPrefsMi.Invoke(settingsScene, new object[] { true });
+                Assert.AreEqual(MainMenuUI.ShowcaseCameraFov, mainCamScene.fieldOfView, 0.01f,
+                    "GameSettingsUI must not overwrite Showcase Camera FOV while MainMenuUI is open.");
+                Assert.AreEqual(78f, pcScene.BaseFOV, 0.01f,
+                    "GameSettingsUI must still persist chosen FOV to PlayerController.BaseFOV while on Main Menu.");
+
+                // Outside Main Menu (in-game pause), live FOV preview should still update Camera.main
+                menuOpenFi.SetValue(tempMenu, false);
+                applyPrefsMi.Invoke(settingsScene, new object[] { true });
+                Assert.AreEqual(78f, mainCamScene.fieldOfView, 0.01f,
+                    "GameSettingsUI must still preview FOV on Camera.main when paused in gameplay.");
+            }
+            finally
+            {
+                settingsOpenFi.SetValue(settingsScene, savedSettingsOpen);
+                settingsFovFi.SetValue(settingsScene, savedSettingsFov);
+                mainCamScene.fieldOfView = savedCamFov;
+                pcScene.SetRuntimePreferences(1f, false, savedPlayerFov, 1f);
+                Object.DestroyImmediate(fovMenuHost);
+                menuInstProp.SetValue(null, prevMenuInst);
+            }
+        }
+
+        [Test]
+        public void M4NarrativeCohesionDay3VertigoEnvironmentalLoreAndClocksInvariants()
+        {
+            DayManager dm = Object.FindAnyObjectByType<DayManager>();
+            Assert.IsNotNull(dm, "DayManager missing.");
+
+            // 1. Day 3 hard pre-pill gate removed (systemic vertigo replaces rigid block)
+            Assert.IsFalse(dm.IsDay3PrePillGateBlocked(out _),
+                "Day 3 must not enforce a rigid pre-pill gate; systemic vertigo drives pill consumption.");
+
+            // 2. Environmental lore spots & interior container spots keep active non-trigger colliders in EditMode
+            GameObject casa = GameObject.Find("Casa_Base");
+            Assert.IsNotNull(casa, "Casa_Base missing.");
+            string[] expectedActiveLoreSpots =
+            {
+                "Fogao_Interagir",
+                "Prato_Tampado_Forno",
+                "Compartimento_Rack_Interagir",
+                "VCR_Interagir",
+                "VHS_Natal93_Interagir",
+                "VHS_AnivMeninas94_Interagir",
+                "VHS_NaoApagar94_Interagir",
+                "Geladeira_Bilhetes_Interagir",
+                "Relogio_Estante_Parado"
+            };
+            for (int i = 0; i < expectedActiveLoreSpots.Length; i++)
+            {
+                Transform tr = FindChildRecursive(casa.transform, expectedActiveLoreSpots[i]);
+                Assert.IsNotNull(tr, $"M4 lore spot '{expectedActiveLoreSpots[i]}' missing under Casa_Base.");
+                BoxCollider bc = tr.GetComponent<BoxCollider>();
+                Assert.IsNotNull(bc, $"M4 lore spot '{expectedActiveLoreSpots[i]}' missing BoxCollider.");
+                Assert.IsTrue(bc.enabled && !bc.isTrigger,
+                    $"M4 lore spot '{expectedActiveLoreSpots[i]}' must serialize with active non-trigger BoxCollider.");
+                Assert.IsNotNull(tr.GetComponent<InspectableObject>(),
+                    $"M4 lore spot '{expectedActiveLoreSpots[i]}' missing InspectableObject.");
+            }
+
+            // 3. AnalogClockController stopped mantle clock reads 23:40:18 and bedroom alarm clock exists
+            Transform mantleTr = FindChildRecursive(casa.transform, "Relogio_Estante_Parado");
+            AnalogClockController mantleClock = mantleTr.GetComponent<AnalogClockController>();
+            Assert.IsNotNull(mantleClock, "Relogio_Estante_Parado must carry AnalogClockController.");
+            Assert.IsFalse(mantleClock.IsRunning, "Relogio_Estante_Parado must be stopped.");
+            mantleClock.GetDisplayedTime(out int mh, out int mm, out int ms);
+            Assert.AreEqual(23, mh, "Mantle clock must read 23h.");
+            Assert.AreEqual(40, mm, "Mantle clock must read 40m.");
+            Assert.AreEqual(18, ms, "Mantle clock must read 18s.");
+
+            Transform alarmTr = FindChildRecursive(casa.transform, "Despertador_CriadoMudo");
+            Assert.IsNotNull(alarmTr, "Despertador_CriadoMudo missing.");
+            Assert.IsNotNull(alarmTr.GetComponent<AnalogClockController>(), "Despertador_CriadoMudo missing AnalogClockController.");
+
+            // 4. Quarto_Filhas carries all 5 climax inspectables
+            GameObject filhas = FindInactiveRoot("Quarto_Filhas");
+            Assert.IsNotNull(filhas, "Quarto_Filhas missing.");
+            string[] climaxProps = { "Cama_Filha_1", "Cama_Filha_2", "Boneca_Greybox", "Desenho_Parede_2", "Caixinha_Musica_Infantil" };
+            for (int i = 0; i < climaxProps.Length; i++)
+            {
+                Transform cp = FindChildRecursive(filhas.transform, climaxProps[i]);
+                Assert.IsNotNull(cp, $"Quarto_Filhas climax prop '{climaxProps[i]}' missing.");
+                Assert.IsNotNull(cp.GetComponent<InspectableObject>(),
+                    $"Quarto_Filhas climax prop '{climaxProps[i]}' missing InspectableObject.");
+            }
+
+            // 5. DocumentJournalUI zero-spoiler, zero-duplicate & lore-accurate clue mapping invariants
+            GameObject spoilerTestHost = new GameObject("__Test_JournalNoSpoilers_M4");
+            FieldInfo curDayFi = typeof(DayManager).GetField("currentDay", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo pickedVhsFi = typeof(DayManager).GetField("hasPickedNaoApagarVhsDay2", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo dmHandleTaskMi = typeof(DayManager).GetMethod("HandleTaskCompleted", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo syncMantleMi = typeof(DayManager).GetMethod("SyncMantleClockInspectable", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo restoreVhsMi = typeof(DayManager).GetMethod("RestoreVhsNaoApagarVisualsIfNeeded", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo refreshVcrMi = typeof(DayManager).GetMethod("RefreshRackVcrInspectableState", BindingFlags.Instance | BindingFlags.NonPublic);
+            PropertyInfo journalInstProp = typeof(DocumentJournalUI).GetProperty("Instance", BindingFlags.Static | BindingFlags.Public);
+            Assert.IsNotNull(curDayFi);
+            Assert.IsNotNull(pickedVhsFi);
+            Assert.IsNotNull(dmHandleTaskMi);
+            Assert.IsNotNull(syncMantleMi);
+            Assert.IsNotNull(restoreVhsMi);
+            Assert.IsNotNull(refreshVcrMi);
+            Assert.IsNotNull(journalInstProp);
+            GameDay savedDmDay = (GameDay)curDayFi.GetValue(dm);
+            bool savedPickedVhs = (bool)pickedVhsFi.GetValue(dm);
+            DocumentJournalUI prevJournalInst = DocumentJournalUI.Instance;
+            DayManager prevDmInst = DayManager.Instance;
+            PropertyInfo dmInstProp = typeof(DayManager).GetProperty("Instance", BindingFlags.Static | BindingFlags.Public);
+            Assert.IsNotNull(dmInstProp);
+            try
+            {
+                dmInstProp.SetValue(null, dm);
+                DocumentJournalUI journal = spoilerTestHost.AddComponent<DocumentJournalUI>();
+                journalInstProp.SetValue(null, journal);
+                journal.ClearRecords();
+                MethodInfo handleClueMi = typeof(DocumentJournalUI).GetMethod("HandleTaskCompletedForClue", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.IsNotNull(handleClueMi, "DocumentJournalUI.HandleTaskCompletedForClue missing.");
+
+                // Day 1: Inspecting the closed rack compartment or stovetop must NOT spoil VHS 94 or closed oven plate
+                curDayFi.SetValue(dm, GameDay.Day1);
+                handleClueMi.Invoke(journal, new object[] { "compartimento_rack_opc" });
+                handleClueMi.Invoke(journal, new object[] { "fogao_opc" });
+                Assert.AreEqual(0, journal.ClueCount,
+                    "compartimento_rack_opc and fogao_opc must not log VHS/oven-plate spoilers.");
+
+                // Day 1: Bedroom alarm clock must NOT spoil Day 3 blackout time 03h12
+                handleClueMi.Invoke(journal, new object[] { "despertador_quarto_opc" });
+                Assert.AreEqual(1, journal.ClueCount);
+                var cluesEnum = GetPrivateField<object>(journal, "clues") as System.Collections.IList;
+                Assert.IsNotNull(cluesEnum);
+                string alarmDetail = cluesEnum[0].GetType().GetField("detail").GetValue(cluesEnum[0]) as string ?? string.Empty;
+                Assert.IsFalse(alarmDetail.Contains("03h12") || alarmDetail.Contains("apagão"),
+                    $"despertador_quarto_opc spoiled Day 3 blackout on Day 1: '{alarmDetail}'.");
+
+                // Day 1: Mantle clock must NOT spoil Day 2 recording/plantão and must NOT create duplicate entries
+                handleClueMi.Invoke(journal, new object[] { "relogio_estante_parado_opc" });
+                dmHandleTaskMi.Invoke(dm, new object[] { "relogio_estante_parado_opc" });
+                Assert.AreEqual(2, journal.ClueCount,
+                    "relogio_estante_parado_opc must record strictly 1 clue without duplicating across DayManager & DocumentJournalUI.");
+                string mantleD1Detail = cluesEnum[1].GetType().GetField("detail").GetValue(cluesEnum[1]) as string ?? string.Empty;
+                Assert.IsFalse(mantleD1Detail.Contains("gravação") || mantleD1Detail.Contains("plantão") || mantleD1Detail.Contains("23h42"),
+                    $"relogio_estante_parado_opc spoiled future broadcast/recording on Day 1: '{mantleD1Detail}'.");
+
+                InspectableObject mantleInsp = mantleTr.GetComponent<InspectableObject>();
+                Assert.IsNotNull(mantleInsp);
+                syncMantleMi.Invoke(dm, new object[] { GameDay.Day1 });
+                string mantleD1Sub = GetPrivateField<string>(mantleInsp, "thoughtSubtitle") ?? string.Empty;
+                Assert.IsFalse(mantleD1Sub.Contains("gravação") || mantleD1Sub.Contains("plantão"),
+                    $"Day 1 mantle clock subtitle spoiled future day: '{mantleD1Sub}'.");
+
+                syncMantleMi.Invoke(dm, new object[] { GameDay.Day2 });
+                string mantleD2Sub = GetPrivateField<string>(mantleInsp, "thoughtSubtitle") ?? string.Empty;
+                Assert.IsFalse(mantleD2Sub.Contains("gravação") || mantleD2Sub.Contains("plantão"),
+                    $"Day 2 mantle clock subtitle spoiled future day: '{mantleD2Sub}'.");
+
+                // Day 2: VHS NÃO APAGAR / 94 picked up + task event must produce strictly 1 canonical entry (no duplicate)
+                curDayFi.SetValue(dm, GameDay.Day2);
+                pickedVhsFi.SetValue(dm, false);
+                handleClueMi.Invoke(journal, new object[] { "vhs_nao_apagar_94_opc" });
+                dmHandleTaskMi.Invoke(dm, new object[] { "vhs_nao_apagar_94_opc" });
+                Assert.AreEqual(3, journal.ClueCount,
+                    "vhs_nao_apagar_94_opc must unify under a single canonical clue ID with zero duplicates.");
+                string vhsClueId = cluesEnum[2].GetType().GetField("id").GetValue(cluesEnum[2]) as string ?? string.Empty;
+                Assert.AreEqual("vhs_nao_apagar_94", vhsClueId, "VHS 94 clue must use canonical ID 'vhs_nao_apagar_94'.");
+
+                // Prato no forno records cleanly on Day 2 (neutral)
+                handleClueMi.Invoke(journal, new object[] { "prato_forno_opc" });
+                Assert.AreEqual(4, journal.ClueCount);
+                string plateD2Detail = cluesEnum[3].GetType().GetField("detail").GetValue(cluesEnum[3]) as string ?? string.Empty;
+                Assert.IsFalse(plateD2Detail.Contains("bilhete de Margaret"),
+                    $"Day 2 prato_forno_opc must not reference Day 3 Margaret note: '{plateD2Detail}'.");
+
+                // Day 3: Mantle clock updates the SAME clue in-place (count stays 4), cites 23h42 plantão and NEVER 22h47 gravação
+                curDayFi.SetValue(dm, GameDay.Day3);
+                handleClueMi.Invoke(journal, new object[] { "relogio_estante_parado_opc" });
+                Assert.AreEqual(4, journal.ClueCount,
+                    "Re-inspecting relogio_estante_parado_opc on Day 3 must update existing entry in-place without duplicating.");
+                string mantleD3Detail = cluesEnum[1].GetType().GetField("detail").GetValue(cluesEnum[1]) as string ?? string.Empty;
+                Assert.IsTrue(mantleD3Detail.Contains("plantão") && mantleD3Detail.Contains("23h42"),
+                    $"Day 3 mantle clock clue must accurately reference 23h42 plantão: '{mantleD3Detail}'.");
+                Assert.IsFalse(mantleD3Detail.Contains("gravação"),
+                    $"Day 3 mantle clock clue must NOT contradict 22h47 answering-machine recording: '{mantleD3Detail}'.");
+
+                syncMantleMi.Invoke(dm, new object[] { GameDay.Day3 });
+                string mantleD3Sub = GetPrivateField<string>(mantleInsp, "thoughtSubtitle") ?? string.Empty;
+                Assert.IsTrue(mantleD3Sub.Contains("plantão"), $"Day 3 mantle clock subtitle must cite plantão: '{mantleD3Sub}'.");
+                Assert.IsFalse(mantleD3Sub.Contains("gravação"), $"Day 3 mantle clock subtitle must not say gravação: '{mantleD3Sub}'.");
+
+                // Day 3: prato_forno_opc AFTER reading bilhete_margaret_dia3_opc must NOT be clobbered regardless of OnTaskCompleted order
+                HashSet<string> d3CluesSet = GetPrivateField<HashSet<string>>(dm, "completedDay3Clues");
+                Assert.IsNotNull(d3CluesSet);
+                bool hadMargaretNoteClue = d3CluesSet.Contains("bilhete_margaret_dia3_opc");
+                try
+                {
+                    d3CluesSet.Add("bilhete_margaret_dia3_opc");
+                    Assert.IsTrue(dm.HasCompletedDay3Clue("bilhete_margaret_dia3_opc"));
+                    // Simulate real runtime delegate order: DayManager (Awake) runs BEFORE DocumentJournalUI (AfterSceneLoad)
+                    dmHandleTaskMi.Invoke(dm, new object[] { "prato_forno_opc" });
+                    handleClueMi.Invoke(journal, new object[] { "prato_forno_opc" });
+                    Assert.AreEqual(4, journal.ClueCount,
+                        "Re-inspecting prato_forno_opc on Day 3 must update in-place without duplicating.");
+                    string plateD3Detail = cluesEnum[3].GetType().GetField("detail").GetValue(cluesEnum[3]) as string ?? string.Empty;
+                    Assert.IsTrue(plateD3Detail.Contains("bilhete de Margaret"),
+                        $"Day 3 prato_forno_opc Margaret-note connection was clobbered: '{plateD3Detail}'.");
+                }
+                finally
+                {
+                    if (!hadMargaretNoteClue) d3CluesSet.Remove("bilhete_margaret_dia3_opc");
+                }
+            }
+            finally
+            {
+                curDayFi.SetValue(dm, savedDmDay);
+                pickedVhsFi.SetValue(dm, savedPickedVhs);
+                restoreVhsMi.Invoke(dm, null);
+                refreshVcrMi.Invoke(dm, new object[] { GameDay.Day1 });
+                syncMantleMi.Invoke(dm, new object[] { GameDay.Day1 });
+                Object.DestroyImmediate(spoilerTestHost);
+                journalInstProp.SetValue(null, prevJournalInst);
+                dmInstProp.SetValue(null, prevDmInst);
+            }
+
+            // 6. Serialized ReflectionProbe coordination & PlayerController crouch reset contracts
+            Assert.IsFalse(dm.IsRefreshingReflectionProbes, "DayManager.IsRefreshingReflectionProbes should be false when idle in EditMode.");
+            Assert.IsFalse(ProceduralCRTFeed.IsAnyProbeRenderInFlight, "ProceduralCRTFeed.IsAnyProbeRenderInFlight should be false when idle in EditMode.");
+            PlayerController pcCrouch = Object.FindAnyObjectByType<PlayerController>();
+            Assert.IsNotNull(pcCrouch);
+            FieldInfo crouchBoolFi = typeof(PlayerController).GetField("isCrouching", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo crouchBlendFi = typeof(PlayerController).GetField("crouchBlend01", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(crouchBoolFi);
+            Assert.IsNotNull(crouchBlendFi);
+            crouchBoolFi.SetValue(pcCrouch, true);
+            crouchBlendFi.SetValue(pcCrouch, 1f);
+            pcCrouch.ResetCrouchImmediate();
+            Assert.IsFalse(pcCrouch.IsCrouching, "ResetCrouchImmediate must clear IsCrouching.");
+            Assert.AreEqual(0f, (float)crouchBlendFi.GetValue(pcCrouch), 0.001f, "ResetCrouchImmediate must zero crouchBlend01.");
+        }
+
+        private static float[] ReadMonoPcm16WavSamples(string filePath, out int sampleRate)
+        {
+            byte[] bytes = File.ReadAllBytes(filePath);
+            Assert.Greater(bytes.Length, 44, $"WAV file too small: {filePath}");
+            sampleRate = BitConverter.ToInt32(bytes, 24);
+            int channels = BitConverter.ToInt16(bytes, 22);
+            int bitsPerSample = BitConverter.ToInt16(bytes, 34);
+            Assert.AreEqual(16, bitsPerSample, $"Expected 16-bit PCM WAV: {filePath}");
+
+            // Locate 'data' chunk robustly
+            int pos = 12;
+            int dataOffset = -1;
+            int dataSize = 0;
+            while (pos + 8 <= bytes.Length)
+            {
+                string id = System.Text.Encoding.ASCII.GetString(bytes, pos, 4);
+                int chunkSize = BitConverter.ToInt32(bytes, pos + 4);
+                if (id == "data")
+                {
+                    dataOffset = pos + 8;
+                    dataSize = Math.Min(chunkSize, bytes.Length - dataOffset);
+                    break;
+                }
+                pos += 8 + chunkSize + (chunkSize & 1);
+            }
+            Assert.Greater(dataOffset, 0, $"WAV missing data chunk: {filePath}");
+
+            int frameBytes = channels * 2;
+            int frameCount = dataSize / frameBytes;
+            float[] result = new float[frameCount];
+            for (int i = 0; i < frameCount; i++)
+            {
+                short val = BitConverter.ToInt16(bytes, dataOffset + i * frameBytes);
+                result[i] = val / 32768f;
+            }
+            return result;
+        }
+
+        private static double MeasureGoertzelPower(float[] samples, int sr, double targetHz, int startIdx, int windowLen)
+        {
+            int n = Math.Min(windowLen, samples.Length - startIdx);
+            if (n <= 0) return 0.0;
+            double k = Math.Round(n * targetHz / sr);
+            double w = (2.0 * Math.PI * k) / n;
+            double coeff = 2.0 * Math.Cos(w);
+            double s0 = 0.0, s1 = 0.0, s2 = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double hann = 0.5 - 0.5 * Math.Cos((2.0 * Math.PI * i) / n);
+                s0 = samples[startIdx + i] * hann + coeff * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            return s1 * s1 + s2 * s2 - coeff * s1 * s2;
         }
 
         private static GameObject FindInActiveOrInactive(string name)

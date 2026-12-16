@@ -42,6 +42,7 @@ Shader "Canal420/CRTPhosphorDisplay"
         HLSLINCLUDE
             #define DECLARE_CRT_DISPLAY_CBUFFER \
             CBUFFER_START(UnityPerMaterial) \
+                float _Cull; \
                 float4 _BaseMap_ST; \
                 float4 _CRTResolution; \
                 half4 _BaseColor; \
@@ -356,13 +357,13 @@ Shader "Canal420/CRTPhosphorDisplay"
                     }
 
                     // Distance-aware scanlines & RGB aperture-grille triad (float frac avoids fp16 phase quantization)
-                    half scanAntiAlias = saturate(1.5h - (half)uvDeriv.y * 0.85h);
+                    half scanAntiAlias = 1.0h - smoothstep(0.28h, 0.86h, (half)uvDeriv.y);
                     float scanPhase = frac(clampedUV.y * resY) * 6.2831853;
-                    half scanWave = sin((half)scanPhase);
+                    half scanWave = (half)sin(scanPhase);
                     half scanAverage = 1.01h - _CRTScanlineStrength * 0.5h;
                     half scanMul = lerp(scanAverage, lerp(1.0h - _CRTScanlineStrength, 1.02h, scanWave * 0.5h + 0.5h), scanAntiAlias);
 
-                    half triadAntiAlias = saturate(1.5h - (half)uvDeriv.x * 0.85h);
+                    half triadAntiAlias = 1.0h - smoothstep(0.84h, 2.65h, (half)uvDeriv.x);
                     half triadPhase = (half)(frac(clampedUV.x * resX * 0.3333333) * 6.2831853);
                     half3 triadMask = half3(
                         1.0h + _CRTApertureStrength * triadAntiAlias * cos(triadPhase),

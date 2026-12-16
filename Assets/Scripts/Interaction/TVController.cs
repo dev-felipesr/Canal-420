@@ -24,7 +24,8 @@ namespace Canal420.Interaction
             Day2_AutonomousNewsWaiting,
             Day2_PlayingNewsSequence,
             Day3_SilentGlass,
-            Disabled
+            Disabled,
+            MainMenu_StandbyShowcase
         }
 
         [Header("Referências Visuais")]
@@ -36,9 +37,16 @@ namespace Canal420.Interaction
         [SerializeField] private float channelSwitchCooldown = 1.15f;
         private TVState currentState = TVState.Day1_OffWaitingToSit;
         private int day1ChannelIndex = 0;
+        private int canal420ResistanceStep = 0;
         private float lastChannelSwitchTime = -10f;
-        private string pendingDay1PromptText = "[E] Trocar de canal";
+        private float staticBurstRefreshTimer = 0f;
+        private string pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
         private bool day1PromptCurrentlyShown = false;
+        private bool day2CanResistBroadcast = false;
+        private int day2ResistanceCount = 0;
+        private float lastDay2ResistTime = -10f;
+        private bool day2ResistPromptShown = false;
+        private Transform cachedPowerButton;
         private Material runtimeScreenMat;
         private ProceduralCRTFeed crtFeed;
         private Coroutine activeSequenceCoroutine;
@@ -52,7 +60,10 @@ namespace Canal420.Interaction
         private Color smoothedTvLightColor = new Color(0.55f, 0.65f, 0.78f);
         private float smoothedTvLightIntensity = 1.4f;
 
+        public bool IsTuningDay1 => currentState == TVState.Day1_SeatedSurfing;
         public bool IsWaitingToSitDay1 => currentState == TVState.Day1_OffWaitingToSit;
+        public bool IsDay2NewsActive =>
+            currentState == TVState.Day2_AutonomousNewsWaiting || currentState == TVState.Day2_PlayingNewsSequence;
         public bool IsCutsceneActive =>
             currentState == TVState.Day1_SittingTransition ||
             currentState == TVState.Day1_SeatedSurfing ||
@@ -78,6 +89,7 @@ namespace Canal420.Interaction
 
         private void Start()
         {
+            cachedPowerButton = transform.Find("Botao_Power_TV");
             if (Canal420AudioManager.Instance != null)
             {
                 Canal420AudioManager.Instance.AttachTVAudioSource(transform);
@@ -86,6 +98,10 @@ namespace Canal420.Interaction
 
         private void OnDisable()
         {
+            day2CanResistBroadcast = false;
+            day2ResistPromptShown = false;
+            day1PromptCurrentlyShown = false;
+
             if (InteractionSystem.Instance != null)
             {
                 InteractionSystem.Instance.ClearOverridePrompt();
@@ -95,6 +111,12 @@ namespace Canal420.Interaction
             {
                 Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.Off, transform);
             }
+        }
+
+        private void OnDestroy()
+        {
+            // Renderer.material is a private, animated instance shared with the CRT feed.
+            if (runtimeScreenMat != null && Application.isPlaying) Destroy(runtimeScreenMat);
         }
 
         private void InitializeScreenMaterial()
@@ -127,7 +149,7 @@ namespace Canal420.Interaction
             if (currentState == TVState.Day3_SilentGlass)
             {
                 if ((DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded)) ||
-                    Canal420.UI.ObjectiveHUD.IsBlockingModalOpen)
+                    ObjectiveHUD.IsGameplayInputSuppressed)
                 {
                     if (day3ShockFlashTimer > 0f)
                     {
@@ -143,12 +165,15 @@ namespace Canal420.Interaction
 
             if (currentState == TVState.Day1_SeatedSurfing &&
                 Time.timeScale > 0.01f &&
-                !ObjectiveHUD.IsBlockingModalOpen &&
-                !ObjectiveHUD.WasModalClosedRecently(2) &&
+                !ObjectiveHUD.IsAnyBlockingModalActive() &&
+                !ObjectiveHUD.WasModalClosedRecently(3) &&
                 (DayManager.Instance == null || (!DayManager.Instance.IsTransitioning && !DayManager.Instance.IsDemoEnded)) &&
                 Time.frameCount > frameSeated + 2)
             {
-                bool readyToSwitch = (Time.time - lastChannelSwitchTime) >= channelSwitchCooldown;
+                float effectiveCooldown = (day1ChannelIndex >= 6)
+                    ? Mathf.Min(channelSwitchCooldown, 0.75f)
+                    : Mathf.Min(channelSwitchCooldown, 0.26f);
+                bool readyToSwitch = (Time.time - lastChannelSwitchTime) >= effectiveCooldown;
                 if (readyToSwitch && !day1PromptCurrentlyShown)
                 {
                     day1PromptCurrentlyShown = true;
@@ -161,14 +186,152 @@ namespace Canal420.Interaction
                 }
 
                 bool interactionSuppressed = InteractionSystem.Instance != null && InteractionSystem.Instance.IsInteractionSuppressed;
-                if (readyToSwitch && !interactionSuppressed && Cursor.lockState == CursorLockMode.Locked && WasRemoteButtonPressed())
+                if (readyToSwitch && !interactionSuppressed && Cursor.lockState == CursorLockMode.Locked)
                 {
-                    lastChannelSwitchTime = Time.time;
-                    day1PromptCurrentlyShown = false;
-                    InteractionSystem.Instance?.ClearOverridePrompt();
-                    AdvanceDay1Channel();
+                    int tuneDelta = ReadDay1TuningDelta();
+                    if (tuneDelta != 0)
+                    {
+                        if (day1ChannelIndex >= 6 || Mathf.Clamp(day1ChannelIndex + tuneDelta, 0, 6) != day1ChannelIndex)
+                        {
+                            lastChannelSwitchTime = Time.time;
+                            day1PromptCurrentlyShown = false;
+                            InteractionSystem.Instance?.ClearOverridePrompt();
+                            InteractionSystem.Instance?.SuppressInteractionBriefly(0.22f);
+                            TuneDay1Channel(tuneDelta);
+                        }
+                    }
                 }
             }
+            else if (currentState == TVState.Day2_PlayingNewsSequence && day2CanResistBroadcast)
+            {
+                UpdateDay2BroadcastResistance();
+            }
+        }
+
+        private void UpdateDay2BroadcastResistance()
+        {
+            bool blocked = ObjectiveHUD.IsGameplayInputSuppressed
+                || Cursor.lockState != CursorLockMode.Locked
+                || (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded));
+
+            if (blocked)
+            {
+                if (day2ResistPromptShown)
+                {
+                    day2ResistPromptShown = false;
+                    InteractionSystem.Instance?.ClearOverridePrompt();
+                }
+                return;
+            }
+
+            Camera cam = Camera.main;
+            if (cam == null)
+                return;
+
+            if (cachedPowerButton == null)
+            {
+                cachedPowerButton = transform.Find("Botao_Power_TV");
+            }
+
+            Vector3 powerPos = cachedPowerButton != null ? cachedPowerButton.position : transform.position;
+            Vector3 toPower = powerPos - cam.transform.position;
+            float dist = toPower.magnitude;
+            bool aimedAtTv = false;
+
+            if (dist > 0.1f && dist <= 4.5f)
+            {
+                float dot = Vector3.Dot(cam.transform.forward, toPower / dist);
+                if (dot >= 0.85f)
+                {
+                    aimedAtTv = true;
+                }
+                else if (Physics.Raycast(cam.transform.position, cam.transform.forward, out RaycastHit hit, 4.5f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.transform == transform || hit.transform.IsChildOf(transform))
+                    {
+                        aimedAtTv = true;
+                    }
+                }
+            }
+
+            if (aimedAtTv)
+            {
+                if (!day2ResistPromptShown)
+                {
+                    day2ResistPromptShown = true;
+                    InteractionSystem.Instance?.SetOverridePrompt("[E] Desligar a TV");
+                }
+
+                bool interactionSuppressed = InteractionSystem.Instance != null && InteractionSystem.Instance.IsInteractionSuppressed;
+                if (!interactionSuppressed && (Time.time - lastDay2ResistTime) >= 1.35f && WasRemoteButtonPressed())
+                {
+                    lastDay2ResistTime = Time.time;
+                    day2ResistanceCount++;
+                    InteractionSystem.Instance?.SuppressInteractionBriefly(0.25f);
+
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.PlayFoley3D(FoleySoundId.TVChannelClick, powerPos, 0.85f);
+                        Canal420AudioManager.Instance.PlayFoley3D(FoleySoundId.FuseClackSpark, powerPos, 0.72f);
+                    }
+
+                    crtFeed?.TriggerChannelSwitchBurst(0.18f);
+                    if (SanityEffects.Instance != null)
+                    {
+                        SanityEffects.Instance.TriggerHallucinationSpike(0.32f, 0.45f, allowSubliminalFlash: false);
+                    }
+
+                    if (day2ResistanceCount <= 2 && InteractionSystem.Instance != null)
+                    {
+                        string refusal = day2ResistanceCount == 1
+                            ? "O botão não trava... tá dando choque!"
+                            : "Não desliga! A chave tá colada!";
+                        InteractionSystem.Instance.ShowSubtitle(refusal, 2.2f);
+                    }
+                }
+            }
+            else if (day2ResistPromptShown)
+            {
+                day2ResistPromptShown = false;
+                InteractionSystem.Instance?.ClearOverridePrompt();
+            }
+        }
+
+        private int ReadDay1TuningDelta()
+        {
+            Keyboard kb = Keyboard.current;
+            Mouse mouse = Mouse.current;
+            Gamepad pad = Gamepad.current;
+
+            if (kb != null)
+            {
+                if (kb.dKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame)
+                    return 1;
+                if (kb.aKey.wasPressedThisFrame || kb.qKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame)
+                    return -1;
+            }
+
+            if (mouse != null)
+            {
+                if (mouse.leftButton.wasPressedThisFrame)
+                    return 1;
+
+                float scrollY = mouse.scroll.ReadValue().y;
+                if (scrollY > 0.1f)
+                    return 1;
+                if (scrollY < -0.1f)
+                    return -1;
+            }
+
+            if (pad != null)
+            {
+                if (pad.buttonWest.wasPressedThisFrame || pad.dpad.right.wasPressedThisFrame || pad.rightShoulder.wasPressedThisFrame)
+                    return 1;
+                if (pad.dpad.left.wasPressedThisFrame || pad.leftShoulder.wasPressedThisFrame)
+                    return -1;
+            }
+
+            return 0;
         }
 
         private void UpdateDay3DeadGlassResidualPulse()
@@ -252,7 +415,7 @@ namespace Canal420.Interaction
 
         public void Interact(GameObject interactor)
         {
-            if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
+            if (!isActiveAndEnabled || ObjectiveHUD.IsGameplayInputSuppressed || !ObjectiveHUD.CanReturnToGameplay())
                 return;
 
             switch (currentState)
@@ -374,7 +537,9 @@ namespace Canal420.Interaction
             frameSeated = Time.frameCount;
             lastChannelSwitchTime = Time.time;
             day1ChannelIndex = 0;
-            pendingDay1PromptText = "[E] Trocar de canal";
+            canal420ResistanceStep = 0;
+            staticBurstRefreshTimer = 0f;
+            pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
             day1PromptCurrentlyShown = false;
             currentState = TVState.Day1_SeatedSurfing;
 
@@ -392,85 +557,132 @@ namespace Canal420.Interaction
             activeSequenceCoroutine = null;
         }
 
-        private void AdvanceDay1Channel()
+        private void TuneDay1Channel(int delta)
         {
             if (Canal420AudioManager.Instance != null)
             {
                 Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.TVChannelClick, 0.85f);
             }
 
-            if (day1ChannelIndex == 0)
+            if (day1ChannelIndex >= 6)
             {
-                day1ChannelIndex = 1;
-                crtFeed?.SetMode(CRTFeedMode.BroadcastChannel09, renderImmediately: false);
-                crtFeed?.TriggerChannelSwitchBurst(0.22f);
-                if (InteractionSystem.Instance != null)
+                if (canal420ResistanceStep == 0)
                 {
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "[CANAL 09]: \"...a neblina deve continuar fechada na Baixada até quarta-feira, com baixa visibilidade na serra...\"",
-                        6.0f
-                    );
-                }
-            }
-            else if (day1ChannelIndex == 1)
-            {
-                day1ChannelIndex = 2;
-                crtFeed?.SetMode(CRTFeedMode.BroadcastChannel17, renderImmediately: false);
-                crtFeed?.TriggerChannelSwitchBurst(0.22f);
-                if (InteractionSystem.Instance != null)
-                {
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "[CANAL 17]: \"...café pronto em quatro minutos! Ligue agora, 0800...\"",
-                        6.2f
-                    );
-                }
-            }
-            else if (day1ChannelIndex == 2)
-            {
-                day1ChannelIndex = 3;
-                crtFeed?.SetMode(CRTFeedMode.Canal420Ghost, renderImmediately: false);
-                crtFeed?.TriggerChannelSwitchBurst(0.26f);
-                if (Canal420AudioManager.Instance != null)
-                {
-                    Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.Canal420Hypnotic, transform);
-                    Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.DreadSubPulse, 0.65f);
-                }
-                if (SanityEffects.Instance != null)
-                {
-                    SanityEffects.Instance.TriggerHallucinationSpike(0.38f, 1.2f);
-                }
+                    canal420ResistanceStep = 1;
+                    crtFeed?.TriggerChannelSwitchBurst(0.20f);
+                    if (SanityEffects.Instance != null)
+                    {
+                        SanityEffects.Instance.TriggerHallucinationSpike(0.54f, 1.5f);
+                    }
 
-                if (InteractionSystem.Instance != null)
-                {
-                    pendingDay1PromptText = "[E] Mudar de canal";
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "Que canal é esse?... Esse barulho tá me dando tontura.",
-                        6.8f
-                    );
+                    if (InteractionSystem.Instance != null)
+                    {
+                        pendingDay1PromptText = "[E / Clique] Desligar a TV";
+                        InteractionSystem.Instance.ShowSubtitle(
+                            "Não tá mudando...",
+                            6.5f
+                        );
+                    }
                 }
+                else
+                {
+                    if (activeSequenceCoroutine != null) StopCoroutine(activeSequenceCoroutine);
+                    activeSequenceCoroutine = StartCoroutine(RunDay1ChannelLockSequence());
+                }
+                return;
             }
-            else if (day1ChannelIndex == 3)
-            {
-                day1ChannelIndex = 4;
-                crtFeed?.TriggerChannelSwitchBurst(0.20f);
-                if (SanityEffects.Instance != null)
-                {
-                    SanityEffects.Instance.TriggerHallucinationSpike(0.54f, 1.5f);
-                }
 
-                if (InteractionSystem.Instance != null)
-                {
-                    pendingDay1PromptText = "[E] Desligar a TV";
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "Não tá mudando...",
-                        6.5f
-                    );
-                }
-            }
-            else
+            day1ChannelIndex = Mathf.Clamp(day1ChannelIndex + delta, 0, 6);
+            staticBurstRefreshTimer = 0f;
+
+            switch (day1ChannelIndex)
             {
-                if (activeSequenceCoroutine != null) StopCoroutine(activeSequenceCoroutine);
-                activeSequenceCoroutine = StartCoroutine(RunDay1ChannelLockSequence());
+                case 0:
+                    pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
+                    crtFeed?.SetMode(CRTFeedMode.BroadcastChannel04, renderImmediately: false);
+                    crtFeed?.TriggerChannelSwitchBurst(0.22f);
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.NormalBroadcast, transform);
+                    }
+                    if (InteractionSystem.Instance != null)
+                    {
+                        InteractionSystem.Instance.ShowSubtitle(
+                            "[CANAL 04]: \"...só neste semestre já foram fechadas mais de quatro mil vagas em escritórios no estado...\"",
+                            6.0f
+                        );
+                    }
+                    break;
+
+                case 1:
+                case 3:
+                case 5:
+                    pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
+                    crtFeed?.SetMode(CRTFeedMode.DeadGlassResidualPulse, renderImmediately: false);
+                    crtFeed?.TriggerChannelSwitchBurst(0.28f);
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.NormalBroadcast, transform);
+                    }
+                    break;
+
+                case 2:
+                    pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
+                    crtFeed?.SetMode(CRTFeedMode.BroadcastChannel09, renderImmediately: false);
+                    crtFeed?.TriggerChannelSwitchBurst(0.22f);
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.NormalBroadcast, transform);
+                    }
+                    if (InteractionSystem.Instance != null)
+                    {
+                        InteractionSystem.Instance.ShowSubtitle(
+                            "[CANAL 09]: \"...a neblina deve continuar fechada na Baixada até quarta-feira, com baixa visibilidade na serra...\"",
+                            6.0f
+                        );
+                    }
+                    break;
+
+                case 4:
+                    pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
+                    crtFeed?.SetMode(CRTFeedMode.BroadcastChannel17, renderImmediately: false);
+                    crtFeed?.TriggerChannelSwitchBurst(0.22f);
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.NormalBroadcast, transform);
+                    }
+                    if (InteractionSystem.Instance != null)
+                    {
+                        InteractionSystem.Instance.ShowSubtitle(
+                            "[CANAL 17]: \"...café pronto em quatro minutos! Ligue agora, 0800...\"",
+                            6.2f
+                        );
+                    }
+                    break;
+
+                case 6:
+                    canal420ResistanceStep = 0;
+                    crtFeed?.SetMode(CRTFeedMode.Canal420Ghost, renderImmediately: false);
+                    crtFeed?.TriggerChannelSwitchBurst(0.26f);
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.Canal420Hypnotic, transform);
+                        Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.DreadSubPulse, 0.65f);
+                    }
+                    if (SanityEffects.Instance != null)
+                    {
+                        SanityEffects.Instance.TriggerHallucinationSpike(0.38f, 1.2f);
+                    }
+
+                    if (InteractionSystem.Instance != null)
+                    {
+                        pendingDay1PromptText = "[E / A/D] Mudar de canal";
+                        InteractionSystem.Instance.ShowSubtitle(
+                            "Que canal é esse?... Esse barulho tá me dando tontura.",
+                            6.8f
+                        );
+                    }
+                    break;
             }
         }
 
@@ -523,7 +735,7 @@ namespace Canal420.Interaction
 
         public void ActivateDay2AutonomousNews()
         {
-            if (currentState != TVState.Day2_OffIdle)
+            if (currentState != TVState.Day2_OffIdle || !isActiveAndEnabled || ObjectiveHUD.IsGameplayInputSuppressed)
                 return;
             if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
                 return;
@@ -597,8 +809,13 @@ namespace Canal420.Interaction
             {
                 player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
                 yield return player.SmoothLookAtRoutine(tvLookTarget, 0.46f, targetFovDelta: -3.0f);
-                player.SetControlsEnabled(moveEnabled: false, lookEnabled: true, lockCursor: true);
+                player.EnableRestrictedLook(44f, -24f, 22f);
             }
+
+            day2CanResistBroadcast = true;
+            day2ResistanceCount = 0;
+            lastDay2ResistTime = -10f;
+            day2ResistPromptShown = false;
 
             if (InteractionSystem.Instance != null)
             {
@@ -629,6 +846,13 @@ namespace Canal420.Interaction
             }
 
             yield return new WaitForSeconds(7.6f);
+
+            day2CanResistBroadcast = false;
+            day2ResistPromptShown = false;
+            if (InteractionSystem.Instance != null)
+            {
+                InteractionSystem.Instance.ClearOverridePrompt();
+            }
 
             day1ChannelIndex = 99;
             if (crtFeed != null)
@@ -669,6 +893,8 @@ namespace Canal420.Interaction
             while (bleedElapsed < bleedTotal)
             {
                 bleedElapsed += Time.deltaTime;
+                if (bleedElapsed >= bleedTotal - 2f && DayManager.Instance != null)
+                    DayManager.Instance.SetBroadcastCeilingDip((bleedElapsed - bleedTotal + 2f) * 0.5f);
 
                 if (bleedElapsed >= nextLampFlicker && floorLamp != null)
                 {
@@ -742,9 +968,15 @@ namespace Canal420.Interaction
             }
 
             day1ChannelIndex = 0;
+            canal420ResistanceStep = 0;
+            staticBurstRefreshTimer = 0f;
             day1HypnosisProgress = 0f;
             day1PromptCurrentlyShown = false;
-            pendingDay1PromptText = "[E] Trocar de canal";
+            pendingDay1PromptText = "[A/D | Q/E | Scroll] Sintonizar canal";
+            day2CanResistBroadcast = false;
+            day2ResistanceCount = 0;
+            lastDay2ResistTime = -10f;
+            day2ResistPromptShown = false;
             day3ResidualTimer = UnityEngine.Random.Range(16f, 24f);
             day3ShockFlashTimer = 0f;
             day3ShockFlashRemainingFrames = 0;
@@ -774,6 +1006,35 @@ namespace Canal420.Interaction
             }
         }
 
+        public void SetMainMenuShowcaseActive(bool active)
+        {
+            InitializeScreenMaterial();
+
+            if (active)
+            {
+                StopAllCoroutines();
+                activeSequenceCoroutine = null;
+                day1PromptCurrentlyShown = false;
+                day2CanResistBroadcast = false;
+                day2ResistPromptShown = false;
+                currentState = TVState.MainMenu_StandbyShowcase;
+
+                if (Canal420AudioManager.Instance != null)
+                {
+                    Canal420AudioManager.Instance.SetTVLoopMode(TVAudioLoopMode.Off, transform);
+                }
+
+                crtFeed?.SetMode(CRTFeedMode.MainMenuStandby, renderImmediately: true);
+                ApplyLiveCRTLighting(0.98f, 1.42f, new Color(0.36f, 0.58f, 0.86f), 1.60f, 2.75f);
+            }
+            else if (currentState == TVState.MainMenu_StandbyShowcase)
+            {
+                currentState = TVState.Day1_OffWaitingToSit;
+                crtFeed?.SetMode(CRTFeedMode.Off);
+                SetScreenVisual(new Color(0.02f, 0.02f, 0.03f), 0f, false);
+            }
+        }
+
         public void SetVisualReferences(Renderer screen, Light glowLight)
         {
             screenRenderer = screen;
@@ -797,13 +1058,31 @@ namespace Canal420.Interaction
                     float shimmer = 0.94f + Mathf.Sin(t * 7f) * 0.06f;
                     ApplyLiveCRTLighting(shimmer, 1.35f, new Color(0.42f, 0.56f, 0.80f), 1.45f, 2.55f);
                 }
-                else if (day1ChannelIndex == 1)
+                else if (day1ChannelIndex == 1 || day1ChannelIndex == 3 || day1ChannelIndex == 5)
+                {
+                    crtFeed?.SetMode(CRTFeedMode.DeadGlassResidualPulse);
+                    staticBurstRefreshTimer -= Time.deltaTime;
+                    if (staticBurstRefreshTimer <= 0f)
+                    {
+                        staticBurstRefreshTimer = 0.16f;
+                        crtFeed?.TriggerChannelSwitchBurst(0.28f);
+                    }
+                    float snow = 0.88f + Mathf.PerlinNoise(t * 19f, 2.3f) * 0.24f;
+                    SetScreenVisual(
+                        new Color(0.64f, 0.68f, 0.72f),
+                        1.15f * snow,
+                        true,
+                        new Color(0.64f, 0.68f, 0.72f),
+                        Mathf.Lerp(0.95f, 1.35f, snow - 0.88f)
+                    );
+                }
+                else if (day1ChannelIndex == 2)
                 {
                     crtFeed?.SetMode(CRTFeedMode.BroadcastChannel09);
                     float pulse = 0.92f + Mathf.PerlinNoise(t * 10f, 0f) * 0.16f;
                     ApplyLiveCRTLighting(pulse, 1.35f, new Color(0.32f, 0.72f, 0.56f), 1.50f, 2.65f);
                 }
-                else if (day1ChannelIndex == 2)
+                else if (day1ChannelIndex == 4)
                 {
                     crtFeed?.SetMode(CRTFeedMode.BroadcastChannel17);
                     float warm = 0.92f + Mathf.Sin(t * 5.2f) * 0.10f;
@@ -833,13 +1112,19 @@ namespace Canal420.Interaction
             {
                 crtFeed?.SetMode(CRTFeedMode.News1994Broadcast);
                 float flicker = 0.90f + Mathf.PerlinNoise(t * 11f, 1f) * 0.22f;
-                ApplyLiveCRTLighting(flicker, 1.42f, new Color(0.45f, 0.56f, 0.78f), 1.35f, 3.85f);
+                ApplyLiveCRTLighting(flicker, 1.35f, new Color(0.45f, 0.56f, 0.78f), 1.35f, 3.85f);
             }
             else if (currentState == TVState.Day2_PlayingNewsSequence && day1ChannelIndex == 99)
             {
                 crtFeed?.SetMode(CRTFeedMode.Canal420Bleed);
                 float strobe = 0.80f + 0.58f * Mathf.PerlinNoise(t * 20f, 3.7f);
                 ApplyLiveCRTLighting(strobe, 1.58f, new Color(0.84f, 0.22f, 0.34f), 0.95f, 4.20f);
+            }
+            else if (currentState == TVState.MainMenu_StandbyShowcase)
+            {
+                crtFeed?.SetMode(CRTFeedMode.MainMenuStandby, renderImmediately: false);
+                float breathe = 0.94f + 0.14f * Mathf.PerlinNoise(t * 2.8f, 1.4f) + 0.06f * Mathf.Sin(t * 1.1f);
+                ApplyLiveCRTLighting(breathe, 1.35f, new Color(0.36f, 0.58f, 0.86f), 1.60f, 2.75f);
             }
             else if (crtFeed != null && currentState != TVState.Day3_SilentGlass)
             {
@@ -921,7 +1206,7 @@ namespace Canal420.Interaction
                     runtimeScreenMat.color = safeBase;
 
                 if (runtimeScreenMat.HasProperty("_EmissionColor"))
-                    runtimeScreenMat.SetColor("_EmissionColor", enableLight ? screenTint * emissionMultiplier : Color.black);
+                    runtimeScreenMat.SetVector("_EmissionColor", enableLight ? screenTint.linear * Mathf.Min(emissionMultiplier, 2.15f) : Color.black);
             }
 
             if (tvGlowLight != null)
@@ -929,7 +1214,14 @@ namespace Canal420.Interaction
                 tvGlowLight.enabled = enableLight;
                 if (enableLight)
                 {
-                    tvGlowLight.color = overrideGlowColor ?? screenTint;
+                    // A phosphor colour is much purer than its bounce off the room.
+                    // Preserve the signal hue and peak, including black between frames.
+                    Color bounce = overrideGlowColor ?? screenTint;
+                    float peak = bounce.maxColorComponent;
+                    float spread = peak - Mathf.Min(bounce.r, Mathf.Min(bounce.g, bounce.b));
+                    if (spread > peak * 0.44f)
+                        bounce = Color.Lerp(new Color(peak, peak, peak), bounce, peak * 0.44f / spread);
+                    tvGlowLight.color = bounce;
                     tvGlowLight.intensity = overrideGlowIntensity ?? Mathf.Clamp(emissionMultiplier * 1.15f, 0.45f, 3.2f);
                 }
             }

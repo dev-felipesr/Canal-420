@@ -322,6 +322,9 @@ namespace Canal420.Interaction
 
         public void RefreshInteriorAccess()
         {
+            if (!Application.isPlaying)
+                return;
+
             bool blocked = !IsContentsAccessible;
             if (interiorInspectables == null)
                 return;
@@ -681,7 +684,10 @@ namespace Canal420.Interaction
                 }
             }
 
-            inspectable.SetContainerAccessBlocked(true);
+            if (Application.isPlaying)
+            {
+                inspectable.SetContainerAccessBlocked(!IsContentsAccessible);
+            }
         }
     }
 }

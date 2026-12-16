@@ -1,4 +1,5 @@
 using UnityEngine;
+using Canal420.Core;
 
 namespace Canal420.Effects
 {
@@ -12,7 +13,8 @@ namespace Canal420.Effects
         News1994Broadcast = 5,
         Canal420Bleed = 6,
         SubliminalShockFrame = 7,
-        DeadGlassResidualPulse = 8
+        DeadGlassResidualPulse = 8,
+        MainMenuStandby = 9
     }
 
     /// <summary>
@@ -26,6 +28,12 @@ namespace Canal420.Effects
         private const int Height = 180;
         private const float TargetFrameRate = 20f;
         private const int MinShockVisibleFrames = 4;
+
+        [Header("Dynamic Living Room Reflection Probe Bounce")]
+        [SerializeField] private ReflectionProbe livingRoomProbe;
+        [SerializeField] private float baseProbeIntensity = DayManager.DayOneProbeIntensity;
+        [SerializeField] private float probeTvBounceGain = 0.10f;
+        [SerializeField] private float probeRefreshInterval = 0.22f;
 
         private Texture2D texture;
         private Color32[] pixels;
@@ -67,17 +75,66 @@ namespace Canal420.Effects
         private float cachedBleedNy = float.NaN;
         private float bleedSliceThresh, bleedBandWave;
 
+        private static ProceduralCRTFeed activeInstance;
+
+        public static bool IsAnyProbeRenderInFlight =>
+            activeInstance != null &&
+            activeInstance.livingRoomProbe != null &&
+            activeInstance.livingRoomProbe.isActiveAndEnabled &&
+            activeInstance.lastProbeRenderId >= 0 &&
+            !activeInstance.livingRoomProbe.IsFinishedRendering(activeInstance.lastProbeRenderId);
+
         public Color DominantFrameColor { get; private set; } = new Color(0.08f, 0.12f, 0.16f);
         public float CurrentBrightness01 { get; private set; }
         public CRTFeedMode ActiveMode => (shockOverrideTimer > 0f || shockMinVisibleFrames > 0) ? shockOverrideMode : currentMode;
 
         private void Awake()
         {
+            if (Application.isPlaying)
+            {
+                activeInstance = this;
+            }
             EnsureInitialized();
+        }
+
+        private void Start()
+        {
+            if (Application.isPlaying && livingRoomProbe == null)
+            {
+                GameObject probeObj = GameObject.Find("Probe_Sala");
+                if (probeObj != null)
+                {
+                    livingRoomProbe = probeObj.GetComponent<ReflectionProbe>();
+                }
+            }
+        }
+
+        private float ResolveBaseProbeIntensity()
+        {
+            if (DayManager.Instance != null)
+            {
+                return DayManager.Instance.CurrentReflectionProbeBaseIntensity;
+            }
+            return baseProbeIntensity;
+        }
+
+        private void OnDisable()
+        {
+            if (Application.isPlaying && livingRoomProbe != null)
+            {
+                float resetIntensity = ResolveBaseProbeIntensity();
+                smoothedProbeIntensity = resetIntensity;
+                livingRoomProbe.intensity = resetIntensity;
+            }
         }
 
         private void OnDestroy()
         {
+            if (activeInstance == this)
+            {
+                activeInstance = null;
+            }
+            lastProbeRenderId = -1;
             if (texture != null)
             {
                 if (Application.isPlaying) Destroy(texture);
@@ -88,6 +145,23 @@ namespace Canal420.Effects
 
         private Material lastBoundMaterial;
         private bool isClearedToBlack = false;
+        private int lastProbeRenderId = -1;
+        private float probeTimer;
+        private float probeMaxStaleTimer;
+        private Color lastProbeColor;
+        private float lastProbeLum = -1f;
+        private float smoothedProbeIntensity = -1f;
+        private bool probeHasRenderedActive;
+        private bool pendingBlackProbeRefresh;
+
+        public void SetLivingRoomProbe(ReflectionProbe probe)
+        {
+            livingRoomProbe = probe;
+            if (probe != null && probe.intensity > 0.01f)
+            {
+                baseProbeIntensity = probe.intensity;
+            }
+        }
 
         public void BindMaterial(Material mat)
         {
@@ -177,8 +251,12 @@ namespace Canal420.Effects
 
             CRTFeedMode effectiveMode = ActiveMode;
             if (effectiveMode == CRTFeedMode.Off)
+            {
+                if (pendingBlackProbeRefresh) TryRefreshDarkScreenProbe();
                 return;
+            }
 
+            pendingBlackProbeRefresh = false;
             animClock += Time.deltaTime;
             accumTime += Time.deltaTime;
             float interval = 1f / TargetFrameRate;
@@ -186,6 +264,54 @@ namespace Canal420.Effects
             {
                 accumTime = Mathf.Repeat(accumTime, interval);
                 RenderFrameNow();
+            }
+
+            UpdateLivingRoomProbeBounce(Time.deltaTime);
+        }
+
+        private void UpdateLivingRoomProbeBounce(float dt)
+        {
+            if (!Application.isPlaying || livingRoomProbe == null || !livingRoomProbe.isActiveAndEnabled) return;
+            if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsRefreshingReflectionProbes)) return;
+
+            // Smooth locally and quantize writes so URP Forward+ ReflectionProbeManager does not
+            // re-blit all 7 octahedral atlas mips every frame for sub-percent float deltas.
+            float baseIntensity = ResolveBaseProbeIntensity();
+            if (baseIntensity <= 0.08f)
+            {
+                smoothedProbeIntensity = baseIntensity;
+                return;
+            }
+            float targetIntensity = baseIntensity + CurrentBrightness01 * probeTvBounceGain;
+            if (smoothedProbeIntensity < 0f) smoothedProbeIntensity = livingRoomProbe.intensity;
+            smoothedProbeIntensity = Mathf.Lerp(smoothedProbeIntensity, targetIntensity, Mathf.Clamp01(dt * 8f));
+            if (Mathf.Abs(livingRoomProbe.intensity - smoothedProbeIntensity) >= 0.012f)
+            {
+                livingRoomProbe.intensity = smoothedProbeIntensity;
+            }
+
+            probeTimer -= dt;
+            probeMaxStaleTimer += dt;
+            if (probeTimer > 0f) return;
+
+            if (lastProbeRenderId >= 0 && !livingRoomProbe.IsFinishedRendering(lastProbeRenderId))
+                return;
+
+            float colorDiff = Mathf.Abs(DominantFrameColor.r - lastProbeColor.r)
+                            + Mathf.Abs(DominantFrameColor.g - lastProbeColor.g)
+                            + Mathf.Abs(DominantFrameColor.b - lastProbeColor.b);
+            float lumDiff = Mathf.Abs(CurrentBrightness01 - lastProbeLum);
+
+            if (!probeHasRenderedActive || colorDiff > 0.035f || lumDiff > 0.04f || probeMaxStaleTimer > 1.5f)
+            {
+                if (livingRoomProbe.shadowDistance < DayManager.ProbeShadowDistance - 0.1f)
+                    livingRoomProbe.shadowDistance = DayManager.ProbeShadowDistance;
+                lastProbeRenderId = livingRoomProbe.RenderProbe();
+                lastProbeColor = DominantFrameColor;
+                lastProbeLum = CurrentBrightness01;
+                probeTimer = Mathf.Max(0.42f, probeRefreshInterval);
+                probeMaxStaleTimer = 0f;
+                probeHasRenderedActive = lastProbeRenderId >= 0;
             }
         }
 
@@ -267,6 +393,37 @@ namespace Canal420.Effects
                 targetMaterial.SetFloat(PropCRTActive, 0f);
                 targetMaterial.SetFloat(PropCRTSwitchStrength, 0f);
             }
+
+            if (Application.isPlaying && livingRoomProbe != null)
+            {
+                float resetIntensity = ResolveBaseProbeIntensity();
+                smoothedProbeIntensity = resetIntensity;
+                livingRoomProbe.intensity = resetIntensity;
+                if (probeHasRenderedActive)
+                {
+                    pendingBlackProbeRefresh = true;
+                    TryRefreshDarkScreenProbe();
+                }
+                probeHasRenderedActive = false;
+                lastProbeLum = -1f;
+                probeTimer = 0f;
+                probeMaxStaleTimer = 0f;
+            }
+        }
+
+        // Turning off can coincide with the last lit cubemap or a full-house sweep.
+        // Keep one request for the dark room until the renderer is free.
+        private void TryRefreshDarkScreenProbe()
+        {
+            if (livingRoomProbe == null || !livingRoomProbe.isActiveAndEnabled) return;
+            if (DayManager.Instance != null &&
+                (DayManager.Instance.IsTransitioning || DayManager.Instance.IsRefreshingReflectionProbes)) return;
+            if (lastProbeRenderId >= 0 && !livingRoomProbe.IsFinishedRendering(lastProbeRenderId)) return;
+
+            if (livingRoomProbe.shadowDistance < DayManager.ProbeShadowDistance - 0.1f)
+                livingRoomProbe.shadowDistance = DayManager.ProbeShadowDistance;
+            lastProbeRenderId = livingRoomProbe.RenderProbe();
+            pendingBlackProbeRefresh = false;
         }
 
         private float NextRand01()
@@ -565,10 +722,43 @@ namespace Canal420.Effects
                     g = 0.24f * glow;
                     b = 0.34f * glow;
                     return;
+                case CRTFeedMode.MainMenuStandby:
+                    SampleMainMenuStandby(nx, ny, t, out r, out g, out b);
+                    return;
                 default:
                     r = g = b = 0.02f;
                     return;
             }
+        }
+
+        private void SampleMainMenuStandby(float nx, float ny, float t, out float r, out float g, out float b)
+        {
+            // Authentic 1995 CRT off-air phosphor blue-slate snow + VHS tracking roll + subtle ghostly doorway silhouette
+            float dx = nx - 0.5f;
+            float dy = ny - 0.5f;
+            float rad2 = dx * dx + dy * dy;
+            float tubeFalloff = Mathf.Clamp01(1.10f - rad2 * 1.18f);
+
+            float grain = NextRand01();
+            float snow = (grain > 0.93f ? 0.54f : grain * 0.28f);
+            float fineWave = 0.5f + 0.5f * Mathf.Sin(ny * 124f - t * 6.8f);
+            float rollPos = Mathf.Repeat(1f - t * 0.14f, 1f);
+            float rollBand = Mathf.Exp(-Mathf.Pow((ny - rollPos) / 0.075f, 2f)) * 0.28f;
+            float trackingTear = Mathf.Exp(-Mathf.Pow((ny - Mathf.Repeat(t * 0.23f + 0.37f, 1f)) / 0.018f, 2f)) * 0.18f;
+
+            // Occasional subtle haunting doorway shadow silhouette rippling through the off-air snow
+            float ghostWindow = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(t * 0.38f - 0.5f)), 5f);
+            float doorMask = 0f;
+            if (ghostWindow > 0.01f && nx > 0.37f && nx < 0.63f && ny > 0.12f && ny < 0.86f)
+            {
+                bool innerVoid = nx > 0.42f && nx < 0.58f && ny > 0.15f && ny < 0.81f;
+                doorMask = (innerVoid ? -0.28f : 0.24f) * ghostWindow;
+            }
+
+            float baseLum = (0.18f + snow * 0.78f + fineWave * 0.055f + rollBand + trackingTear) * tubeFalloff;
+            r = Mathf.Clamp01(baseLum * 0.44f + doorMask * 0.38f);
+            g = Mathf.Clamp01(baseLum * 0.72f + 0.035f * tubeFalloff + doorMask * 0.52f);
+            b = Mathf.Clamp01(baseLum * 0.98f + 0.078f * tubeFalloff + doorMask * 0.65f);
         }
 
         /// <summary>
@@ -1403,6 +1593,17 @@ namespace Canal420.Effects
                 FillRect(10, 6, 120, 13, 0.04f, 0.04f, 0.05f, 0.65f);
                 DrawBitmapString("10/09/94  23:42", 14, 9, 1, 0.94f, 0.94f, 0.92f);
                 DrawBitmapString("R. ACACIAS", Width - 88, 9, 1, 0.96f, 0.90f, 0.68f);
+            }
+            else if (mode == CRTFeedMode.MainMenuStandby)
+            {
+                // Subtle authentic phosphor green standby telemetry on the 3D TV screen
+                FillRect(Width - 76, Height - 26, 64, 17, 0.02f, 0.07f, 0.04f, 0.58f);
+                DrawBitmapString("-- --", Width - 68, Height - 22, 2, 0.34f, 0.94f, 0.48f);
+                if (Mathf.Repeat(t, 3.6f) < 2.2f)
+                {
+                    DrawBitmapString("SEM SINAL", 14, 12, 1, 0.52f, 0.86f, 0.66f);
+                }
+                DrawBitmapString("VHF", Width - 34, 12, 1, 0.52f, 0.78f, 0.68f);
             }
         }
 

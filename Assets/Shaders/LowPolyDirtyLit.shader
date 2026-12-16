@@ -7,6 +7,9 @@ Shader "Canal420/LowPolyDirtyLit"
         _Metallic("Metallic", Range(0.0, 1.0)) = 0.0
         _SpecColor("Specular", Color) = (0.2, 0.2, 0.2, 1)
         [HDR] _EmissionColor("Emission Color", Color) = (0, 0, 0, 1)
+        [HideInInspector] _DiffuserMode("Diffuser", Float) = 0
+        [HideInInspector] _DiffuserCenter("Optical centre", Vector) = (0,0,0,0)
+        [HideInInspector] _DiffuserScale("Inverse half size", Vector) = (0,0,0,0)
         _Cutoff("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
 
         [ToggleOff] _SpecularHighlights("Specular Highlights", Float) = 1.0
@@ -23,13 +26,16 @@ Shader "Canal420/LowPolyDirtyLit"
         _MicroVarStrength("Spatial Grime Variation", Range(0.0, 0.5)) = 0.14
         _VertexAOStrength("Vertex Color AO Strength", Range(0.0, 1.0)) = 0.85
         _PenumbraSteps("Penumbra Quantization Steps", Range(4.0, 32.0)) = 12.0
-        _PenumbraQuantBlend("Penumbra Quantization Blend", Range(0.0, 1.0)) = 0.50
-        _DitherStrength("Screen Bayer Dither Strength", Range(0.0, 0.05)) = 0.012
+        _PenumbraQuantBlend("Penumbra Quantization Blend", Range(0.0, 1.0)) = 0.16
+        _DitherStrength("Screen Bayer Dither Strength", Range(0.0, 0.05)) = 0.004
 
         [Header(Canal 420 Retro PS1 Surface Texture)]
+        _PrintTint("Faded ink transmission (linear RGB)", Vector) = (1, 1, 1, 0)
         [NoScaleOffset] _SurfaceTex("Retro Diffuse Surface Texture", 2D) = "gray" {}
         _SurfaceTexScale("Surface World Scale", Range(0.1, 4.0)) = 0.65
         _SurfaceTexStrength("Surface Texture Strength", Range(0.0, 0.35)) = 0.0
+        _SurfaceBumpStrength("Surface Normal Perturbation", Range(0.0, 0.8)) = 0.0
+        _SurfaceRoughnessVar("Surface Roughness Variation", Range(0.0, 0.8)) = 0.0
     }
 
     SubShader
@@ -46,9 +52,13 @@ Shader "Canal420/LowPolyDirtyLit"
         HLSLINCLUDE
             #define DECLARE_DIRTY_LIT_CBUFFER \
             CBUFFER_START(UnityPerMaterial) \
+                float _Cull, _ReceiveShadows, _EnvironmentReflections, _SpecularHighlights; \
                 half4 _BaseColor; \
                 half4 _SpecColor; \
                 half4 _EmissionColor; \
+                float4 _DiffuserCenter, _DiffuserScale; \
+                half _DiffuserMode; \
+                half4 _PrintTint; \
                 half4 _DampTint; \
                 half _Smoothness; \
                 half _Metallic; \
@@ -64,6 +74,8 @@ Shader "Canal420/LowPolyDirtyLit"
                 half _DitherStrength; \
                 half _SurfaceTexScale; \
                 half _SurfaceTexStrength; \
+                half _SurfaceBumpStrength; \
+                half _SurfaceRoughnessVar; \
             CBUFFER_END
         ENDHLSL
 
@@ -214,6 +226,69 @@ Shader "Canal420/LowPolyDirtyLit"
                 return (half)(idx * (1.0 / 16.0));
             }
 
+            #if defined(_LIGHT_LAYERS)
+            // DayManager supplies XZ rectangles and the masks for the nine plafons.
+            // Default (bit 0) stays clear on returns. Bits 1..3 select a room.
+            // Bit 4 identifies returns, bit 5 a direct source, bit 6 tile.
+            float4 _CanalRoomBounds[8];
+
+            float RoomSignedInside(float4 room, float2 xz)
+            {
+                float2 edge = min(xz - room.xy, room.zw - xz);
+                return min(edge.x, edge.y);
+            }
+
+            float PortalSignedInside(float4 boxXZ, float maxY, float3 posWS)
+            {
+                float2 edgeXZ = min(posWS.xz - boxXZ.xy, boxXZ.zw - posWS.xz);
+                return min(min(edgeXZ.x, edgeXZ.y), maxY - posWS.y);
+            }
+
+            half3 OpalReturn(Light light, float3 positionWS, half3 normalWS, half occlusion)
+            {
+                uint cell = (light.layerMask >> 1u) & 7u;
+                float d = RoomSignedInside(_CanalRoomBounds[cell], positionWS.xz);
+
+                // Corridor main leg (4) and north/east arm (5) form one open L-hallway at Z=2.02.
+                if (cell == 4u)
+                {
+                    d = max(d, RoomSignedInside(_CanalRoomBounds[5], positionWS.xz));
+                }
+                else if (cell == 5u)
+                {
+                    d = max(d, RoomSignedInside(_CanalRoomBounds[4], positionWS.xz));
+                }
+
+                // Bridge the 16cm reveal of the three doorless archways without leaking through solid walls.
+                if (cell == 0u || cell == 1u)
+                {
+                    d = max(d, PortalSignedInside(float4(-2.94, -3.70, -2.78, -1.62), 2.26, positionWS));
+                }
+                if (cell == 1u || cell == 4u)
+                {
+                    d = max(d, PortalSignedInside(float4(-1.48, 0.38, 0.20, 0.54), 2.26, positionWS));
+                }
+                if (cell == 0u || cell == 4u)
+                {
+                    d = max(d, PortalSignedInside(float4(-5.40, 0.38, -4.40, 0.54), 2.14, positionWS));
+                }
+
+                // Smooth fade across bevels (-0.5cm..-5.5cm); neighboring room faces sit 16cm away (zero leak).
+                half roomMask = (half)smoothstep(-0.055, -0.005, d);
+                if (roomMask <= 0.0h || light.distanceAttenuation <= 0.0) return 0;
+
+                // Finite opal diffuser: broad wrap near the ceiling/upper walls, tight cosine & stronger
+                // AO grounding near the floor, and shielded undersides below 2.10m (under beds/tables/cabinets).
+                float a = light.distanceAttenuation;
+                half upperT = saturate(((half)positionWS.y - 1.05h) * 0.90h);
+                half wrap = lerp(0.02h, 0.13h, upperT);
+                half cosine = saturate((1.0h - wrap) * dot(normalWS, light.direction) + wrap);
+                half ceilingVis = (positionWS.y > 2.10) ? 1.0h : saturate(1.0h + normalWS.y * 1.15h);
+                half occ = lerp(occlusion * occlusion, occlusion, upperT);
+                return light.color * (half)(a * rcp(1.0 + 0.30 * a)) * cosine * ceilingVis * occ * roomMask;
+            }
+            #endif
+
             half3 ShadeDirtyLitLight(
                 BRDFData brdfData,
                 Light light,
@@ -223,32 +298,40 @@ Shader "Canal420/LowPolyDirtyLit"
                 bool specularHighlightsOff)
             {
                 half NdotL = saturate(dot(normalWS, light.direction));
-                float rawAtten = light.distanceAttenuation * light.shadowAttenuation;
+                // Finite aperture approximation. Regularise the inverse square term only
+                // near the filament, before applying visibility (no bright pinpricks on varnish).
+                float rawAtten = light.distanceAttenuation * light.shadowAttenuation
+                    * rcp(1.0 + 0.032 * light.distanceAttenuation);
                 float rawTerm = rawAtten * (float)NdotL;
 
-                float effectiveTerm = 0.0;
-                if (rawTerm > 1e-5)
+                // Skip both quantization and the specular BRDF for occluded or back-facing lights.
+                half3 direct = half3(0, 0, 0);
+                [branch] if (rawTerm > 1e-5 && any(light.color))
                 {
-                    float steps = max(2.0, (float)_PenumbraSteps);
-                    float curved = sqrt(saturate(rawTerm));
-                    float dithered = saturate(curved + ((float)bayer01 - 0.5) * (0.65 / steps));
-                    float stepped = floor(dithered * steps + 0.5) / steps;
-                    float quant01 = stepped * stepped;
-                    float edgeFade = smoothstep(0.5 / steps, 1.5 / steps, curved);
-                    float blended01 = lerp(saturate(rawTerm), quant01, (float)_PenumbraQuantBlend * edgeFade);
-                    effectiveTerm = (rawTerm > 1.0) ? rawTerm : blended01;
-                }
+                    float effectiveTerm = rawTerm;
+                    if (_PenumbraQuantBlend > 0.0h && rawTerm <= 1.0)
+                    {
+                        float steps = max(2.0, (float)_PenumbraSteps);
+                        float curved = sqrt(saturate(rawTerm));
+                        float dithered = saturate(curved + ((float)bayer01 - 0.5) * (0.65 / steps));
+                        float stepped = floor(dithered * steps + 0.5) / steps;
+                        float quant01 = stepped * stepped;
+                        float edgeFade = smoothstep(0.5 / steps, 1.5 / steps, curved);
+                        effectiveTerm = lerp(rawTerm, quant01, (float)_PenumbraQuantBlend * edgeFade);
+                    }
 
-                half3 radiance = light.color * (half)effectiveTerm;
-                half3 brdf = brdfData.diffuse;
-                #ifndef _SPECULARHIGHLIGHTS_OFF
-                [branch]
-                if (!specularHighlightsOff)
-                {
-                    brdf += brdfData.specular * DirectBRDFSpecular(brdfData, normalWS, light.direction, viewDirectionWS);
+                    half3 radiance = light.color * (half)effectiveTerm;
+                    half3 brdf = brdfData.diffuse;
+                    #ifndef _SPECULARHIGHLIGHTS_OFF
+                    [branch]
+                    if (!specularHighlightsOff)
+                    {
+                        brdf += brdfData.specular * DirectBRDFSpecular(brdfData, normalWS, light.direction, viewDirectionWS);
+                    }
+                    #endif
+                    direct = brdf * radiance;
                 }
-                #endif
-                return brdf * radiance;
+                return direct;
             }
 
             void InitializeDirtyInputData(Varyings input, out InputData inputData)
@@ -355,6 +438,49 @@ Shader "Canal420/LowPolyDirtyLit"
                 return output;
             }
 
+            #ifdef _EMISSION
+            // Internal bulbs are inside the mesh. Evaluating them again as punctual
+            // lights on the outside produces a clipped disc, especially on thin cloth.
+            half3 DiffuserRadiance(float3 positionWS, half3 normalWS)
+            {
+                half3 p = (half3)((positionWS - _DiffuserCenter.xyz) * _DiffuserScale.xyz);
+                half3 view = GetWorldSpaceNormalizeViewDir(positionWS);
+                half facing = saturate(abs(dot(normalize(normalWS), view)));
+                half3 source = _EmissionColor.rgb;
+                if (_DiffuserMode > 2.5h)
+                    return source * (0.66h + 0.34h * facing);
+                if (_DiffuserMode > 1.5h)
+                {
+                    // Green cased glass over a white glass lip; scale specular bounce by actual source luminance
+                    // so dimmed/brownout states never retain an artificial emerald glow.
+                    half lip = 1.0h - smoothstep(-1.0h, -0.18h, p.y);
+                    half srcLum = saturate(max(source.r, max(source.g, source.b)) * 1.65h);
+                    return source * (0.19h + 0.54h * lip + 0.17h * facing)
+                        + half3(0.026h, 0.052h, 0.036h) * facing * facing * srcLum;
+                }
+                if (_DiffuserScale.y < 1.95 * _DiffuserScale.x)
+                {
+                    // Fabric drum. Resolve the warp and weft only while visible at
+                    // this distance, otherwise the close weave aliases in motion.
+                    float2 thread = float2(positionWS.x + positionWS.z, positionWS.y) * 1120.0;
+                    float2 detail = saturate(1.0 - fwidth(thread) * 0.38);
+                    half weave = 1.0h + 0.048h * (half)dot(sin(thread), detail);
+                    half border = 1.0h - smoothstep(0.86h, 0.995h, abs(p.y));
+                    half band = saturate(1.0h - (p.y + 0.06h) * (p.y + 0.06h));
+                    half3 honey = lerp(half3(0.74h,0.44h,0.26h), half3(1.0h,0.88h,0.70h), band);
+                    return source * honey * weave * (0.16h + 0.64h * band)
+                        * (0.42h + 0.58h * border) * (0.64h + 0.36h * facing);
+                }
+                // Circular opal bowl or elongated medicine-cabinet tube: keep outer rim softly below bloom
+                // threshold while concentrating the luminous core cleanly over the filament.
+                half edge2 = _DiffuserScale.z > 2.0 * _DiffuserScale.x
+                    ? p.x * p.x + 0.65h * p.y * p.y : dot(p.xz, p.xz);
+                half centre = saturate(1.0h - edge2);
+                half radialCore = 0.15h + 0.36h * centre + 0.57h * centre * centre;
+                return source * radialCore * (0.52h + 0.48h * facing);
+            }
+            #endif
+
             void DirtyLitPassFragment(
                 Varyings input
                 , out half4 outColor : SV_Target0
@@ -370,13 +496,30 @@ Shader "Canal420/LowPolyDirtyLit"
                     LODFadeCrossFade(input.positionCS);
                 #endif
 
+                #ifdef _EMISSION
+                if (_DiffuserMode > 0.5h)
+                {
+                    half3 radiance = DiffuserRadiance(input.positionWS, input.normalWS.xyz);
+                    #ifdef _ADDITIONAL_LIGHTS_VERTEX
+                        half fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactorAndVertexLight.x);
+                    #else
+                        half fogCoord = InitializeInputDataFog(float4(input.positionWS, 1.0), input.fogFactor);
+                    #endif
+                    radiance = MixFog(radiance, fogCoord);
+                    outColor = half4(radiance, 1.0h);
+                    #ifdef _WRITE_RENDERING_LAYERS
+                        outRenderingLayers = EncodeMeshRenderingLayer();
+                    #endif
+                    return;
+                }
+                #endif
+
                 InputData inputData;
                 InitializeDirtyInputData(input, inputData);
 
                 // World-space damp & ceiling grime with organic low-frequency variation
                 half nLow = ValueNoise3D(inputData.positionWS * 1.15);
-                half nMed = ValueNoise3D(inputData.positionWS * 3.70 + 17.3);
-                half grimeNoise = nLow * 0.65h + nMed * 0.35h;
+                half grimeNoise = nLow;
 
                 half wallMask = 1.0h - saturate(abs(inputData.normalWS.y) * 1.35h);
                 half effFloorH = max(0.05h, _DampFloorHeight) * (0.68h + 0.64h * grimeNoise);
@@ -396,8 +539,9 @@ Shader "Canal420/LowPolyDirtyLit"
                 half vertexAO = (maxVCol < 0.01h) ? 1.0h : saturate(lerp(1.0h, input.color.r, _VertexAOStrength));
 
                 half3 albedo = _BaseColor.rgb * (1.0h + (grimeNoise - 0.5h) * _MicroVarStrength);
+                half surfSmoothDelta = 0.0h;
                 [branch]
-                if (_SurfaceTexStrength > 0.001h)
+                if (_SurfaceTexStrength > 0.001h || _SurfaceBumpStrength > 0.001h || _SurfaceRoughnessVar > 0.001h)
                 {
                     half3 triW = abs(inputData.normalWS);
                     triW = triW * triW;
@@ -405,13 +549,41 @@ Shader "Canal420/LowPolyDirtyLit"
                     triW /= max(dot(triW, half3(1.0h, 1.0h, 1.0h)), 0.0001h);
 
                     float3 pScaled = inputData.positionWS * (float)_SurfaceTexScale;
-                    half3 sx = SAMPLE_TEXTURE2D(_SurfaceTex, sampler_SurfaceTex, pScaled.zy).rgb;
-                    half3 sy = SAMPLE_TEXTURE2D(_SurfaceTex, sampler_SurfaceTex, pScaled.xz).rgb;
-                    half3 sz = SAMPLE_TEXTURE2D(_SurfaceTex, sampler_SurfaceTex, pScaled.xy).rgb;
-                    half3 surfSample = sx * triW.x + sy * triW.y + sz * triW.z;
+                    float2 uvX = pScaled.zy;
+                    float2 uvY = pScaled.xz;
+                    float2 uvZ = pScaled.xy;
 
-                    half3 surfDelta = (surfSample - 0.5h) * 2.0h;
+                    // Most of the house is planar. Compute derivatives uniformly and skip
+                    // projections contributing less than 0.1% without discontinuous mip LOD.
+                    float3 dx = ddx(pScaled), dy = ddy(pScaled);
+                    const half zeroSlope = 128.0h / 255.0h;
+                    half4 sx = half4(0.5h, zeroSlope, zeroSlope, 1.0h), sy = sx, sz = sx;
+                    [branch] if (triW.x > 0.001h)
+                        sx = SAMPLE_TEXTURE2D_GRAD(_SurfaceTex, sampler_SurfaceTex, uvX, dx.zy, dy.zy);
+                    [branch] if (triW.y > 0.001h)
+                        sy = SAMPLE_TEXTURE2D_GRAD(_SurfaceTex, sampler_SurfaceTex, uvY, dx.xz, dy.xz);
+                    [branch] if (triW.z > 0.001h)
+                        sz = SAMPLE_TEXTURE2D_GRAD(_SurfaceTex, sampler_SurfaceTex, uvZ, dx.xy, dy.xy);
+                    half surfSample = dot(half3(sx.r, sy.r, sz.r), triW);
+                    half coverage = saturate(1.0h - dot(half3(sx.a, sy.a, sz.a), triW));
+                    albedo *= lerp(half3(1.0h, 1.0h, 1.0h), _PrintTint.rgb, coverage);
+
+                    half surfDelta = (surfSample - 0.5h) * 2.0h;
                     albedo *= max(0.0h, 1.0h + surfDelta * _SurfaceTexStrength);
+                    surfSmoothDelta = surfDelta;
+
+                    [branch]
+                    if (_SurfaceBumpStrength > 0.001h)
+                    {
+                        // R = height, GB = signed central differences, baked before mip generation.
+                        half3 gradWS_X = half3(0.0h, sx.b - zeroSlope, sx.g - zeroSlope);
+                        half3 gradWS_Y = half3(sy.g - zeroSlope, 0.0h, sy.b - zeroSlope);
+                        half3 gradWS_Z = half3(sz.g - zeroSlope, sz.b - zeroSlope, 0.0h);
+
+                        half3 rawGradWS = gradWS_X * triW.x + gradWS_Y * triW.y + gradWS_Z * triW.z;
+                        half3 surfGradWS = rawGradWS - inputData.normalWS * dot(inputData.normalWS, rawGradWS);
+                        inputData.normalWS = normalize(inputData.normalWS - surfGradWS * (_SurfaceBumpStrength * 4.0h));
+                    }
                 }
                 albedo = lerp(albedo, albedo * _DampTint.rgb, dampMask);
                 albedo *= lerp(1.0h, vertexAO, 0.40h);
@@ -420,7 +592,8 @@ Shader "Canal420/LowPolyDirtyLit"
                 surfaceData.albedo = saturate(albedo);
                 surfaceData.metallic = _Metallic;
                 surfaceData.specular = _SpecColor.rgb;
-                surfaceData.smoothness = saturate(_Smoothness * (1.0h - dampMask * 0.45h));
+                half modulatedSmooth = saturate(_Smoothness + surfSmoothDelta * _SurfaceRoughnessVar);
+                surfaceData.smoothness = saturate(modulatedSmooth * (1.0h - dampMask * 0.45h));
                 surfaceData.normalTS = half3(0.0h, 0.0h, 1.0h);
                 #ifdef _EMISSION
                 surfaceData.emission = _EmissionColor.rgb;
@@ -495,13 +668,50 @@ Shader "Canal420/LowPolyDirtyLit"
                 #endif
 
                 LIGHT_LOOP_BEGIN(pixelLightCount)
-                    Light light = GetAdditionalLight(lightIndex, inputData, shadowMask, aoFactor);
-                    #ifdef _LIGHT_LAYERS
-                    if (IsMatchingLightLayer(light.layerMask, meshRenderingLayers))
+                    #if defined(_LIGHT_LAYERS)
+                    // Query the inexpensive light first. Diffuse proxies have no
+                    // shadow map or cookie and never need the specular BRDF.
+                    Light local = GetAdditionalLight(lightIndex, inputData.positionWS);
+                    if ((local.layerMask & 17u) == 16u)
+                    {
+                        lightingData.additionalLightsColor += brdfData.diffuse *
+                            OpalReturn(local, inputData.positionWS, inputData.normalWS, aoFactor.indirectAmbientOcclusion);
+                    }
+                    else if (local.distanceAttenuation > 0 && IsMatchingLightLayer(local.layerMask, meshRenderingLayers))
                     #endif
                     {
+                        #if defined(_LIGHT_LAYERS)
+                        // Reject the unlit side before sampling the shadow atlas and cookie.
+                        bool floorReturn = (local.layerMask & 32u) != 0 && inputData.positionWS.y < 0.78;
+                        if (!floorReturn && dot(inputData.normalWS, local.direction) <= 0) continue;
+                        #endif
+                        Light light = GetAdditionalLight(lightIndex, inputData, shadowMask, aoFactor);
                         lightingData.additionalLightsColor += ShadeDirtyLitLight(
                             brdfData, light, inputData.normalWS, inputData.viewDirectionWS, bayer01, specularHighlightsOff);
+                        #if defined(_LIGHT_LAYERS)
+                        // Approximate the first floor bounce with a mirrored direction and floor-level
+                        // shadow visibility (offset slightly outward along horizontal normal) so shaded
+                        // undersides/skirts near lit floor receive authentic bounce without cross-wall leaks.
+                        if (floorReturn)
+                        {
+                            half3 reflected = light.direction * half3(1,-1,1);
+                            half facing = saturate(dot(inputData.normalWS, reflected));
+                            [branch] if (facing > 0.001h)
+                            {
+                                float3 floorSampleWS = float3(
+                                    inputData.positionWS.x + (float)inputData.normalWS.x * 0.14,
+                                    0.05,
+                                    inputData.positionWS.z + (float)inputData.normalWS.z * 0.14);
+                                Light floorLight = GetAdditionalLight(lightIndex, floorSampleWS, shadowMask);
+                                half fade = saturate(1.0h - (half)inputData.positionWS.y * (1.0h / 0.78h));
+                                half energy = (half)floorLight.distanceAttenuation * floorLight.shadowAttenuation *
+                                              aoFactor.indirectAmbientOcclusion * facing * fade * fade;
+                                half3 reflectance = (light.layerMask & 64u) != 0
+                                    ? half3(0.15h, 0.155h, 0.16h) : half3(0.17h, 0.125h, 0.086h);
+                                lightingData.additionalLightsColor += brdfData.diffuse * floorLight.color * reflectance * energy;
+                            }
+                        }
+                        #endif
                     }
                 LIGHT_LOOP_END
                 #endif

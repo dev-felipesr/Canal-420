@@ -1,4 +1,5 @@
 using UnityEngine;
+using Canal420.Audio;
 
 namespace Canal420.Interaction
 {
@@ -22,15 +23,19 @@ namespace Canal420.Interaction
         [SerializeField] private float timeScaleMultiplier = 1f;
         [SerializeField] private bool dialFacesNegativeZ = true;
 
+        [Header("Áudio do Mecanismo")]
+        [SerializeField] private bool enableTickAudio = true;
+        [SerializeField] private float tickVolumeMultiplier = 1f;
+
         private float elapsedSeconds;
-        private int lastTickSecond = -1;
+        private int lastTickSecond = 0;
 
         public bool IsRunning => isRunning;
 
         private void Awake()
         {
             elapsedSeconds = 0f;
-            lastTickSecond = -1;
+            lastTickSecond = 0;
             ApplyHandsImmediate();
         }
 
@@ -39,9 +44,17 @@ namespace Canal420.Interaction
             ApplyHandsImmediate();
         }
 
+        private void OnDisable()
+        {
+            if (isRunning && Canal420AudioManager.Instance != null)
+            {
+                Canal420AudioManager.Instance.StopClockTick();
+            }
+        }
+
         private void Update()
         {
-            if (!isRunning)
+            if (!isRunning || Canal420.UI.MainMenuUI.IsAnyOpen)
                 return;
 
             elapsedSeconds += Time.deltaTime * Mathf.Max(0f, timeScaleMultiplier);
@@ -53,6 +66,16 @@ namespace Canal420.Interaction
                     return;
 
                 lastTickSecond = wholeSec;
+                ApplyHandsImmediate();
+
+                if (enableTickAudio && wholeSec > 0 && Time.timeScale > 0.001f)
+                {
+                    Canal420AudioManager.Instance?.PlayClockTick(
+                        transform.position,
+                        (wholeSec & 1) == 1,
+                        tickVolumeMultiplier);
+                }
+                return;
             }
 
             ApplyHandsImmediate();
@@ -84,13 +107,22 @@ namespace Canal420.Interaction
             initialSecond = Mathf.Repeat(second, 60f);
             isRunning = running;
             elapsedSeconds = 0f;
-            lastTickSecond = -1;
+            lastTickSecond = 0;
             ApplyHandsImmediate();
+
+            if (!running && Canal420AudioManager.Instance != null)
+            {
+                Canal420AudioManager.Instance.StopClockTick();
+            }
         }
 
         public void SetRunning(bool running)
         {
             isRunning = running;
+            if (!running && Canal420AudioManager.Instance != null)
+            {
+                Canal420AudioManager.Instance.StopClockTick();
+            }
         }
 
         public void GetDisplayedTime(out int hour24, out int minute, out int second)

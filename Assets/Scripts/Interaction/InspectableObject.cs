@@ -81,13 +81,16 @@ namespace Canal420.Interaction
         private bool alertCycleBeepPlayed = false;
         private bool alertSilencedApplied = false;
         private float tapeSpinTimer = 0f;
-        private MaterialPropertyBlock ledPropBlock;
+        private bool isTapePlaying = false;
 
-        private static readonly int BaseColorProp = Shader.PropertyToID("_BaseColor");
-        private static readonly int ColorProp = Shader.PropertyToID("_Color");
-        private static readonly int EmissionColorProp = Shader.PropertyToID("_EmissionColor");
+        private bool IsAnsweringMachineTape =>
+            interactSound == FoleySoundId.AnsweringMachinePlay ||
+            interactSound == FoleySoundId.CassetteTapeHauntD2;
 
-        public bool CanInteract => interactionEnabled && !blockedByClosedContainer && tapeSpinTimer <= 0f;
+        public bool CanInteract =>
+            interactionEnabled &&
+            !blockedByClosedContainer &&
+            (IsAnsweringMachineTape || tapeSpinTimer <= 0f);
         public bool HasInteracted => hasInteracted;
         public bool IsLinearObjective => isLinearObjective;
         public string InteractionPrompt => interactionPrompt;
@@ -105,6 +108,11 @@ namespace Canal420.Interaction
             }
         }
 
+        private void OnDisable()
+        {
+            StopTapePlayback(playStopClick: false, showStopThought: false);
+        }
+
         private void Update()
         {
             if (tapeSpinTimer > 0f)
@@ -113,6 +121,10 @@ namespace Canal420.Interaction
                 float spinDeg = -170f * Time.deltaTime;
                 if (alertReelLeft != null) alertReelLeft.Rotate(0f, spinDeg, 0f, Space.Self);
                 if (alertReelRight != null) alertReelRight.Rotate(0f, spinDeg, 0f, Space.Self);
+                if (tapeSpinTimer <= 0f && isTapePlaying)
+                {
+                    StopTapePlayback(playStopClick: false, showStopThought: false);
+                }
             }
 
             if (!emitAlertBeep && alertLedRenderer == null)
@@ -174,21 +186,12 @@ namespace Canal420.Interaction
             if (alertLedRenderer == null)
                 return;
 
-            if (ledPropBlock == null)
-            {
-                ledPropBlock = new MaterialPropertyBlock();
-            }
-
             Color c = steadyDim
                 ? new Color(0.18f, 0.05f, 0.04f, 1f)
                 : (lit ? new Color(1.0f, 0.14f, 0.08f, 1f) : new Color(0.12f, 0.02f, 0.02f, 1f));
-            Color emis = (!steadyDim && lit) ? new Color(1.8f, 0.18f, 0.10f, 1f) : Color.black;
+            Color emis = (!steadyDim && lit) ? c.linear * 1.8f : Color.black;
 
-            alertLedRenderer.GetPropertyBlock(ledPropBlock);
-            ledPropBlock.SetColor(BaseColorProp, c);
-            ledPropBlock.SetColor(ColorProp, c);
-            ledPropBlock.SetColor(EmissionColorProp, emis);
-            alertLedRenderer.SetPropertyBlock(ledPropBlock);
+            DayManager.SetFixtureColors(alertLedRenderer, c, emis);
         }
 
         private bool MeetsRequirement()
@@ -206,6 +209,18 @@ namespace Canal420.Interaction
                 return lockedInteractionPrompt;
             }
 
+            if (IsAnsweringMachineTape && hasInteracted)
+            {
+                if (isTapePlaying)
+                {
+                    return "Parar gravação";
+                }
+
+                return NormalizedTaskId == "secretaria_fita_dia2"
+                    ? "Reouvir gravação (22h47)"
+                    : "Reouvir recado na secretária";
+            }
+
             if (hasInteracted && !disableAfterFirstUse)
             {
                 return hasReadableDocument ? $"Reler: {interactionPrompt}" : interactionPrompt;
@@ -217,6 +232,11 @@ namespace Canal420.Interaction
         public void Interact(GameObject interactor)
         {
             if (!CanInteract)
+                return;
+
+            // Reject before consuming an item or crediting a document we cannot display.
+            if (hasReadableDocument && (InteractionSystem.Instance == null || !InteractionSystem.Instance.isActiveAndEnabled ||
+                string.IsNullOrWhiteSpace(documentBody) || !Canal420.UI.ObjectiveHUD.CanOpenGameplayModal()))
                 return;
 
             if (isMultiUseConsumable)
@@ -314,6 +334,78 @@ namespace Canal420.Interaction
                 return;
             }
 
+            if (IsAnsweringMachineTape)
+            {
+                if (isTapePlaying)
+                {
+                    StopTapePlayback(playStopClick: true, showStopThought: true);
+                    return;
+                }
+
+                bool firstPlay = !hasInteracted;
+                if (firstPlay)
+                {
+                    hasInteracted = true;
+
+                    if (!string.IsNullOrWhiteSpace(grantsItemId))
+                    {
+                        InventoryState.AddItem(grantsItemId);
+                    }
+
+                    if (visualToHideOnPickup != null)
+                    {
+                        visualToHideOnPickup.SetActive(false);
+                    }
+
+                    if (visualToRevealWhenUnlocked != null)
+                    {
+                        visualToRevealWhenUnlocked.SetActive(true);
+                    }
+
+                    onFirstInteract?.Invoke();
+                    OnTaskCompleted?.Invoke(NormalizedTaskId);
+
+                    if (disableAfterFirstUse)
+                    {
+                        interactionEnabled = false;
+                    }
+
+                    RefreshColliderEnabledState();
+                }
+
+                onAnyInteract?.Invoke();
+
+                isTapePlaying = true;
+                tapeSpinTimer = interactSound == FoleySoundId.CassetteTapeHauntD2 ? 6.2f : 4.2f;
+
+                if (Canal420AudioManager.Instance != null)
+                {
+                    if (interactSound == FoleySoundId.CassetteTapeHauntD2)
+                    {
+                        Canal420AudioManager.Instance.PlayFoley3D(FoleySoundId.AnsweringMachinePlay, transform.position, 0.55f);
+                        Canal420AudioManager.Instance.PlayTapeLoop(true, transform.position);
+                    }
+                    else
+                    {
+                        Canal420AudioManager.Instance.PlayFoley2D(interactSound, 0.85f);
+                    }
+                }
+
+                string taggedSubtitle = FormatAnsweringMachineSubtitle(thoughtSubtitle);
+                if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(taggedSubtitle))
+                {
+                    if (firstPlay && !string.IsNullOrWhiteSpace(suppressedTruthFlash))
+                    {
+                        InteractionSystem.Instance.ShowDissociationGlitchSubtitle(suppressedTruthFlash, taggedSubtitle, subtitleDuration);
+                    }
+                    else
+                    {
+                        InteractionSystem.Instance.ShowSubtitle(taggedSubtitle, subtitleDuration);
+                    }
+                }
+                return;
+            }
+
             bool firstTime = !hasInteracted;
             string thoughtToShow = (firstTime || string.IsNullOrWhiteSpace(repeatThoughtSubtitle))
                 ? thoughtSubtitle
@@ -322,11 +414,6 @@ namespace Canal420.Interaction
             if (!hasReadableDocument && Canal420AudioManager.Instance != null && interactSound != FoleySoundId.None)
             {
                 Canal420AudioManager.Instance.PlayFoley2D(interactSound, 0.85f);
-            }
-
-            if (interactSound == FoleySoundId.AnsweringMachinePlay || interactSound == FoleySoundId.CassetteTapeHauntD2)
-            {
-                tapeSpinTimer = interactSound == FoleySoundId.CassetteTapeHauntD2 ? 6.2f : 4.2f;
             }
 
             if (firstTime)
@@ -406,6 +493,58 @@ namespace Canal420.Interaction
             }
         }
 
+        private void StopTapePlayback(bool playStopClick, bool showStopThought)
+        {
+            bool wasPlaying = isTapePlaying || tapeSpinTimer > 0f;
+            isTapePlaying = false;
+            tapeSpinTimer = 0f;
+
+            if (!wasPlaying)
+                return;
+
+            if (interactSound == FoleySoundId.CassetteTapeHauntD2 && Canal420AudioManager.Instance != null)
+            {
+                Canal420AudioManager.Instance.PlayTapeLoop(false, transform.position);
+            }
+
+            if (playStopClick && Canal420AudioManager.Instance != null)
+            {
+                Canal420AudioManager.Instance.PlayFoley3DPanned(FoleySoundId.TVChannelClick, transform.position, 0.55f, pitchMultiplier: 0.75f);
+            }
+
+            if (showStopThought && InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(repeatThoughtSubtitle))
+            {
+                InteractionSystem.Instance.ShowSubtitle(repeatThoughtSubtitle, subtitleDuration);
+            }
+        }
+
+        private string FormatAnsweringMachineSubtitle(string rawText)
+        {
+            if (string.IsNullOrWhiteSpace(rawText))
+                return string.Empty;
+
+            string trimmed = rawText.Trim();
+            if (NormalizedTaskId == "checar_secretaria")
+            {
+                if (!trimmed.StartsWith("[TAVARES]", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "[TAVARES]: " + trimmed;
+                }
+                return trimmed;
+            }
+
+            if (NormalizedTaskId == "secretaria_fita_dia2")
+            {
+                if (!trimmed.StartsWith("[GRAVAÇÃO]", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "[GRAVAÇÃO]: " + trimmed;
+                }
+                return trimmed;
+            }
+
+            return trimmed;
+        }
+
         public void SetDissociationTruthFlash(string suppressedTruth)
         {
             suppressedTruthFlash = suppressedTruth ?? string.Empty;
@@ -477,12 +616,12 @@ namespace Canal420.Interaction
             interactionEnabled = enabledState;
             if (resetUsedState)
             {
+                StopTapePlayback(playStopClick: false, showStopThought: false);
                 hasInteracted = false;
                 consumedUseCount = 0;
                 alertSilencedApplied = false;
                 alertCycleTimer = 0f;
                 alertCycleBeepPlayed = false;
-                tapeSpinTimer = 0f;
                 if (visualToHideOnPickup != null) visualToHideOnPickup.SetActive(true);
                 if (visualToRevealWhenUnlocked != null) visualToRevealWhenUnlocked.SetActive(false);
                 if (consumableStepVisuals != null)

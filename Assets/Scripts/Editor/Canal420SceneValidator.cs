@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 using Canal420.Audio;
@@ -20,21 +22,107 @@ namespace Canal420.EditorTools
 {
     public static class Canal420SceneValidator
     {
+        public static void ValidateAllBatch()
+        {
+            if (!Application.isPlaying)
+            {
+                Scene cur = SceneManager.GetActiveScene();
+                if (!cur.IsValid() || !cur.isLoaded || !string.Equals(cur.path, "Assets/Scenes/SampleScene.unity", StringComparison.OrdinalIgnoreCase))
+                {
+                    EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+                }
+            }
+
+            ValidateOpenSceneInternal(out int valErrors, out int valWarnings);
+            AuditSceneGeometryInternal(out int geoErrors, out int geoWarnings);
+
+            int totalErrors = valErrors + geoErrors;
+            int totalWarnings = valWarnings + geoWarnings;
+            Debug.Log($"[Canal 420 ValidateAllBatch] Validation={valErrors}E/{valWarnings}W, SpatialAudit={geoErrors}E/{geoWarnings}W, Total={totalErrors}E/{totalWarnings}W.");
+
+            if (totalErrors > 0)
+            {
+                throw new InvalidOperationException($"Canal420SceneValidator.ValidateAllBatch failed with {totalErrors} error(s) and {totalWarnings} warning(s).");
+            }
+        }
+
         [MenuItem("Canal 420/Validar Referências da Cena Aberta", priority = 10)]
         public static void ValidateOpenScene()
         {
+            ValidateOpenSceneInternal(out _, out _);
+        }
+
+        private static void ValidateOpenSceneInternal(out int errorCount, out int warningCount)
+        {
+            errorCount = 0;
+            warningCount = 0;
+
             Scene scene = SceneManager.GetActiveScene();
             if (!scene.IsValid() || !scene.isLoaded)
             {
                 Debug.LogWarning("[Canal 420 Validador] Nenhuma cena válida carregada.");
+                warningCount++;
                 return;
             }
 
             StringBuilder report = new StringBuilder();
-            int errorCount = 0;
-            int warningCount = 0;
-
             report.AppendLine($"=== RELATÓRIO DE VALIDAÇÃO: {scene.name} ===");
+
+            // 1. Version marker v53 & zero legacy markers
+            GameObject casaBase = FindRootInScene(scene, "Casa_Base");
+            GameObject propsDia1 = FindRootInScene(scene, "Props_Dia1");
+            GameObject propsDia2 = FindRootInScene(scene, "Props_Dia2");
+            GameObject propsDia3 = FindRootInScene(scene, "Props_Dia3");
+            GameObject quartoFilhas = FindRootInScene(scene, "Quarto_Filhas");
+
+            if (casaBase == null)
+            {
+                report.AppendLine("• [ERRO] Casa_Base não encontrado na cena!");
+                errorCount++;
+            }
+            else
+            {
+                if (casaBase.transform.Find("Greybox_Arquitetura_v53") == null)
+                {
+                    report.AppendLine("• [ERRO] Marcador 'Greybox_Arquitetura_v53' ausente sob Casa_Base!");
+                    errorCount++;
+                }
+                else
+                {
+                    report.AppendLine("✓ Marcador Greybox_Arquitetura_v53 presente.");
+                }
+
+                for (int i = 0; i < casaBase.transform.childCount; i++)
+                {
+                    Transform ch = casaBase.transform.GetChild(i);
+                    if (ch != null && ch.name.StartsWith("Greybox_Arquitetura_", StringComparison.Ordinal) && ch.name != "Greybox_Arquitetura_v53")
+                    {
+                        report.AppendLine($"• [ERRO] Marcador legado '{ch.name}' encontrado sob Casa_Base!");
+                        errorCount++;
+                    }
+                }
+            }
+
+            // 2. Skybox / Sun / Directional Light invariants
+            if (RenderSettings.skybox != null)
+            {
+                report.AppendLine($"• [ERRO] RenderSettings.skybox deve ser null (atual: {RenderSettings.skybox.name})!");
+                errorCount++;
+            }
+            if (RenderSettings.sun != null)
+            {
+                report.AppendLine($"• [ERRO] RenderSettings.sun deve ser null (atual: {RenderSettings.sun.name})!");
+                errorCount++;
+            }
+            GameObject dirLightObj = GameObject.Find("Directional Light");
+            if (dirLightObj != null && dirLightObj.TryGetComponent<Light>(out Light dirLight))
+            {
+                if (dirLight.enabled || dirLight.intensity > 0.0001f)
+                {
+                    report.AppendLine($"• [ERRO] Directional Light deve permanecer desabilitada/zerada (enabled={dirLight.enabled}, intensity={dirLight.intensity:F4})!");
+                    errorCount++;
+                }
+            }
 
             DayManager dm = Object.FindAnyObjectByType<DayManager>();
             if (dm == null)
@@ -59,9 +147,63 @@ namespace Canal420.EditorTools
                 CheckSerializedField(dm, "corridorLockedDoor", ref errorCount, report);
                 CheckSerializedField(dm, "spawnDia1", ref errorCount, report);
                 CheckSerializedField(dm, "spawnSofaSentado", ref errorCount, report);
+                CheckSerializedField(dm, "spawnSofaLevantar", ref errorCount, report);
+                CheckSerializedField(dm, "sofaRootTransform", ref errorCount, report);
                 CheckSerializedField(dm, "spawnDia2Sofa", ref errorCount, report);
                 CheckSerializedField(dm, "spawnDia3", ref errorCount, report);
                 CheckSerializedField(dm, "spawnDia4QuartoFilhas", ref errorCount, report);
+                CheckSerializedField(dm, "day3RestoredCircuitLight", ref errorCount, report);
+                CheckSerializedField(dm, "margaretJumpscareObject", ref errorCount, report);
+                CheckSerializedField(dm, "studioLogoTexture", ref errorCount, report);
+
+                using var dmSo = new SerializedObject(dm);
+                CheckProgressionTasks(dmSo, propsDia1, propsDia2, propsDia3, report, ref errorCount);
+                SerializedProperty mainLightProp = dmSo.FindProperty("houseMainLight");
+                if (mainLightProp != null && mainLightProp.objectReferenceValue is Light houseMain && houseMain != null)
+                {
+                    if (houseMain.enabled || houseMain.intensity > 0.0001f)
+                    {
+                        report.AppendLine($"• [ERRO] DayManager.houseMainLight deve permanecer desabilitada/zerada (enabled={houseMain.enabled}, intensity={houseMain.intensity:F4})!");
+                        errorCount++;
+                    }
+                }
+
+                CheckSerializedArray(dm, "houseInteriorLights", 9, ref errorCount, report);
+                CheckSerializedArray(dm, "secondaryMotivatedLights", 3, ref errorCount, report);
+                CheckSerializedArray(dm, "architecturalFillLights", 1, ref errorCount, report);
+                CheckSerializedArray(dm, "interiorReflectionProbes", 8, ref errorCount, report);
+
+                SerializedProperty probesProp = dmSo.FindProperty("interiorReflectionProbes");
+                if (probesProp != null && probesProp.isArray && probesProp.arraySize == 8)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        if (probesProp.GetArrayElementAtIndex(i).objectReferenceValue is ReflectionProbe rp && rp != null)
+                        {
+                            if (!rp.boxProjection || rp.clearFlags != ReflectionProbeClearFlags.SolidColor || rp.mode != ReflectionProbeMode.Realtime)
+                            {
+                                report.AppendLine($"  - [ERRO] ReflectionProbe '{rp.name}' inválida (boxProjection={rp.boxProjection}, clearFlags={rp.clearFlags}, mode={rp.mode}).");
+                                errorCount++;
+                            }
+                        }
+                    }
+                }
+
+                // 14 M4A Environmental Lore & Quarto_Filhas Serialized Refs
+                CheckSerializedField(dm, "stoveTopInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "ovenPlateInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "vcrInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "vhsNatal93Inspectable", ref errorCount, report);
+                CheckSerializedField(dm, "vhsAniv94Inspectable", ref errorCount, report);
+                CheckSerializedField(dm, "vhsNaoApagar94Inspectable", ref errorCount, report);
+                CheckSerializedField(dm, "fridgeNotesInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "mantleClockInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "daughtersBed1Inspectable", ref errorCount, report);
+                CheckSerializedField(dm, "daughtersBed2Inspectable", ref errorCount, report);
+                CheckSerializedField(dm, "daughtersDollInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "daughtersWallDrawingInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "daughtersMusicBoxInspectable", ref errorCount, report);
+                CheckSerializedField(dm, "daughtersBoardedWindowTarget", ref errorCount, report);
             }
 
             PlayerController pc = Object.FindAnyObjectByType<PlayerController>();
@@ -104,6 +246,47 @@ namespace Canal420.EditorTools
             {
                 report.AppendLine("✓ TVController encontrado.");
                 CheckSerializedField(tv, "screenRenderer", ref errorCount, report);
+                CheckSerializedField(tv, "tvGlowLight", ref errorCount, report);
+            }
+
+            MirrorHauntController mirrorHaunt = Object.FindAnyObjectByType<MirrorHauntController>(FindObjectsInactive.Include);
+            if (mirrorHaunt == null)
+            {
+                report.AppendLine("• [ERRO] MirrorHauntController não foi encontrado!");
+                errorCount++;
+            }
+            else
+            {
+                CheckSerializedField(mirrorHaunt, "doorwayApparitionObject", ref errorCount, report);
+                CheckSerializedField(mirrorHaunt, "mirrorGlassRenderer", ref errorCount, report);
+                CheckSerializedField(mirrorHaunt, "planarMirrorShader", ref errorCount, report);
+                CheckSerializedField(mirrorHaunt, "bathroomDoor", ref errorCount, report);
+            }
+
+            PsychologicalHorrorDirector horrorDirector = Object.FindAnyObjectByType<PsychologicalHorrorDirector>(FindObjectsInactive.Include);
+            if (horrorDirector == null)
+            {
+                report.AppendLine("• [ERRO] PsychologicalHorrorDirector não foi encontrado!");
+                errorCount++;
+            }
+
+            AtmosphericParticlesController atmoParticles = Object.FindAnyObjectByType<AtmosphericParticlesController>(FindObjectsInactive.Include);
+            if (atmoParticles == null)
+            {
+                report.AppendLine("• [ERRO] AtmosphericParticlesController não foi encontrado!");
+                errorCount++;
+            }
+            else
+            {
+                CheckSerializedField(atmoParticles, "dayManager", ref errorCount, report);
+                CheckSerializedField(atmoParticles, "tvController", ref errorCount, report);
+                CheckSerializedField(atmoParticles, "faucetController", ref errorCount, report);
+                CheckSerializedField(atmoParticles, "deskLampLight", ref errorCount, report);
+                CheckSerializedField(atmoParticles, "tvGlowLight", ref errorCount, report);
+                CheckSerializedField(atmoParticles, "ashtrayTransform", ref errorCount, report);
+                CheckSerializedField(atmoParticles, "volumetricConeShader", ref errorCount, report);
+                CheckSerializedArray(atmoParticles, "managedRoomLights", 9, ref errorCount, report);
+                CheckSerializedArray(atmoParticles, "secondaryLights", 3, ref errorCount, report);
             }
 
             SafeBoxPuzzle safe = Object.FindAnyObjectByType<SafeBoxPuzzle>(FindObjectsInactive.Include);
@@ -119,6 +302,11 @@ namespace Canal420.EditorTools
                 CheckSerializedField(safe, "digitalVisorRenderer", ref errorCount, report);
                 CheckSerializedField(safe, "brassKeyVisualInside", ref errorCount, report);
             }
+
+            CheckInventoryIds<InspectableObject>(scene, report, ref errorCount, "grantsItemId", "requiredItemId");
+            CheckInventoryIds<DoorInteractable>(scene, report, ref errorCount, "requiredKeyItemId");
+            CheckInventoryIds<AnimatedContainerInteractable>(scene, report, ref errorCount, "requiredKeyItemId");
+            CheckInventoryIds<SafeBoxPuzzle>(scene, report, ref errorCount, "requiredPowerStateItemId");
 
             HallucinationTrigger[] hTriggers = Object.FindObjectsByType<HallucinationTrigger>(FindObjectsInactive.Include);
             if (hTriggers == null || hTriggers.Length < 3)
@@ -238,6 +426,242 @@ namespace Canal420.EditorTools
                 }
             }
 
+            // M1–M4A Required Objects, Components, Interactable IDs & BatchingStatic Checks
+            if (casaBase != null)
+            {
+                Transform baseTr = casaBase.transform;
+                CheckInteractableSpot(baseTr, "Fogao_Interagir", "fogao_opc", true, ref errorCount, report);
+
+                Transform fogaoTr = FindDescendantExact(baseTr, "Fogao");
+                if (fogaoTr == null)
+                {
+                    report.AppendLine("• [ERRO] Objeto 'Fogao' não encontrado sob Casa_Base!");
+                    errorCount++;
+                }
+                else
+                {
+                    Transform ovenPivotTr = fogaoTr.Find("Porta_Forno_Pivot");
+                    if (ovenPivotTr == null || !ovenPivotTr.TryGetComponent<AnimatedContainerInteractable>(out AnimatedContainerInteractable ovenAnim))
+                    {
+                        report.AppendLine("• [ERRO] 'Fogao/Porta_Forno_Pivot' com AnimatedContainerInteractable ausente!");
+                        errorCount++;
+                    }
+                    else
+                    {
+                        if (ovenAnim.NormalizedId != "porta_forno_cozinha")
+                        {
+                            report.AppendLine($"• [ERRO] Porta_Forno_Pivot NormalizedId inválido ('{ovenAnim.NormalizedId}', esperado 'porta_forno_cozinha').");
+                            errorCount++;
+                        }
+                        SerializedObject ovenSo = new SerializedObject(ovenAnim);
+                        if (ovenSo.FindProperty("movingPart")?.objectReferenceValue == null ||
+                            (ovenSo.FindProperty("motionType")?.enumValueIndex ?? -1) != (int)ContainerMotionType.SwingHinge)
+                        {
+                            report.AppendLine("• [ERRO] Porta_Forno_Pivot deve ter movingPart configurado com ContainerMotionType.SwingHinge.");
+                            errorCount++;
+                        }
+                        Collider ovenCol = ovenPivotTr.GetComponent<Collider>();
+                        if (ovenCol == null || !ovenCol.enabled || ovenCol.isTrigger)
+                        {
+                            report.AppendLine("• [ERRO] Porta_Forno_Pivot exige Collider ativo não-trigger.");
+                            errorCount++;
+                        }
+                        AssertSubtreeNotBatchingStatic(ovenPivotTr, "Fogao/Porta_Forno_Pivot", ref errorCount, report);
+                    }
+
+                    Transform towelTr = fogaoTr.Find("Pano_Forno_Frente");
+                    if (towelTr == null || !towelTr.TryGetComponent<MeshFilter>(out MeshFilter towelMf) ||
+                        towelMf.sharedMesh == null || towelMf.sharedMesh.name != "Mesh_Pano_Forno")
+                    {
+                        report.AppendLine("• [ERRO] 'Fogao/Pano_Forno_Frente' deve permanecer filho direto de 'Fogao' com Mesh_Pano_Forno!");
+                        errorCount++;
+                    }
+
+                    CheckInteractableSpot(fogaoTr, "Prato_Tampado_Forno", "prato_forno_opc", true, ref errorCount, report);
+                }
+
+                Transform rackTr = FindDescendantExact(baseTr, "Rack_TV");
+                if (rackTr == null)
+                {
+                    report.AppendLine("• [ERRO] 'Rack_TV' não encontrado sob Casa_Base!");
+                    errorCount++;
+                }
+                else
+                {
+                    CheckInteractableSpot(rackTr, "VCR_Interagir", "vcr_visor_opc", true, ref errorCount, report);
+                    CheckInteractableSpot(rackTr, "VHS_Natal93_Interagir", "vhs_natal_93_opc", true, ref errorCount, report);
+                    CheckInteractableSpot(rackTr, "VHS_AnivMeninas94_Interagir", "vhs_aniv_94_opc", true, ref errorCount, report);
+                    // DayManager.SyncRackVcrAndTapesForDay(Day2) binds Fita_VHS_2_Grp dynamically so Day 1 does not hide it
+                    CheckInteractableSpot(rackTr, "VHS_NaoApagar94_Interagir", "vhs_nao_apagar_94_opc", true, ref errorCount, report);
+                    CheckInteractableSpot(rackTr, "Compartimento_Rack_Interagir", "compartimento_rack_opc", true, ref errorCount, report);
+
+                    Transform vhs2GrpTr = rackTr.Find("Fita_VHS_2_Grp");
+                    if (vhs2GrpTr == null)
+                    {
+                        report.AppendLine("• [ERRO] 'Rack_TV/Fita_VHS_2_Grp' ausente!");
+                        errorCount++;
+                    }
+                    else
+                    {
+                        AssertSubtreeNotBatchingStatic(vhs2GrpTr, "Rack_TV/Fita_VHS_2_Grp", ref errorCount, report);
+                    }
+
+                    Transform visorVcrTr = rackTr.Find("Visor_VCR");
+                    if (visorVcrTr == null)
+                    {
+                        report.AppendLine("• [ERRO] 'Rack_TV/Visor_VCR' ausente!");
+                        errorCount++;
+                    }
+                    else
+                    {
+                        AssertSubtreeNotBatchingStatic(visorVcrTr, "Rack_TV/Visor_VCR", ref errorCount, report);
+                    }
+                }
+
+                Transform tvSalaTr = FindDescendantExact(baseTr, "TV_Sala");
+                if (tvSalaTr == null || tvSalaTr.Find("Tela_TV") == null || tvSalaTr.Find("Spot_Light_TV") == null)
+                {
+                    report.AppendLine("• [ERRO] 'TV_Sala/Tela_TV' ou 'TV_Sala/Spot_Light_TV' ausente!");
+                    errorCount++;
+                }
+
+                InspectableObject fridgeInsp = CheckInteractableSpot(baseTr, "Geladeira_Bilhetes_Interagir", "geladeira_bilhetes_opc", true, ref errorCount, report);
+                if (fridgeInsp != null)
+                {
+                    SerializedObject fridgeSo = new SerializedObject(fridgeInsp);
+                    bool hasDoc = fridgeSo.FindProperty("hasReadableDocument")?.boolValue ?? false;
+                    int docStyle = fridgeSo.FindProperty("documentStyle")?.enumValueIndex ?? -1;
+                    if (!hasDoc || docStyle != (int)DocumentStyle.HandwrittenNote)
+                    {
+                        report.AppendLine($"• [ERRO] 'Geladeira_Bilhetes_Interagir' deve ser DocumentStyle.HandwrittenNote (hasDoc={hasDoc}, style={docStyle}).");
+                        errorCount++;
+                    }
+                }
+
+                Transform mantleClockTr = FindDescendantExact(baseTr, "Relogio_Estante_Parado");
+                if (mantleClockTr == null)
+                {
+                    report.AppendLine("• [ERRO] 'Estante_Sala/Relogio_Estante_Parado' ausente!");
+                    errorCount++;
+                }
+                else
+                {
+                    if (!mantleClockTr.TryGetComponent<AnalogClockController>(out AnalogClockController mantleAcc) || mantleAcc.IsRunning)
+                    {
+                        report.AppendLine("• [ERRO] 'Relogio_Estante_Parado' deve ter AnalogClockController com IsRunning == false.");
+                        errorCount++;
+                    }
+                    CheckInteractableSpot(baseTr, "Relogio_Estante_Parado", "relogio_estante_parado_opc", true, ref errorCount, report);
+                }
+
+                Transform alarmClockTr = FindDescendantExact(baseTr, "Despertador_CriadoMudo");
+                if (alarmClockTr == null || alarmClockTr.GetComponent<AnalogClockController>() == null)
+                {
+                    report.AppendLine("• [ERRO] 'Despertador_CriadoMudo' sem AnalogClockController!");
+                    errorCount++;
+                }
+
+                // Non-static animated pivots across Casa_Base & Props_Dia*
+                DoorInteractable[] allDoors = Object.FindObjectsByType<DoorInteractable>(FindObjectsInactive.Include);
+                for (int i = 0; i < allDoors.Length; i++)
+                {
+                    DoorInteractable d = allDoors[i];
+                    if (d == null) continue;
+                    AssertSubtreeNotBatchingStatic(d.transform, $"Door/{d.name}", ref errorCount, report);
+                    SerializedObject dSo = new SerializedObject(d);
+                    if (dSo.FindProperty("doorPivot")?.objectReferenceValue is Transform dp && dp != null)
+                        AssertSubtreeNotBatchingStatic(dp, $"Door/{d.name}.doorPivot", ref errorCount, report);
+                    if (dSo.FindProperty("handlePivotA")?.objectReferenceValue is Transform hpA && hpA != null)
+                        AssertSubtreeNotBatchingStatic(hpA, $"Door/{d.name}.handlePivotA", ref errorCount, report);
+                    if (dSo.FindProperty("handlePivotB")?.objectReferenceValue is Transform hpB && hpB != null)
+                        AssertSubtreeNotBatchingStatic(hpB, $"Door/{d.name}.handlePivotB", ref errorCount, report);
+                }
+
+                for (int i = 0; i < containers.Length; i++)
+                {
+                    AnimatedContainerInteractable c = containers[i];
+                    if (c == null) continue;
+                    SerializedObject cSo = new SerializedObject(c);
+                    if (cSo.FindProperty("movingPart")?.objectReferenceValue is Transform mp && mp != null)
+                        AssertSubtreeNotBatchingStatic(mp, $"Container/{c.name}.movingPart", ref errorCount, report);
+                    if (cSo.FindProperty("secondaryMovingPart")?.objectReferenceValue is Transform smp && smp != null)
+                        AssertSubtreeNotBatchingStatic(smp, $"Container/{c.name}.secondaryMovingPart", ref errorCount, report);
+                    SerializedProperty syncedArr = cSo.FindProperty("syncedDynamicItems");
+                    if (syncedArr != null && syncedArr.isArray)
+                    {
+                        for (int k = 0; k < syncedArr.arraySize; k++)
+                        {
+                            if (syncedArr.GetArrayElementAtIndex(k).objectReferenceValue is Transform st && st != null)
+                                AssertSubtreeNotBatchingStatic(st, $"Container/{c.name}.synced[{k}]", ref errorCount, report);
+                        }
+                    }
+                }
+            }
+
+            if (propsDia2 != null)
+            {
+                Transform trig3Tr = FindDescendantExact(propsDia2.transform, "Trigger_3_SussurrosPorta");
+                if (trig3Tr == null || !trig3Tr.TryGetComponent<HallucinationTrigger>(out HallucinationTrigger ht3))
+                {
+                    report.AppendLine("• [ERRO] 'Props_Dia2/.../Trigger_3_SussurrosPorta' com HallucinationTrigger ausente!");
+                    errorCount++;
+                }
+                else
+                {
+                    if (ht3.NormalizedId != "pre_sussurros_corredor")
+                    {
+                        report.AppendLine($"• [ERRO] Trigger_3_SussurrosPorta NormalizedId inválido ('{ht3.NormalizedId}').");
+                        errorCount++;
+                    }
+                    SerializedObject htSo = new SerializedObject(ht3);
+                    bool flashEnabled = htSo.FindProperty("triggerSubliminalFlash")?.boolValue ?? false;
+                    int flashType = htSo.FindProperty("subliminalFlashType")?.enumValueIndex ?? -1;
+                    if (!flashEnabled || flashType != (int)SubliminalType.OpenDoorway)
+                    {
+                        report.AppendLine($"• [ERRO] Trigger_3_SussurrosPorta deve habilitar SubliminalType.OpenDoorway (enabled={flashEnabled}, type={flashType}).");
+                        errorCount++;
+                    }
+                }
+            }
+
+            if (propsDia3 != null)
+            {
+                Transform safeTr = FindDescendantExact(propsDia3.transform, "Cofre_Parede_1009");
+                if (safeTr != null)
+                {
+                    Transform[] safeChildren = safeTr.GetComponentsInChildren<Transform>(true);
+                    for (int i = 0; i < safeChildren.Length; i++)
+                    {
+                        Transform sc = safeChildren[i];
+                        if (sc != null && sc.name.StartsWith("Tecla_Cofre_", StringComparison.Ordinal))
+                        {
+                            AssertSubtreeNotBatchingStatic(sc, $"Cofre/{sc.name}", ref errorCount, report);
+                        }
+                    }
+                }
+            }
+
+            if (quartoFilhas == null)
+            {
+                report.AppendLine("• [ERRO] 'Quarto_Filhas' não encontrado na cena!");
+                errorCount++;
+            }
+            else
+            {
+                Transform qTr = quartoFilhas.transform;
+                CheckInteractableSpot(qTr, "Cama_Filha_1", "qf_cama_filha_1", true, ref errorCount, report);
+                CheckInteractableSpot(qTr, "Cama_Filha_2", "qf_cama_filha_2", true, ref errorCount, report);
+                CheckInteractableSpot(qTr, "Boneca_Greybox", "qf_boneca_mesa", true, ref errorCount, report);
+                CheckInteractableSpot(qTr, "Desenho_Parede_2", "qf_desenho_parede_2", true, ref errorCount, report);
+                CheckInteractableSpot(qTr, "Caixinha_Musica_Infantil", "qf_caixinha_musica", true, ref errorCount, report);
+
+                AssertHasBatchingStatic(FindDescendantExact(qTr, "Cama_Filha_1"), "Quarto_Filhas/Cama_Filha_1", ref errorCount, report);
+                AssertHasBatchingStatic(FindDescendantExact(qTr, "Cama_Filha_2"), "Quarto_Filhas/Cama_Filha_2", ref errorCount, report);
+                AssertHasBatchingStatic(FindDescendantExact(qTr, "Boneca_Greybox"), "Quarto_Filhas/Boneca_Greybox", ref errorCount, report);
+                AssertHasBatchingStatic(FindDescendantExact(qTr, "Desenho_Parede_2"), "Quarto_Filhas/Desenho_Parede_2", ref errorCount, report);
+                AssertHasBatchingStatic(FindDescendantExact(qTr, "Caixinha_Musica_Infantil"), "Quarto_Filhas/Caixinha_Musica_Infantil", ref errorCount, report);
+            }
+
             report.AppendLine($"=== FIM: {errorCount} Erro(s), {warningCount} Aviso(s) ===");
 
             if (errorCount > 0)
@@ -251,6 +675,218 @@ namespace Canal420.EditorTools
             else
             {
                 Debug.Log($"[Canal 420 Validador] 100% ÍNTEGRO! Todas as referências da cena estão perfeitamente conectadas.\n{report}");
+            }
+        }
+
+        private static void CheckSerializedArray(Object target, string fieldName, int expectedLength, ref int errorCount, StringBuilder report)
+        {
+            if (target == null) return;
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(fieldName);
+            if (prop == null || !prop.isArray)
+            {
+                report.AppendLine($"  - [ERRO] Array '{target.name}.{fieldName}' não encontrado!");
+                errorCount++;
+                return;
+            }
+
+            if (prop.arraySize != expectedLength)
+            {
+                report.AppendLine($"  - [ERRO] {target.name}.{fieldName} tamanho={prop.arraySize} (esperado {expectedLength})!");
+                errorCount++;
+                return;
+            }
+
+            for (int i = 0; i < expectedLength; i++)
+            {
+                if (prop.GetArrayElementAtIndex(i).objectReferenceValue == null)
+                {
+                    report.AppendLine($"  - [ERRO] {target.name}.{fieldName}[{i}] está NULO!");
+                    errorCount++;
+                }
+            }
+        }
+
+        private static void CheckProgressionTasks(SerializedObject manager, GameObject day1, GameObject day2,
+            GameObject day3, StringBuilder report, ref int errorCount)
+        {
+            // A valid catalog item can still be the wrong one for a particular puzzle.
+            int errors = 0;
+            void CheckDay(GameObject root, params (string id, string grant, string needs, bool document)[] rules)
+            {
+                if (root == null)
+                {
+                    report.AppendLine("• [ERRO] Grupo de progressão ausente na cena.");
+                    errors++;
+                    return;
+                }
+
+                var tasks = new Dictionary<string, InspectableObject>();
+                foreach (var task in root.GetComponentsInChildren<InspectableObject>(true))
+                {
+                    if (!tasks.TryAdd(task.NormalizedTaskId, task))
+                    {
+                        report.AppendLine($"• [ERRO] {root.name} contém a tarefa duplicada '{task.NormalizedTaskId}'.");
+                        errors++;
+                    }
+                }
+
+                foreach (var rule in rules)
+                {
+                    if (!tasks.TryGetValue(rule.id, out var task))
+                    {
+                        report.AppendLine($"• [ERRO] {root.name} sem a tarefa '{rule.id}'.");
+                        errors++;
+                        continue;
+                    }
+
+                    using var data = new SerializedObject(task);
+                    string ReadId(string prop) => data.FindProperty(prop).stringValue.Trim().ToLowerInvariant();
+                    if (ReadId("grantsItemId") != rule.grant || ReadId("requiredItemId") != rule.needs)
+                    {
+                        report.AppendLine($"• [ERRO] {root.name}/{rule.id} deve conceder '{rule.grant}' e exigir '{rule.needs}'.");
+                        errors++;
+                    }
+                    if (rule.document && (!data.FindProperty("hasReadableDocument").boolValue ||
+                        string.IsNullOrWhiteSpace(data.FindProperty("documentBody").stringValue)))
+                    {
+                        report.AppendLine($"• [ERRO] {root.name}/{rule.id} sem documento legível.");
+                        errors++;
+                    }
+                }
+
+                if (root != day1) return;
+                var required = manager.FindProperty("day1RequiredTaskIds");
+                for (int i = 0; i < required.arraySize; i++)
+                {
+                    string id = required.GetArrayElementAtIndex(i).stringValue.Trim().ToLowerInvariant();
+                    if (string.IsNullOrEmpty(id) || tasks.ContainsKey(id)) continue;
+                    report.AppendLine($"• [ERRO] A TV exige a tarefa '{id}', ausente em {root.name}.");
+                    errors++;
+                }
+            }
+
+            CheckDay(day1, ("pegar_chave_escritorio", "chave_escritorio", "", false),
+                ("pilhas_controle_task", "pilhas_controle", "", false), ("olhar_papeis", "", "", true));
+            CheckDay(day2, ("frascos_calmantes_dia2", "", "", true),
+                ("pegar_fita_banheiro_dia2", "fita_secretaria", "", false),
+                ("secretaria_fita_dia2", "", "fita_secretaria", false));
+            CheckDay(day3, ("pegar_lanterna_dia3", "lanterna_dia3", "", false),
+                ("pegar_fusivel_dia3", "fusivel_reserva", "", false),
+                ("restaurar_energia_dia3", "", "fusivel_reserva", false),
+                ("chave_arquivo_pessoal_dia3", "chave_arquivo_pessoal", "", false));
+            errorCount += errors;
+        }
+
+        private static void CheckInventoryIds<T>(Scene scene, StringBuilder report, ref int errorCount,
+            params string[] fields) where T : Component
+        {
+            foreach (T component in Object.FindObjectsByType<T>(FindObjectsInactive.Include))
+            {
+                if (component.gameObject.scene != scene) continue;
+                using var serialized = new SerializedObject(component);
+                foreach (string field in fields)
+                {
+                    SerializedProperty property = serialized.FindProperty(field);
+                    if (property == null)
+                    {
+                        report.AppendLine($"• [ERRO] Campo ausente em {typeof(T).Name}.{field}.");
+                        errorCount++;
+                        continue;
+                    }
+                    string id = property.stringValue;
+                    if (string.IsNullOrWhiteSpace(id) || InventoryState.IsCatalogItem(id)) continue;
+
+                    report.AppendLine($"• [ERRO] '{component.name}' usa o ID de inventário desconhecido '{id}' em {field}.");
+                    errorCount++;
+                }
+            }
+        }
+
+        private static InspectableObject CheckInteractableSpot(
+            Transform searchRoot, string objectName, string expectedNormalizedTaskId, bool requireNonTriggerCollider, ref int errorCount, StringBuilder report)
+        {
+            if (searchRoot == null) return null;
+            Transform tr = FindDescendantExact(searchRoot, objectName);
+            if (tr == null)
+            {
+                report.AppendLine($"• [ERRO] Objeto interagível '{objectName}' não encontrado sob '{searchRoot.name}'!");
+                errorCount++;
+                return null;
+            }
+
+            if (!tr.TryGetComponent<InspectableObject>(out InspectableObject insp))
+            {
+                report.AppendLine($"• [ERRO] '{objectName}' sem componente InspectableObject!");
+                errorCount++;
+                return null;
+            }
+
+            if (insp.NormalizedTaskId != expectedNormalizedTaskId)
+            {
+                report.AppendLine($"• [ERRO] '{objectName}' NormalizedTaskId='{insp.NormalizedTaskId}' (esperado '{expectedNormalizedTaskId}')!");
+                errorCount++;
+            }
+
+            if (requireNonTriggerCollider)
+            {
+                Collider[] cols = tr.GetComponentsInChildren<Collider>(true);
+                bool hasNonTrigger = false;
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    if (cols[i] != null && cols[i].enabled && !cols[i].isTrigger)
+                    {
+                        hasNonTrigger = true;
+                        break;
+                    }
+                }
+                if (!hasNonTrigger)
+                {
+                    report.AppendLine($"• [ERRO] '{objectName}' não possui Collider ativo não-trigger!");
+                    errorCount++;
+                }
+            }
+
+            return insp;
+        }
+
+        private static void AssertSubtreeNotBatchingStatic(Transform node, string label, ref int errorCount, StringBuilder report)
+        {
+            if (node == null) return;
+            Transform[] all = node.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                Transform tr = all[i];
+                if (tr == null) continue;
+                StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(tr.gameObject);
+                if ((flags & StaticEditorFlags.BatchingStatic) != 0)
+                {
+                    report.AppendLine($"• [ERRO STATIC] '{label}/{tr.name}' não pode possuir StaticEditorFlags.BatchingStatic!");
+                    errorCount++;
+                }
+            }
+        }
+
+        private static void AssertHasBatchingStatic(Transform node, string label, ref int errorCount, StringBuilder report)
+        {
+            if (node == null) return;
+            MeshRenderer[] mrs = node.GetComponentsInChildren<MeshRenderer>(true);
+            if (mrs.Length == 0)
+            {
+                report.AppendLine($"• [ERRO STATIC] '{label}' não possui MeshRenderer para validar BatchingStatic.");
+                errorCount++;
+                return;
+            }
+            for (int i = 0; i < mrs.Length; i++)
+            {
+                MeshRenderer mr = mrs[i];
+                if (mr == null) continue;
+                StaticEditorFlags flags = GameObjectUtility.GetStaticEditorFlags(mr.gameObject);
+                if ((flags & StaticEditorFlags.BatchingStatic) == 0)
+                {
+                    report.AppendLine($"• [ERRO STATIC] Malha estática '{label}/{mr.name}' perdeu StaticEditorFlags.BatchingStatic!");
+                    errorCount++;
+                }
             }
         }
 
@@ -289,17 +925,23 @@ namespace Canal420.EditorTools
         [MenuItem("Canal 420/Auditoria Espacial (Z-Fighting, Frestas e Ancoragem)", priority = 11)]
         public static void AuditSceneGeometry()
         {
+            AuditSceneGeometryInternal(out _, out _);
+        }
+
+        private static void AuditSceneGeometryInternal(out int errors, out int warnings)
+        {
+            errors = 0;
+            warnings = 0;
+
             Scene scene = SceneManager.GetActiveScene();
             if (!scene.IsValid() || !scene.isLoaded)
             {
                 Debug.LogWarning("[Canal 420 Auditoria Espacial] Nenhuma cena ativa carregada.");
+                warnings++;
                 return;
             }
 
             StringBuilder report = new StringBuilder();
-            int errors = 0;
-            int warnings = 0;
-
             report.AppendLine("=== AUDITORIA ESPACIAL (v15): STAGE 1, MESHES, Z-FIGHTING, ANCORAGEM E CIRCULAÇÃO ===");
 
             GameObject casaBase = FindRootInScene(scene, "Casa_Base");
@@ -310,6 +952,7 @@ namespace Canal420.EditorTools
 
             if (casaBase == null)
             {
+                errors++;
                 Debug.LogError("[Canal 420 Auditoria Espacial] Casa_Base não encontrada na cena.");
                 return;
             }
@@ -378,7 +1021,7 @@ namespace Canal420.EditorTools
 
             if (zFightCount == 0)
             {
-                report.AppendLine("  - [OK] Zero superfícies coplanares em Z-fighting (< 0.5mm) detectadas nos grupos da cena.");
+                report.AppendLine("  - [OK] Zero superfícies coplanares em Z-fighting (< 1,9 mm) detectadas nos grupos da cena.");
             }
 
             // 4. Auditoria de ancoragem no chão dos móveis principais e portas
@@ -440,6 +1083,14 @@ namespace Canal420.EditorTools
                 report.AppendLine("  - [OK] Fase 3 validada: silhuetas humanas contínuas, TV_Sala recuada c/ vidro, cabos de tomada sem colisor e micro-props sóbrios apoiados.");
             }
 
+            // 11. Auditoria M4: limites interativos (Fogao/Estante/Rack_TV) e zona livre do clímax em Quarto_Filhas
+            int m4Issues = AuditM4InteractiveBoundsAndClearance(report, casaBase.transform, quartoFilhas?.transform);
+            errors += m4Issues;
+            if (m4Issues == 0)
+            {
+                report.AppendLine("  - [OK] M4 validado: Fogao_Interagir >= 0.83m, Estante_Sala_Interagir <= 1.66m, Rack_TV disjunto e clímax Quarto_Filhas livre.");
+            }
+
             if (errors == 0)
             {
                 Debug.Log($"[Canal 420 Auditoria Espacial] APROVADA ({warnings} avisos).\n{report}");
@@ -448,6 +1099,152 @@ namespace Canal420.EditorTools
             {
                 Debug.LogError($"[Canal 420 Auditoria Espacial] {errors} erro(s) e {warnings} aviso(s):\n{report}");
             }
+        }
+
+        private static bool TryGetNonTriggerBoxWorldBounds(Transform node, out Bounds worldBounds)
+        {
+            worldBounds = default;
+            if (node == null) return false;
+            BoxCollider[] cols = node.GetComponentsInChildren<BoxCollider>(true);
+            bool found = false;
+            for (int i = 0; i < cols.Length; i++)
+            {
+                BoxCollider bc = cols[i];
+                if (bc == null || !bc.enabled || bc.isTrigger) continue;
+
+                Vector3 c = bc.center;
+                Vector3 h = bc.size * 0.5f;
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sy = -1; sy <= 1; sy += 2)
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            Vector3 wp = bc.transform.TransformPoint(c + new Vector3(sx * h.x, sy * h.y, sz * h.z));
+                            if (!found)
+                            {
+                                worldBounds = new Bounds(wp, Vector3.zero);
+                                found = true;
+                            }
+                            else
+                            {
+                                worldBounds.Encapsulate(wp);
+                            }
+                        }
+            }
+            return found;
+        }
+
+        private static int AuditM4InteractiveBoundsAndClearance(StringBuilder report, Transform casaBase, Transform quartoFilhas)
+        {
+            int issues = 0;
+
+            if (casaBase != null)
+            {
+                // 1. Fogao_Interagir minWorldY >= 0.83f
+                Transform fogaoSpot = FindDescendantExact(casaBase, "Fogao_Interagir");
+                if (!TryGetNonTriggerBoxWorldBounds(fogaoSpot, out Bounds stoveBounds))
+                {
+                    report.AppendLine("  - [ERRO M4] 'Fogao_Interagir' sem BoxCollider não-trigger.");
+                    issues++;
+                }
+                else if (stoveBounds.min.y < 0.829f)
+                {
+                    report.AppendLine($"  - [ERRO M4] 'Fogao_Interagir' desce abaixo de 0.83m (minY={stoveBounds.min.y:F3}m), bloqueando Porta_Forno_Pivot.");
+                    issues++;
+                }
+
+                // 2. Estante_Sala_Interagir maxWorldY <= 1.66f
+                Transform estanteSpot = FindDescendantExact(casaBase, "Estante_Sala_Interagir");
+                if (!TryGetNonTriggerBoxWorldBounds(estanteSpot, out Bounds shelfBounds))
+                {
+                    report.AppendLine("  - [ERRO M4] 'Estante_Sala_Interagir' sem BoxCollider não-trigger.");
+                    issues++;
+                }
+                else if (shelfBounds.max.y > 1.661f)
+                {
+                    report.AppendLine($"  - [ERRO M4] 'Estante_Sala_Interagir' excede Y=1.66m (maxY={shelfBounds.max.y:F3}m), sobrepondo Relogio_Estante_Parado.");
+                    issues++;
+                }
+
+                // 3. Rack_TV interactive spots must be pairwise non-overlapping
+                string[] rackSpots =
+                {
+                    "VCR_Interagir",
+                    "VHS_Natal93_Interagir",
+                    "VHS_AnivMeninas94_Interagir",
+                    "VHS_NaoApagar94_Interagir",
+                    "Compartimento_Rack_Interagir"
+                };
+                var spotBounds = new List<(string Name, Bounds Bounds)>();
+                Transform rackTr = FindDescendantExact(casaBase, "Rack_TV");
+                for (int i = 0; i < rackSpots.Length; i++)
+                {
+                    Transform spotTr = rackTr != null ? FindDescendantExact(rackTr, rackSpots[i]) : null;
+                    if (!TryGetNonTriggerBoxWorldBounds(spotTr, out Bounds b))
+                    {
+                        report.AppendLine($"  - [ERRO M4] Spot '{rackSpots[i]}' ausente ou sem BoxCollider não-trigger em Rack_TV.");
+                        issues++;
+                    }
+                    else
+                    {
+                        spotBounds.Add((rackSpots[i], b));
+                    }
+                }
+
+                for (int i = 0; i < spotBounds.Count; i++)
+                {
+                    for (int j = i + 1; j < spotBounds.Count; j++)
+                    {
+                        Bounds a = spotBounds[i].Bounds;
+                        Bounds b = spotBounds[j].Bounds;
+                        if (OverlapLen(a.min.x, a.max.x, b.min.x, b.max.x) > 0.001f &&
+                            OverlapLen(a.min.y, a.max.y, b.min.y, b.max.y) > 0.001f &&
+                            OverlapLen(a.min.z, a.max.z, b.min.z, b.max.z) > 0.001f)
+                        {
+                            report.AppendLine($"  - [ERRO M4] Spots de Rack_TV se sobrepõem: '{spotBounds[i].Name}' vs '{spotBounds[j].Name}'.");
+                            issues++;
+                        }
+                    }
+                }
+            }
+
+            // 4. Quarto_Filhas climax obstacle-free zone X:(3.08, 4.78), Y:(0.025, 1.80), Z:(2.15, 4.48)
+            if (quartoFilhas != null)
+            {
+                Collider[] cols = quartoFilhas.GetComponentsInChildren<Collider>(true);
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    Collider col = cols[i];
+                    if (col == null || !col.enabled || col.isTrigger) continue;
+                    if (col.transform.name.Contains("Tapete_Infantil")) continue;
+
+                    Bounds cb;
+                    if (col is BoxCollider bc)
+                    {
+                        Vector3 c = bc.center;
+                        Vector3 h = bc.size * 0.5f;
+                        cb = new Bounds(bc.transform.TransformPoint(c), Vector3.zero);
+                        for (int sx = -1; sx <= 1; sx += 2)
+                            for (int sy = -1; sy <= 1; sy += 2)
+                                for (int sz = -1; sz <= 1; sz += 2)
+                                    cb.Encapsulate(bc.transform.TransformPoint(c + new Vector3(sx * h.x, sy * h.y, sz * h.z)));
+                    }
+                    else
+                    {
+                        cb = col.bounds;
+                    }
+
+                    if (cb.max.y <= 0.025f || cb.min.y >= 1.80f) continue;
+
+                    if (OverlapLen(cb.min.x, cb.max.x, 3.08f, 4.78f) > 0.002f &&
+                        OverlapLen(cb.min.z, cb.max.z, 2.15f, 4.48f) > 0.002f)
+                    {
+                        report.AppendLine($"  - [ERRO M4] Colisor '{GetPath(col.transform)}' invade zona livre do clímax em Quarto_Filhas X:[3.08,4.78] Z:[2.15,4.48] (bounds={cb.min:F2}..{cb.max:F2}).");
+                        issues++;
+                    }
+                }
+            }
+
+            return issues;
         }
 
         private static bool IsAllowedWindowShadowBoxExtension(string objName, Bounds b, Bounds envelope)
@@ -938,7 +1735,7 @@ namespace Canal420.EditorTools
             {
                 "Ima_Geladeira_Coral", "Ima_Geladeira_Azul", "Ima_Geladeira_Ocre",
                 "Conjunto_Coador_Cafe_Balcao", "Cinzeiro_MesaCentro",
-                "Livro_Aberto_Poltrona", "Grampeador_Escritorio", "Bloco_Notas_Escritorio"
+                "Livro_Aberto_Poltrona", "Grampeador_Escritorio", "Fita_Impressa_Saindo"
             };
             foreach (string propName in requiredProps)
             {
@@ -1007,7 +1804,9 @@ namespace Canal420.EditorTools
                 {
                     if (mr == null) continue;
                     MeshFilter mf = mr.GetComponent<MeshFilter>();
-                    if (mf == null || mf.sharedMesh == null || mf.sharedMesh.name != "Cube") continue;
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    string meshName = mf.sharedMesh.name;
+                    if (meshName != "Cube" && !meshName.StartsWith("Mesh_Perfil_", StringComparison.Ordinal)) continue;
                     // Apenas caixas ortogonais (rotação múltipla de 90°) para precisão exata de faces
                     if (!IsOrthogonalRotation(mr.transform.rotation)) continue;
 
@@ -1027,12 +1826,17 @@ namespace Canal420.EditorTools
             const float epsPlane = 0.0019f;
             const float minOverlap = 0.004f;
 
+            // Rejeição conservadora antes de comparar nomes e faces coplanares.
+            boxes.Sort((left, right) => left.Min.x.CompareTo(right.Min.x));
             for (int i = 0; i < boxes.Count; i++)
             {
                 AuditBox a = boxes[i];
                 for (int j = i + 1; j < boxes.Count; j++)
                 {
                     AuditBox b = boxes[j];
+                    if (b.Min.x > a.Max.x + epsPlane) break;
+                    if (b.Min.y > a.Max.y + epsPlane || a.Min.y > b.Max.y + epsPlane ||
+                        b.Min.z > a.Max.z + epsPlane || a.Min.z > b.Max.z + epsPlane) continue;
                     if (IsStage1Path(a.Path) && IsStage1Path(b.Path)) continue;
                     if (AreMutuallyExclusivePaths(a.Path, b.Path)) continue;
                     if (OverlapLen(a.Min.y, a.Max.y, b.Min.y, b.Max.y) > minOverlap &&
@@ -1090,6 +1894,7 @@ namespace Canal420.EditorTools
                 "Geladeira_Copa", "Balcao_Cozinha_Sul", "Fogao", "Aparador_Copa", "Mesa_Jantar_Vazia",
                 "Gabinete_Pia_Banheiro", "Box_Chuveiro", "Vaso_Sanitario", "Estante_Utilidades_Banheiro",
                 "Tapete_Quarto", "Cama_Casal_Cian", "Criado_Mudo_Cian", "Criado_Mudo_Margaret", "Guarda_Roupa_Cian", "Comoda_Quarto",
+                "Cadeira_Valet_Quarto",
                 "Passadeira_Corredor", "Capacho_Entrada", "Cabideiro_Entrada", "Aparador_Telefone_Corredor",
                 "Tapete_Escritorio", "Mesa_Escritorio", "Cadeira_Escritorio", "Cesto_Lixo_Escritorio", "Estante_Escritorio", "Arquivo_Metalico"
             };

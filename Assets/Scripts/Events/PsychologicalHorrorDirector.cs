@@ -20,6 +20,7 @@ namespace Canal420.Events
         private TVController cachedTvController;
         private MirrorHauntController cachedMirrorHaunt;
         private FlashlightController cachedFlashlight;
+        private WatcherHallucination watcherDay3Corridor;
         private FallingPictureFrame day3MargaretPortrait;
         private Renderer day3UnpluggedLedRenderer;
         private Material originalUnpluggedLedMaterial;
@@ -110,6 +111,7 @@ namespace Canal420.Events
             activeDay = day;
             player = playerRef;
             cachedFlashlight = player != null ? player.GetComponent<FlashlightController>() : null;
+            if (cachedFlashlight != null) cachedFlashlight.SetAnomalyIntensity(0f);
             audioManager = audioRef;
             lockedCorridorDoor = lockedDoor;
 
@@ -248,6 +250,7 @@ namespace Canal420.Events
         public void NotifyDay3DoorTrapOpened()
         {
             day3DoorTrapOpened = true;
+            if (cachedFlashlight != null) cachedFlashlight.SetAnomalyIntensity(0f);
             StopAllCoroutines();
             unpluggedRelayClickCoroutine = null;
             ClearTrackedHauntedLight(restoreIfValid: false);
@@ -257,6 +260,7 @@ namespace Canal420.Events
 
         private void OnDisable()
         {
+            if (cachedFlashlight != null) cachedFlashlight.SetAnomalyIntensity(0f);
             StopAllCoroutines();
             unpluggedRelayClickCoroutine = null;
             ClearTrackedHauntedLight(restoreIfValid: DayManager.Instance == null || !DayManager.Instance.IsTransitioning);
@@ -283,7 +287,11 @@ namespace Canal420.Events
                 {
                     activeHauntedLight.enabled = true;
                     activeHauntedLight.intensity = activeHauntedLightSavedIntensity;
-                    DayManager.SyncLampFixtureVisual(activeHauntedLight, true, activeHauntedLightSavedColor, 0.80f);
+                    DayManager.SyncLampFixtureVisual(
+                        activeHauntedLight,
+                        true,
+                        activeHauntedLightSavedColor,
+                        DayManager.ComputeCeilingEmissionWeight(activeHauntedLightSavedIntensity));
                 }
                 activeHauntedLight = null;
             }
@@ -298,7 +306,7 @@ namespace Canal420.Events
         private IEnumerator FuseGrabKnockRoutine()
         {
             isBusyRoutine = true;
-            yield return new WaitForSeconds(0.55f);
+            yield return NarrativeTime.Wait(0.55f);
 
             if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
             {
@@ -314,7 +322,7 @@ namespace Canal420.Events
 
                 audioManager.PulseSilenceDread(0.30f, 1.2f);
                 audioManager.PlayFoley3DPanned(FoleySoundId.DoorKnockWood, knockPos, 0.92f, 1.2f, 22f, 0.94f);
-                yield return new WaitForSeconds(0.22f);
+                yield return NarrativeTime.Wait(0.22f);
                 if (activeDay == GameDay.Day3 && (DayManager.Instance == null || !DayManager.Instance.IsTransitioning))
                 {
                     audioManager.PlayFoley3DPanned(FoleySoundId.DoorKnockWood, knockPos, 0.98f, 1.2f, 22f, 0.88f);
@@ -327,16 +335,30 @@ namespace Canal420.Events
 
         private void Update()
         {
-            if (activeDay == GameDay.Day4_Prelude || isBusyRoutine || day3DoorTrapOpened)
+            if (activeDay == GameDay.Day4_Prelude || day3DoorTrapOpened)
                 return;
 
             if (player == null || audioManager == null)
                 return;
 
             if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
+            {
+                if (activeDay == GameDay.Day3 && cachedFlashlight != null) cachedFlashlight.SetAnomalyIntensity(0f);
                 return;
+            }
 
-            if (Canal420.UI.ObjectiveHUD.IsBlockingModalOpen || player.IsRestrictedLook)
+            if (Canal420.UI.ObjectiveHUD.IsGameplayInputSuppressed || player.IsRestrictedLook)
+            {
+                if (activeDay == GameDay.Day3 && cachedFlashlight != null) cachedFlashlight.SetAnomalyIntensity(0f);
+                return;
+            }
+
+            if (activeDay == GameDay.Day3)
+            {
+                UpdateDay3FlashlightAnomaly(player.transform.position);
+            }
+
+            if (isBusyRoutine)
                 return;
 
             if (activeDay == GameDay.Day1)
@@ -397,6 +419,15 @@ namespace Canal420.Events
                             minDistance: 0.85f,
                             maxDistance: 15f,
                             pitchMultiplier: activeDay == GameDay.Day3 ? 0.95f : 1.0f);
+                        if (activeDay == GameDay.Day3)
+                        {
+                            Vector3 toDoor = latchPos - cam.transform.position;
+                            if (toDoor.sqrMagnitude > 0.01f && Vector3.Dot(cam.transform.forward, toDoor.normalized) >= 0.45f)
+                            {
+                                HorrorScreenOverlay.EnsureExists()?.TriggerSubliminalFlash(SubliminalType.OpenDoorway, 0.095f, 0.34f);
+                                audioManager.PlaySubliminalCue(FoleySoundId.TVSubliminalBurst, 0.48f, 0f);
+                            }
+                        }
                         domesticBeatCooldown = 5.0f;
                         globalHauntCooldown = Mathf.Max(globalHauntCooldown, 11f);
                         return;
@@ -693,7 +724,7 @@ namespace Canal420.Events
 
         private IEnumerator PlayDelayedUnpluggedRelayClackRoutine()
         {
-            yield return new WaitForSeconds(0.16f);
+            yield return NarrativeTime.Wait(0.16f);
             if (activeDay == GameDay.Day3 && day3UnpluggedLedLit && (DayManager.Instance == null || !DayManager.Instance.IsTransitioning))
             {
                 if (audioManager != null)
@@ -747,11 +778,11 @@ namespace Canal420.Events
             }
 
             Color redCore = new Color(0.92f, 0.14f, 0.12f, 1f);
-            Color hdrRedEmission = new Color(2.40f, 0.16f, 0.10f, 1f);
+            Color hdrRedEmission = redCore.linear * 2.2f;
             runtimeUnpluggedLedMaterial.EnableKeyword("_EMISSION");
             if (runtimeUnpluggedLedMaterial.HasProperty(PropBaseColor)) runtimeUnpluggedLedMaterial.SetColor(PropBaseColor, redCore);
             if (runtimeUnpluggedLedMaterial.HasProperty(PropColor)) runtimeUnpluggedLedMaterial.SetColor(PropColor, redCore);
-            if (runtimeUnpluggedLedMaterial.HasProperty(PropEmissionColor)) runtimeUnpluggedLedMaterial.SetColor(PropEmissionColor, hdrRedEmission);
+            if (runtimeUnpluggedLedMaterial.HasProperty(PropEmissionColor)) runtimeUnpluggedLedMaterial.SetVector(PropEmissionColor, hdrRedEmission);
 
             day3UnpluggedLedRenderer.SetPropertyBlock(null);
             day3UnpluggedLedRenderer.sharedMaterial = runtimeUnpluggedLedMaterial;
@@ -835,8 +866,22 @@ namespace Canal420.Events
             hasAlarmClock = false;
             hasTvSala = false;
             hasDay3UnpluggedMachine = false;
+            watcherDay3Corridor = null;
             ClearDay3UnpluggedLedGlow();
             day3UnpluggedLedRenderer = null;
+
+            WatcherHallucination[] allWatchers = FindObjectsByType<WatcherHallucination>(FindObjectsInactive.Include);
+            for (int i = 0; i < allWatchers.Length; i++)
+            {
+                WatcherHallucination w = allWatchers[i];
+                if (w == null) continue;
+                string wn = w.gameObject.name.ToLowerInvariant();
+                if (wn.Contains("d3") || wn.Contains("dia3"))
+                {
+                    watcherDay3Corridor = w;
+                    break;
+                }
+            }
 
             Transform[] allTransforms = FindObjectsByType<Transform>(FindObjectsInactive.Include);
             for (int i = 0; i < allTransforms.Length; i++)
@@ -893,6 +938,53 @@ namespace Canal420.Events
                     hasDay3UnpluggedMachine = day3UnpluggedLedRenderer != null;
                 }
             }
+        }
+
+        private void UpdateDay3FlashlightAnomaly(Vector3 playerPos)
+        {
+            if (cachedFlashlight == null)
+                return;
+
+            if (!cachedFlashlight.HasFlashlight || !cachedFlashlight.IsLightOn)
+            {
+                cachedFlashlight.SetAnomalyIntensity(0f);
+                return;
+            }
+
+            float anomaly = 0f;
+
+            if (watcherDay3Corridor != null && (watcherDay3Corridor.IsArmed || watcherDay3Corridor.IsRetreating))
+            {
+                Vector3 wPos = watcherDay3Corridor.CurrentFigureWorldPosition;
+                float distWatcher = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(wPos.x, wPos.z));
+                if (distWatcher <= 6.0f)
+                {
+                    float weight = watcherDay3Corridor.IsRetreating ? 0.82f : 0.48f;
+                    anomaly = Mathf.Max(anomaly, Mathf.InverseLerp(6.0f, 1.8f, distWatcher) * weight);
+                }
+            }
+
+            if (hasTvSala)
+            {
+                float distTv = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(tvSalaWorldPos.x, tvSalaWorldPos.z));
+                if (distTv <= 3.4f)
+                {
+                    anomaly = Mathf.Max(anomaly, Mathf.InverseLerp(3.4f, 1.1f, distTv) * 0.36f);
+                }
+            }
+
+            if (lockedCorridorDoor != null && lockedCorridorDoor.IsLocked)
+            {
+                Vector3 doorCenter = lockedCorridorDoor.GetClosedDoorCenterWorld();
+                float distDoor = Vector2.Distance(new Vector2(playerPos.x, playerPos.z), new Vector2(doorCenter.x, doorCenter.z));
+                if (distDoor <= 4.4f)
+                {
+                    float weight = day3SafeUnlocked ? 0.62f : 0.44f;
+                    anomaly = Mathf.Max(anomaly, Mathf.InverseLerp(4.4f, 1.2f, distDoor) * weight);
+                }
+            }
+
+            cachedFlashlight.SetAnomalyIntensity(anomaly);
         }
     }
 }

@@ -3,7 +3,7 @@
 > **Documento-mestre sincronizado 100% com o código atual do projeto.**  
 > Reúne, em seções separadas e verbatim, **todas as falas e monólogos**, **todos os documentos escritos**, **todos os prompts de interação**, **todos os comandos e textos do HUD de tarefas e menus**, e **todos os textos impressos nos props 3D e na tela CRT**.
 >
-> **Fontes de verdade auditadas:** `DayManager.cs`, `TVController.cs`, `SofaTVProxy.cs`, `InteractionSystem.cs`, `InspectableObject.cs`, `DoorInteractable.cs`, `AnimatedContainerInteractable.cs`, `SafeBoxPuzzle.cs`, `FallingPictureFrame.cs`, `HallucinationTrigger.cs`, `MirrorHauntController.cs`, `PsychologicalHorrorDirector.cs`, `ObjectiveHUD.cs`, `GameSettingsUI.cs`, `FlashlightController.cs`, `ProceduralCRTFeed.cs`, `Canal420GreyboxBuilder.cs`, `Canal420PropDetailBuilders.cs` e `Canal420PrintDetailsGenerator.cs`.
+> **Fontes de verdade auditadas:** `DayManager.cs`, `InventoryState.cs`, `TVController.cs`, `SofaTVProxy.cs`, `InteractionSystem.cs`, `InspectableObject.cs`, `DoorInteractable.cs`, `AnimatedContainerInteractable.cs`, `SafeBoxPuzzle.cs`, `FallingPictureFrame.cs`, `HallucinationTrigger.cs`, `MirrorHauntController.cs`, `PsychologicalHorrorDirector.cs`, `HorrorScreenOverlay.cs`, `MainMenuUI.cs`, `ObjectiveHUD.cs`, `GameSettingsUI.cs`, `DocumentJournalUI.cs`, `InventoryInspectorUI.cs`, `FlashlightController.cs`, `ProceduralCRTFeed.cs`, `Canal420GreyboxBuilder.cs`, `Canal420PropDetailBuilders.cs` e `Canal420PrintDetailsGenerator.cs`.
 
 ---
 
@@ -21,11 +21,14 @@
 - [2. Documentos Escritos (Leitor Modal)](#2-documentos-escritos-leitor-modal)
 - [3. Prompts de Interação (`[E]`)](#3-prompts-de-interação-e)
 - [4. Comandos e Textos do HUD de Tarefas e Outras Interfaces (UI)](#4-comandos-e-textos-do-hud-de-tarefas-e-outras-interfaces-ui)
-  - [4.1 HUD de Tarefas (`ObjectiveHUD`)](#41-hud-de-tarefas-objectivehud)
-  - [4.2 HUD da Lanterna (`FlashlightController`)](#42-hud-da-lanterna-flashlightcontroller)
-  - [4.3 Interface do Leitor de Documentos (`InteractionSystem`)](#43-interface-do-leitor-de-documentos-interactionsystem)
-  - [4.4 Interface do Cofre Numérico (`SafeBoxPuzzle`)](#44-interface-do-cofre-numérico-safeboxpuzzle)
-  - [4.5 Menu de Opções (`GameSettingsUI`)](#45-menu-de-opções-gamesettingsui)
+  - [4.1 Menu Principal e Tela Final (`MainMenuUI`)](#41-menu-principal-e-tela-final-mainmenuui)
+  - [4.2 HUD de Tarefas (`ObjectiveHUD`)](#42-hud-de-tarefas-objectivehud)
+  - [4.3 HUD da Lanterna (`FlashlightController`)](#43-hud-da-lanterna-flashlightcontroller)
+  - [4.4 Interface do Leitor de Documentos e Toast de Coleta (`InteractionSystem`)](#44-interface-do-leitor-de-documentos-e-toast-de-coleta-interactionsystem)
+  - [4.5 Interface do Cofre Numérico (`SafeBoxPuzzle`)](#45-interface-do-cofre-numérico-safeboxpuzzle)
+  - [4.6 Menu de Opções em 4 Abas (`GameSettingsUI`)](#46-menu-de-opções-em-4-abas-gamesettingsui)
+  - [4.7 Diário de Anotações e Registros (`DocumentJournalUI`)](#47-diário-de-anotações-e-registros-documentjournalui)
+  - [4.8 Inventário e Inspetor 3D (`InventoryInspectorUI` e `InventoryState`)](#48-inventário-e-inspetor-3d-inventoryinspectorui-e-inventorystate)
 - [5. Textos Escritos em Props, Rótulos, Papéis 3D e Tela da TV (`PropDetails` / `PrintDetails` / `CRT`)](#5-textos-escritos-em-props-rótulos-papéis-3d-e-tela-da-tv-propdetails--printdetails--crt)
   - [5.1 Calendários de Parede](#51-calendários-de-parede)
   - [5.2 Medicamentos, Frascos, Cartelas e Caixas](#52-medicamentos-frascos-cartelas-e-caixas)
@@ -53,11 +56,13 @@
 
 | Momento | Título | Subtítulo | Dica / Comandos | Origem |
 |---|---|---|---|---|
+| **Abertura do Estúdio** | *(logo `Resources/UI/KENOMA` — sem texto gerado em código)* | — | — | `DayManager.cs` |
 | **Início do Dia 1** | `DIA 1` | `Domingo, 29 de outubro de 1995` | — | `DayManager.cs` |
 | **Início do Dia 2** | `DIA 2` | `Segunda-feira, 30 de outubro de 1995` | — | `DayManager.cs` |
 | **Início do Dia 3** | `DIA 3` | `Terça-feira, ?? de ?? de 19??` | — | `DayManager.cs` |
 | **Início do Dia 4** | *(corte seco, sem cartão)* | — | — | `DayManager.cs` |
-| **Encerramento da Demo** | `CANAL 420` | `Fim da demonstração. Obrigado por jogar.` | `[R] Reiniciar   \|   [ESC] Sair` | `DayManager.cs` |
+| **Encerramento da Demo (Padrão)** | `CANAL 420` | `Fim da demonstração. Obrigado por jogar.` | Botões: `Jogar novamente` · `Menu principal` · `Sair` | `DayManager.cs` / `MainMenuUI.cs` |
+| **Encerramento da Demo (Fallback sem MainMenuUI)** | `CANAL 420` | `Fim da demonstração. Obrigado por jogar.` | `R  Reiniciar     ESC  Sair` | `DayManager.cs` |
 
 ---
 
@@ -70,8 +75,8 @@
   - *1ª vez:* "Nem água fria tá tirando essa dor de cabeça."
   - *Repetição:* "Não tá adiantando nada."
 - **Secretária Eletrônica (`checar_secretaria` — `Secretaria_Eletronica_D1`):**
-  - *1ª vez:* `[BIP] "Cian, aqui é o Tavares. O lote de outubro voltou errado de novo. Não sei o que tá acontecendo com você, mas segunda às oito eu quero isso resolvido na minha sala."`
-  - *Repetição:* "Hoje é domingo, não vou ficar ouvindo isso."
+  - *1ª vez / ao reproduzir (`InspectableObject` prefixa `[TAVARES]: ` em runtime):* `[TAVARES]: [BIP] "Cian, aqui é o Tavares. O lote de outubro voltou errado de novo. Não sei o que tá acontecendo com você, mas segunda às oito eu quero isso resolvido na minha sala."`
+  - *Ao interromper manualmente a gravação (`StopTapePlayback`):* "Hoje é domingo, não vou ficar ouvindo isso."
 - **Porta do Escritório (`Porta_Escritorio_Pivot` — trancada sem chave):**
   > "Tá trancada. Eu não lembro de ter passado a chave."
 - **Pratinho de Chaves na Copa (`pegar_chave_escritorio` — `Pratinho_Chaves_Copa`):**
@@ -137,8 +142,8 @@
 - **Fita Cassete na Borda da Pia (`pegar_fita_banheiro_dia2` — `Fita_Cassete_D2`):**
   > "Tá toda molhada."
 - **Secretária Eletrônica com a fita (`secretaria_fita_dia2` — `Secretaria_Eletronica_D2`):**
-  - *1ª vez:* `[BIP] Sábado, 22h47. ... Tem alguém respirando na gravação.`
-  - *Repetição:* "Quem deixou isso gravado?"
+  - *1ª vez / ao reproduzir (`InspectableObject` prefixa `[GRAVAÇÃO]: ` em runtime):* `[GRAVAÇÃO]: [BIP] Sábado, 22h47. ... Tem alguém respirando na gravação.`
+  - *Ao interromper manualmente a gravação (`StopTapePlayback`):* "Quem deixou isso gravado?"
 
 #### Eventos Psicológicos, Corredor e Espelho no Dia 2
 - **Gatilho 1 — Vulto no Corredor (`vulto_corredor` — `Trigger_1_VultoCorredor`):**
@@ -146,7 +151,7 @@
 - **Gatilho 2 — Quadros Familiares Rachando (`quadros_familia_alterados` — `Trigger_2_QuadrosFamilia`):**
   > "Que barulho foi esse?... Os quadros quebraram."
 - **Gatilho 3 — Sussurros atrás da Porta (`pre_sussurros_corredor` — `Trigger_3_SussurrosPorta`):**
-  - *(Sem legenda — apenas áudio abafado de sussurros e canção de ninar.)*
+  - *(Sem legenda — dispara áudio abafado de sussurros/canção de ninar + flash subliminar visual `SubliminalType.OpenDoorway`.)*
 - **Porta Trancada do Fundo no Dia 2 (`Porta_Quarto_Pivot` — configurado por `DayManager.cs`):**
   - *Antes de ouvir a fita da secretária:* "Tá trancada... não vai abrir."
   - *Após ouvir a fita da secretária:* "Não tem ninguém aí dentro..."
@@ -167,10 +172,21 @@
   > `[PLANTÃO]: "...a Polícia Civil isolou agora à noite uma casa no fim da Rua das Acácias, depois que vizinhos ligaram pro 190 ouvindo gritos lá dentro..."`
 - **Plantão Especial de 1994 (Parte 2):**
   > `[PLANTÃO]: "...a mulher e as duas crianças foram encontradas mortas no quarto dos fundos, trancado por fora. O marido continuava sentado na sala."`
+- **Resistência ao tentar desligar a TV durante o Plantão (`TVController.cs` — prompt `[E] Desligar a TV`):**
+  - *1ª tentativa (choque no botão):* `"O botão não trava... tá dando choque!"`
+  - *2ª tentativa:* `"Não desliga! A chave tá colada!"`
 - **Reação de Cian:**
   > "Mortas?... Dez de setembro de noventa e quatro. Minha cabeça tá doendo demais, não consigo entender isso... eu tô no inferno?"
 - **Invasão do Canal 420 (transição para o Dia 3):**
   > "Ah, esse canal... Ele me faz sentir bem."
+
+#### Lore Opcional do Videocassete no Dia 2 (`DayManager.cs`)
+- **Pegar a fita VHS `NÃO APAGAR / 94` (`vhs_nao_apagar_94_opc`):**
+  > "Tá rabiscada de caneta: 'NÃO APAGAR / 94'. O vídeo ali em cima ainda tá ligado..."
+- **Inserir a fita no VCR (`vcr_visor_opc` — dispara `RunDay2VcrMangledTapeTearRoutine` + flash `SubliminalType.Date1009`):**
+  - *Ao ejetar:* `"A fita tá toda mascada... só deu um flash de estática com '10/09/94' antes de cuspir pra fora."`
+  - *Repetição imediata:* `"A fita não entra mais."`
+  - *Inspeções posteriores no VCR (Dia 2):* `"A fita enroscou na cabeça do vídeo... não entra mais."` | *Rep:* `"A tampa da boca tá emperrada."`
 
 #### Inspeções Opcionais do Dia 2 (`Canal420GreyboxBuilder.cs`)
 - **Espelho do Banheiro (`espelho_dia2_opc` — `Espelho_Dia2`):**
@@ -194,16 +210,17 @@
 
 ### 1.4 Dia 3 — Apagão, Estimulantes e Revelação (Terça-feira, madrugada)
 
-#### Despertar e Bloqueios Iniciais (`DayManager.cs`)
+#### Despertar e Vertigem Química Sistêmica (`DayManager.cs`)
+*(Não existe bloqueio rígido no Quadro de Força nem no Retrato de Margaret — `IsDay3PrePillGateBlocked` retorna sempre `false`. A progressão usa vertigem química sistêmica em `UpdateDay3SystemicVertigo`.)*
 - **Ao acordar no escuro na Sala (`DayManager.cs`):**
   > "Que que aconteceu?... Acabou a luz. Preciso achar a lanterna."
-- **Tentar mexer no Quadro de Força ou Retrato de Margaret sem a lanterna:**
-  > "Não dá pra ver nada aqui. Preciso da lanterna."
-- **Tentar mexer nas Cápsulas Estimulantes sem a lanterna:**
-  > "Tá escuro demais, não consigo nem ver o que tô pegando."
-- **Tentar mexer no Quadro de Força ou Retrato de Margaret antes de engolir a 1ª cápsula:**
+- **Vertigem Sistêmica — Fase 1 (após pegar a lanterna e antes da 1ª cápsula, ao atingir limiar de tontura `>= 0.48`):**
   > "Minha vista tá escurecendo de novo... preciso tomar aquelas pílulas na sala antes que eu apague."
-- **Tentar tomar cápsula fora de contexto:**
+- **Vertigem Sistêmica — Fase 2 (após ler o recorte de jornal de 1994 e antes da 2ª cápsula, ao atingir limiar `>= 0.48`):**
+  > "A tontura voltou com tudo... ainda tem mais uma cápsula na cartela da sala."
+- **Tentar mexer nas Cápsulas Estimulantes sem a lanterna (`CanConsumeStimulantCapsule`):**
+  > "Tá escuro demais, não consigo nem ver o que tô pegando."
+- **Tentar tomar cápsula fora de contexto (`CanConsumeStimulantCapsule`):**
   > "Agora não."
 
 #### Progressão Principal do Dia 3
@@ -227,7 +244,7 @@
   > "O arame soltou. Eu não queria me lembrar desse cofre."
 - **Cofre de Parede (`SafeBoxPuzzle.cs` — `Cofre_Parede_1009`):**
   - *Sem energia no corredor:* "Não acende... tá sem energia nessa parede."
-  - *Ao digitar `1009` e abrir:* "A chave... é a da porta do fundo."
+  - *Ao pegar a chave após digitar `1009` e girar a trava:* "A chave... é a da porta do fundo."
 - **Chave Escondida no Casaco Cinza (`chave_arquivo_pessoal_dia3` — `Guarda_Roupa_Casacos_D3`):**
   > "Tem uma chave aqui no bolso dela... parece a da gaveta do meu arquivo."
 
@@ -257,27 +274,33 @@
   - *1ª vez:* "Olha o tamanho da minha pupila... tem alguma coisa errada comigo."
   - *Repetição:* "Tá escuro demais pra ver direito."
 
-#### Clímax — Destrancando a Porta do Quarto das Filhas (`DayManager.cs`)
+#### Clímax — Destrancando e Explorando o Quarto das Filhas (`DayManager.cs`)
 - **Ao destrancar `Porta_Quarto_Pivot` com a chave do cofre:**
   > "..."
 - **Se Cian hesitar na soleira por 5 segundos sem entrar (`RunMargaretDoorTrapSequenceRoutine`):**
   > "Não tem barulho nenhum lá dentro..."
 - **Se Cian tentar recuar de volta pelo corredor (`z < 3.10`):**
   > "Não adianta tentar voltar agora."
-- **Ao ver Margaret dentro do quarto (antes do ataque):**
+- **Exploração Interativa em `Quarto_Filhas` (5 objetos opcionais antes da porta bater, com a contagem suspensa durante leituras e menus):**
+  - **Cama 1 (`qf_cama_filha_1` — `Cama_Filha_1`):** `"A coberta ainda tá dobrada no pé da cama..."` | *Rep:* `"Fria."`
+  - **Cama 2 (`qf_cama_filha_2` — `Cama_Filha_2`):** `"Os dois travesseiros ainda têm a marca da cabeça."` | *Rep:* `"Ninguém desfez essas camas."`
+  - **Boneca de Pano (`qf_boneca_mesa` — `Boneca_Greybox`):** `"Ela largou aqui na mesinha..."` | *Rep:* `"Os olhos de costura."`
+  - **Desenho na Parede (`qf_desenho_parede_2` — `Desenho_Parede_2`):** `"Quatro bonecos de palito... e uma porta fechada no canto."` | *Rep:* `"Giz de cera na parede."`
+  - **Caixinha de Música (`qf_caixinha_musica` — `Caixinha_Musica_Infantil`):** `"A corda ainda tá presa no meio..."` *(toca a melodia da caixinha)* | *Rep:* `"Continua girando devagar."`
+- **Ao ver Margaret dentro do quarto (após a porta bater e a virada, antes do ataque):**
   > "Margaret..."
 
 ---
 
-### 1.5 Dia 4 — Epílogo / Prelúdio (Quarto das Filhas)
+### 1.5 Dia 4 — Epílogo Interativo / Prelúdio (Quarto das Filhas)
 
-*(Cian está sentado dentro do quarto iluminado pela manhã; movimentação bloqueada, olhar restrito.)*
+*(Cian está sentado dentro do quarto iluminado pela manhã; movimentação bloqueada, olhar restrito `130°` yaw / `-28°..+28°` pitch. As falas são intercaladas por **batidas interativas de olhar / `[E]`** nos 4 alvos do quarto em `Day4GazeTarget`, com pílula `[E] <prompt>`: `Observar desenho na parede`, `Ouvir caixinha de música`, `Olhar a porta trancada` e `Olhar a janela lacrada`. Ao final, abre `MainMenuUI.ShowEndScreen`.)*
 
 - **Fala 1 (abertura do Dia 4 — `DayManager.cs`):**
   > "A coberta ainda tá dobrada no pé da cama, do jeito que ela deixou."
-- **Fala 2 (confissão — `DayManager.cs`):**
+- **Fala 2 (confissão — após 1ª batida de olhar / `[E]`):**
   > "Eu passei a chave por fora... tomei os remédios e deixei a TV alta até não ouvir mais nada."
-- **Fala 3 (encerramento — `DayManager.cs`):**
+- **Fala 3 (encerramento — após batida preferencial na porta trancada):**
   > "Nem sei mais que ano é hoje... acho que eu nunca saí daqui."
 
 ---
@@ -294,7 +317,24 @@
 - **Despertador do Quarto (`despertador_quarto_opc`):**
   - *Dia 1 (17h40):* "Cinco e quarenta. Já parece tarde da noite." | *Rep:* "Cinco e quarenta."
   - *Dia 2 (10h15):* "Já passa das dez... perdi a hora do escritório." | *Rep:* "Dez e quinze. E eu nem liguei pra avisar."
-  - *Dia 3 (03h12):* "Três e doze... será que esse relógio parou?" | *Rep:* "Continua marcando três e doze."
+  - *Dia 3 (03h12 — parado):* "Três e doze... será que esse relógio parou?" | *Rep:* "Continua marcando três e doze."
+- **Relógio Parado na Estante da Sala (`relogio_estante_parado_opc` — sempre travado em `23:40:18`):**
+  - *Dia 1 (e base):* "Parado em vinte e três e quarenta... faz tempo que eu não dou corda nisso." | *Rep:* "Os ponteiros não saem das onze e quarenta."
+  - *Dia 2:* "Parado em onze e quarenta e dezoito segundos. A pilha deve ter acabado faz tempo." | *Rep:* "Os ponteiros não saem das onze e quarenta."
+  - *Dia 3:* "Parado em vinte e três e quarenta... dezoito segundos. Dois minutos antes daquele plantão." | *Rep:* "Onze e quarenta. Dois minutos antes das onze e quarenta e dois."
+- **Prato Tampado no Forno (`prato_forno_opc` — dentro de `Fogao/Porta_Forno_Pivot`):**
+  - *Dias 1 e 2:* "Um prato fundo tampado... nem lembro quando guardei comida aqui." | *Rep:* "Tá gelado."
+  - *Dia 3 (antes de ler o bilhete de Margaret):* "Comida tampada no forno desligado... faz tempo que tá aqui." | *Rep:* "Tá frio."
+  - *Dia 3 (após ler `bilhete_margaret_dia3_opc`):* "Ela realmente deixou o jantar... tá intocado desde setembro." | *Rep:* "Secou no prato faz mais de um ano."
+- **Videocassete (`vcr_visor_opc` — Rack da TV):**
+  - *Dia 1:* "O videocassete tá em standby. Faz tempo que não gravo nada." | *Rep:* "Só o visor verde em espera."
+  - *Dia 2 (sem a VHS `NÃO APAGAR / 94`):* "O visor do vídeo tá aceso... tem umas fitas ali embaixo no rack." | *Rep:* "O relógio do vídeo fica só piscando."
+  - *Dia 2 (com a VHS e pós-ejeção):* ver [Lore Opcional do Videocassete no Dia 2](#lore-opcional-do-videocassete-no-dia-2-daymanagercs).
+  - *Dia 3:* "Sem luz. O visor do videocassete tá apagado." | *Rep:* "Nada no visor."
+- **Fitas VHS no Rack da TV (`vhs_natal_93_opc`, `vhs_aniv_94_opc`, `vhs_nao_apagar_94_opc`):**
+  - *VHS `Natal 93 - Praia` (Dias 1–3):* "Dezembro de noventa e três... a gente passou o dia inteiro na Praia Grande." | *Rep:* "A caixa ainda tem areia seca."
+  - *VHS `Aniv. Meninas 94` (Dias 1–3):* "Festa de seis e oito anos... a fita tá sem a tampa protetora." | *Rep:* "Não vou assistir isso agora."
+  - *VHS `Não Apagar / 94` (Dias 1 e 3):* "Tem uma etiqueta rabiscada: 'NÃO APAGAR / 94'. Nem lembro o que gravei aqui." | *Rep:* "Melhor deixar aí." *(No Dia 2 é coletável para uso no VCR.)*
 
 #### Portas (`DoorInteractable.cs` e `Canal420GreyboxBuilder.cs`)
 - **Fallback genérico de porta (`DoorInteractable.cs`):**
@@ -310,8 +350,8 @@
   - *1ª vez:* "Eu virei esse retrato pra parede... nem lembro quando foi." | *Rep:* "Deixa assim."
 - **Poltrona da Sala (`poltrona_opc`):**
   - *1ª vez:* "A manta dela ainda tá dobrada aí. Faz tempo que ninguém senta." | *Rep:* "Cheiro de roupa guardada."
-- **Geladeira — Bilhetes e Boletos (`geladeira_bilhetes_opc`):**
-  - *1ª vez:* "Um monte de conta vencida... e a lista de mercado dela no ímã. Nunca tirei." | *Rep:* "A tinta já tá quase apagando."
+- **Geladeira — Bilhetes e Boletos (`geladeira_bilhetes_opc` — abre Documento #9):**
+  - *Pós-leitura:* "Um monte de conta vencida... e a lista de mercado dela no ímã. Nunca tirei." | *Rep:* "A tinta já tá quase apagando."
 - **Embaixo da Pia da Cozinha (`armario_pia_cozinha_opc`):**
   - *1ª vez:* "Só resto de detergente e jornal velho." | *Rep:* "Cheiro de madeira úmida."
 - **Gaveta de Talheres (`gaveta_talheres_opc`):**
@@ -358,19 +398,20 @@
 
 ### 1.7 Flashes de Dissociação (Verdade Reprimida)
 
-Textos exibidos em glitch rápido (`InteractionSystem.ShowDissociationGlitchSubtitle`) logo antes da legenda normal:
+Textos exibidos em glitch rápido (`InteractionSystem.ShowDissociationGlitchSubtitle`) logo antes da legenda normal, além dos flashes subliminares visuais de `HorrorScreenOverlay`:
 
 | Objeto / ID | Dia | Texto do Flash | Origem |
 |---|---|---|---|
 | **Espelho do Banheiro (`espelho_dia2_opc`)** | Dia 2 | `A PORTA DO FUNDO` | `Canal420GreyboxBuilder.cs` |
 | **Espelho do Banheiro (`espelho_dia3_opc`)** | Dia 3 | `VOCÊ OUVIU` | `Canal420GreyboxBuilder.cs` |
 | **Agenda de Margaret (`agenda_margaret_dia3_opc`)** | Dia 3 | `10/09 — NÃO ABRE` | `Canal420GreyboxBuilder.cs` |
+| **Subliminar visual `Date1009`** *(VCR Dia 2, Folha Set/94 Dia 3, erro de ano `1992`/`1994`/`1995` no Cofre)* | Dias 2–3 | `10/09` *(com eco `1994` abaixo em 7-segmentos)* | `HorrorScreenOverlay.cs` |
 
 ---
 
 ## 2. Documentos Escritos (Leitor Modal)
 
-Todos os **8 documentos** abertos em tela cheia via `InteractionSystem.ShowDocument`:
+Todos os **9 documentos** abertos em tela cheia via `InteractionSystem.ShowDocument` (e arquivados automaticamente em `DocumentJournalUI`):
 
 ### Documento 1 — Memorando de Tavares (`olhar_papeis`)
 - **Dia / Local:** Dia 1 — Escrivaninha do Escritório (`Papeis_Teste`)
@@ -549,6 +590,30 @@ Ele foi levado na madrugada para...
 
 ---
 
+### Documento 9 — Papéis na Porta da Geladeira (`geladeira_bilhetes_opc`)
+- **Dia / Local:** Casa Base (Dias 1–3) — Porta da Geladeira na Cozinha (`Geladeira_Bilhetes_Interagir`)
+- **Estilo / Carimbo:** `HandwrittenNote` → **`ANOTAÇÃO PESSOAL`**
+- **Título:** `PAPÉIS NA PORTA DA GELADEIRA`
+- **Texto integral:**
+```text
+LISTA DA SEMANA
+- Leite
+- Maçã
+- Sabonete inf.
+- Pão de forma
+- Café
+
+------------------------------
+AVISO DE DÉBITO — CONTA LUZ / ÁGUA
+SITUAÇÃO: VENCIDA
+Rua das Acácias, 420 — Santos/SP
+```
+- **Pensamento pós-leitura:** `"Um monte de conta vencida... e a lista de mercado dela no ímã. Nunca tirei."`
+- **Pensamento na releitura:** `"A tinta já tá quase apagando."`
+- **Origem:** `Canal420GreyboxBuilder.cs` e `DayManager.cs`
+
+---
+
 ## 3. Prompts de Interação (`[E]`)
 
 Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` (que prefixa `[E] ` automaticamente, salvo overrides já formatados):
@@ -567,18 +632,19 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 | Estado / Objeto | Prompt Exibido |
 |---|---|
 | Dia 1 — TV ou Sofá (`Day1_OffWaitingToSit` / `SofaTVProxy`) | `[E] Sentar no sofá e ligar a TV` |
-| Dia 1 — Sentado trocando entre Canais 04 / 09 / 17 *(override)* | `[E] Trocar de canal` |
-| Dia 1 — Sentado no Canal 420 (1ª tentativa de sair) *(override)* | `[E] Mudar de canal` |
-| Dia 1 — Sentado no Canal 420 (2ª tentativa de sair) *(override)* | `[E] Desligar a TV` |
+| Dia 1 — Sentado sintonizando Canais 04 / 09 / 17 e estática *(override)* | `[A/D \| Q/E \| Scroll] Sintonizar canal` |
+| Dia 1 — Sentado no Canal 420 (1ª tentativa de sair) *(override)* | `[E / A/D] Mudar de canal` |
+| Dia 1 — Sentado no Canal 420 (2ª tentativa de sair) *(override)* | `[E / Clique] Desligar a TV` |
 | Dia 2 — TV desligada (`Day2_OffIdle`) | `[E] Tocar a tela da TV` |
 | Dia 2 — Plantão ligado sozinho (`Day2_AutonomousNewsWaiting`) | `[E] Ver o que está passando` |
+| Dia 2 — Resistência durante o Plantão *(override)* | `[E] Desligar a TV` |
 | Dia 3 — TV desligada no apagão (`Day3_SilentGlass`) | `[E] Olhar a TV` |
 
-### 3.3 Objetos do Dia 1 (`Canal420GreyboxBuilder.cs`)
+### 3.3 Objetos do Dia 1 (`Canal420GreyboxBuilder.cs` e `InspectableObject.cs`)
 | ID / Objeto | Prompt |
 |---|---|
 | `lavar_rosto` (`Pia_Teste`) | `Lavar o rosto` |
-| `checar_secretaria` (`Secretaria_Eletronica_D1`) | `Ouvir a secretária eletrônica` |
+| `checar_secretaria` (`Secretaria_Eletronica_D1`) | `Ouvir a secretária eletrônica` *(tocando: `Parar gravação`; após ouvir: `Reouvir recado na secretária`)* |
 | `pegar_chave_escritorio` (`Pratinho_Chaves_Copa`) | `Pegar a chave no pratinho` |
 | `pilhas_controle_task` (`Pilhas_Controle_D1`) | `Pegar as pilhas` |
 | `olhar_papeis` (`Papeis_Teste`) | `Ler os papéis na mesa` *(releitura: `Reler: Ler os papéis na mesa`)* |
@@ -589,20 +655,22 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 | `retrato_margaret_d1_opc` | `Olhar o retrato de Margaret` |
 | `guarda_roupa_d1_opc` (`Casaco_Margaret_GuardaRoupa_D1`) | `Olhar o casaco cinza` |
 
-### 3.4 Objetos do Dia 2 (`Canal420GreyboxBuilder.cs`)
+### 3.4 Objetos do Dia 2 (`Canal420GreyboxBuilder.cs` e `InspectableObject.cs`)
 | ID / Objeto | Prompt |
 |---|---|
 | `frascos_calmantes_dia2` (`Frascos_MesaCentro`) | `Olhar os frascos e a receita` *(releitura: `Reler: Olhar os frascos e a receita`)* |
 | `pegar_fita_banheiro_dia2` (`Fita_Cassete_D2`) | `Pegar a fita na borda da pia` |
 | `secretaria_fita_dia2` (sem fita) | `Olhar a secretária apitando` |
-| `secretaria_fita_dia2` (com fita) | `Colocar a fita e ouvir a gravação` |
+| `secretaria_fita_dia2` (com fita) | `Colocar a fita e ouvir a gravação` *(tocando: `Parar gravação`; após ouvir: `Reouvir gravação (22h47)`)* |
+| `vhs_nao_apagar_94_opc` (Dia 2 — coletável) | `Pegar VHS: Não Apagar / 94` |
+| `vcr_visor_opc` (Dia 2 — com fita VHS) | `Colocar fita 'NÃO APAGAR / 94' no VCR` |
 | `espelho_dia2_opc` (`Espelho_Dia2`) | `Olhar no espelho` |
 | `calendario_d2_opc` | `Olhar o calendário` |
 | `lanterna_vazia_d2_opc` | `Olhar a lanterna` |
 | `quadro_forca_d2_opc` | `Olhar os disjuntores` |
 | `casaco_margaret_d2_opc` | `Olhar o casaco cinza` |
 
-### 3.5 Objetos e Puzzles do Dia 3 (`Canal420GreyboxBuilder.cs`, `FallingPictureFrame.cs`, `SafeBoxPuzzle.cs`)
+### 3.5 Objetos, Puzzles e Clímax do Dia 3 (`Canal420GreyboxBuilder.cs`, `DayManager.cs`, `FallingPictureFrame.cs`, `SafeBoxPuzzle.cs`)
 | ID / Objeto | Prompt |
 |---|---|
 | `pegar_lanterna_dia3` (`Lanterna_Dia3`) | `Pegar a lanterna` |
@@ -621,20 +689,34 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 | `FallingPictureFrame` (`Quadro_Margaret_Parede`) | `Ajeitar o retrato` |
 | `SafeBoxPuzzle` (`Cofre_Parede_1009` — sem energia) | `Olhar o cofre` |
 | `SafeBoxPuzzle` (`Cofre_Parede_1009` — com energia) | `Digitar senha no cofre` |
+| `SafeBoxPuzzle` (`Cofre_Parede_1009` — após senha `1009`) | `Girar trava` |
+| `SafeBoxPuzzle` (`Cofre_Parede_1009` — porta aberta) | `Pegar chave` |
+| `qf_cama_filha_1` (`Cama_Filha_1` — Clímax) | `Olhar a cama de cima` |
+| `qf_cama_filha_2` (`Cama_Filha_2` — Clímax) | `Olhar a outra cama` |
+| `qf_boneca_mesa` (`Boneca_Greybox` — Clímax) | `Olhar a boneca de pano` |
+| `qf_desenho_parede_2` (`Desenho_Parede_2` — Clímax) | `Olhar o desenho na parede` |
+| `qf_caixinha_musica` (`Caixinha_Musica_Infantil` — Clímax) | `Dar corda na caixinha de música` |
 
-### 3.6 Objetos Permanentes da Casa Base (`Canal420GreyboxBuilder.cs`, `DayManager.cs`, `Canal420PropDetailBuilders.cs`)
+### 3.6 Objetos Permanentes da Casa Base e Dia 4 (`Canal420GreyboxBuilder.cs`, `DayManager.cs`, `Canal420PropDetailBuilders.cs`)
 | ID / Objeto | Prompt |
 |---|---|
 | `Porta_Rua_Interagir` (Dia 1 / Dia 3 pós-cofre) | `Olhar a porta da rua` |
 | `Porta_Rua_Interagir` (Dia 2) | `Testar a porta da rua` |
 | `Porta_Rua_Interagir` (Dia 3 antes do cofre) | `Forçar a porta da rua` |
 | `compartimento_rack_opc` | `Olhar dentro do rack` |
+| `vcr_visor_opc` (Dias 1, 2 sem VHS e 3) | `Olhar o videocassete` |
+| `vhs_natal_93_opc` | `Olhar VHS: Natal 93 - Praia` |
+| `vhs_aniv_94_opc` | `Olhar VHS: Aniv. Meninas 94` |
+| `vhs_nao_apagar_94_opc` (Dias 1 e 3) | `Olhar VHS: Não Apagar / 94` |
 | `estante_sala_opc` | `Olhar a estante` |
+| `relogio_estante_parado_opc` | `Olhar o relógio parado` |
 | `poltrona_opc` | `Olhar a poltrona` |
-| `geladeira_bilhetes_opc` | `Ler os papéis na geladeira` |
+| `geladeira_bilhetes_opc` | `Ler os papéis na geladeira` *(releitura: `Reler: Ler os papéis na geladeira`)* |
 | `armario_pia_cozinha_opc` | `Olhar embaixo da pia` |
 | `gaveta_talheres_opc` | `Olhar os talheres` |
 | `fogao_opc` | `Olhar o fogão` |
+| `prato_forno_opc` (Dias 1–3 antes do bilhete) | `Olhar o prato no forno` |
+| `prato_forno_opc` (Dia 3 após bilhete de Margaret) | `Olhar o prato guardado no forno` |
 | `mesa_jantar_opc` | `Olhar a mesa da copa` |
 | `gabinete_banheiro_opc` | `Olhar embaixo da pia` |
 | `armario_remedios_opc` | `Olhar o armário de remédios` |
@@ -649,11 +731,16 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 | `gaveta_afastamento_opc` | `Ler o formulário na gaveta` *(releitura: `Reler: ...`)* |
 | `arquivo_gaveta_media_opc` (`Canal420PropDetailBuilders.cs`) | `Folhear as pastas` |
 | `arquivo_metalico_opc` (`Canal420PropDetailBuilders.cs`) | `Ler o recorte de jornal guardado` *(releitura: `Reler: ...`)* |
+| Dia 4 — `desenho_parede_2` (`Day4GazePrompt_Pill`) | `[E] Observar desenho na parede` |
+| Dia 4 — `caixinha_musica` (`Day4GazePrompt_Pill`) | `[E] Ouvir caixinha de música` |
+| Dia 4 — `porta_quarto` (`Day4GazePrompt_Pill`) | `[E] Olhar a porta trancada` |
+| Dia 4 — `janela_lacrada` (`Day4GazePrompt_Pill`) | `[E] Olhar a janela lacrada` |
 
-### 3.7 Contêineres Animados — Gavetas, Armários e Caixas (`AnimatedContainerInteractable`)
+### 3.7 Contêineres Animados — Gavetas, Armários, Forno e Caixas (`AnimatedContainerInteractable`)
 | ID do Contêiner | Prompt Fechado | Prompt Aberto | Prompt Especial (Tranca / Chave / Dia 2) | Origem |
 |---|---|---|---|---|
 | `portas_rack_tv` | `Abrir portas do rack` | `Fechar portas do rack` | — | `GreyboxBuilder` |
+| `porta_forno_cozinha` | `Abrir o forno` | `Fechar o forno` | — | `GreyboxBuilder` |
 | `armario_pia_cozinha` | `Abrir o armário da pia` | `Fechar o armário da pia` | — | `GreyboxBuilder` |
 | `gaveta_utilitaria_cozinha` | `Abrir a primeira gaveta da cozinha` | `Fechar a primeira gaveta` | — | `GreyboxBuilder` |
 | `gaveta_talheres_cozinha` | `Abrir a gaveta de talheres` | `Fechar a gaveta de talheres` | — | `GreyboxBuilder` |
@@ -663,7 +750,7 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 | `gaveta_criado_cian` | `Abrir a gaveta do criado-mudo` | `Fechar a gaveta do criado-mudo` | — | `GreyboxBuilder` |
 | `gaveta_margaret_trancada` | *(trancada permanentemente)* | — | `Tentar abrir a gaveta` | `GreyboxBuilder` |
 | `guarda_roupa_cian_ternos` | `Abrir as portas dos ternos` | `Fechar as portas dos ternos` | — | `GreyboxBuilder` |
-| `guarda_roupa_cian` | `Abrir o guarda-roupa` | `Fechar o guarda-roupa` | *Dia 2 entreaberto:* `Fechar a porta do guarda-roupa` | `GreyboxBuilder` / `DayManager` |
+| `guarda_roupa_cian` | `Abrir o guarda-roupa` | `Fechar o guarda-roupa` | *Dia 2 entreaberto:* `Fechar a porta do guarda-roupa` *(fallback padrão: `Encostar a porta entreaberta`)* | `GreyboxBuilder` / `DayManager` |
 | `gaveta_comoda_superior` | `Abrir a gaveta de cima da cômoda` | `Fechar a gaveta de cima` | — | `GreyboxBuilder` |
 | `gaveta_comoda_inferior` | `Abrir a gaveta do meio da cômoda` | `Fechar a gaveta do meio` | — | `GreyboxBuilder` |
 | `gaveta_mesa_escritorio` | `Abrir a gaveta da escrivaninha` | `Fechar a gaveta da escrivaninha` | — | `GreyboxBuilder` |
@@ -675,13 +762,25 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 
 ## 4. Comandos e Textos do HUD de Tarefas e Outras Interfaces (UI)
 
-### 4.1 HUD de Tarefas (`ObjectiveHUD`)
+### 4.1 Menu Principal e Tela Final (`MainMenuUI`)
+- **Menu Principal (`MainMenu_Panel` — câmera 3D ao vivo na Sala de Estar):**
+  - **Título:** `CANAL 420`
+  - **Botões (com checkpoint salvo):** `Continuar` *(badge `Dia 1` / `Dia 2` / `Dia 3`)* | `Novo jogo` | `Opções` | `Sair`
+  - **Botões (sem checkpoint salvo):** `Jogar` | `Opções` | `Sair`
+- **Tela Final (`EndScreen_Panel` — ao encerrar o Dia 4):**
+  - **Título:** `CANAL 420`
+  - **Subtítulo:** `Fim da demonstração. Obrigado por jogar.`
+  - **Botões:** `Jogar novamente` | `Menu principal` | `Sair`
+
+---
+
+### 4.2 HUD de Tarefas (`ObjectiveHUD`)
 
 #### Estrutura Fixa do Painel (`ObjectiveHUD.cs`)
 - **Cabeçalho por dia:** `DIA 1` / `DIA 2` / `DIA 3` *(no Dia 4 o painel é ocultado)*
-- **Dica de tecla (painel expandido):** `[TAB]`
-- **Texto no modo recolhido:** `[TAB] Tarefa`
-- **Formatação da tarefa ativa (1 por vez):** `- <texto da tarefa>`
+- **Dica de tecla (painel expandido):** `TAB`
+- **Texto no modo recolhido:** `TAB  Objetivo`
+- **Formatação da tarefa ativa (1 por vez):** `<texto da tarefa>` *(em itálico com fade-out ao concluir)*
 
 #### Fila Completa de Tarefas por Dia (`DayManager.cs` e `TVController.cs`)
 
@@ -706,18 +805,18 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 | 4 | `vulto_corredor` | `Ir até o corredor` | Oculta (registrada em segundo plano) |
 | 5 | `quadros_familia_alterados` | `Seguir pelo corredor leste` | Oculta (registrada em segundo plano) |
 | 6 | `sussurros_porta_trancada` | `Verificar o barulho no fim do corredor` | Oculta — revelada e promovida após ouvir a fita |
-| 7 | `assistir_plantao_dia2` | `Ver o que ligou na sala` | Adicionada por `TVController.ActivateDay2AutonomousNews` quando a TV liga sozinha |
+| 7 | `assistir_plantao_dia2` | `Ver o que ligou na sala` | Adicionada quando a TV liga sozinha. A receita pode ser lida por último. O plantão aguarda o fechamento dos modais. |
 
 **Dia 3:**
 | Ordem | ID da Tarefa | Texto no HUD | Atualizações Dinâmicas / Visibilidade |
 |---|---|---|---|
 | 1 | `pegar_lanterna_dia3` | `Pegar a lanterna na gaveta da cozinha` | Visível |
-| 2 | `engolir_capsula_dia3` | `Tomar as pílulas na mesa da sala` | Oculta — revelada ao pegar a lanterna |
-| 3 | `restaurar_energia_dia3` | `Checar o quadro de força na cozinha` | Oculta (revelada após tomar a pílula) → ao checar quadro ou pegar fusível muda para: **`Trocar o fusível no quadro de força`** |
+| 2 | `engolir_capsula_dia3` | `Tomar as pílulas na mesa da sala` | Sugerida ao pegar a lanterna se não houver um próximo passo já identificado no circuito, retrato ou cofre. As doses são opcionais. |
+| 3 | `restaurar_energia_dia3` | `Checar o quadro de força na cozinha` | Revelada após a primeira dose, a queda do retrato sem energia ou a coleta do fusível. Checar o quadro ou pegar o fusível muda o texto para **`Trocar o fusível no quadro de força`** |
 | 4 | `pegar_fusivel_dia3` | `Procurar um fusível no banheiro` | Oculta — revelada ao checar o quadro de força sem fusível |
-| 5 | `retrato_margaret_dia3` | `Examinar o retrato de Margaret no corredor` | Oculta — revelada após restaurar a energia do corredor |
-| 6 | `cofre_1009_dia3` | `Abrir o cofre atrás do retrato` | Oculta — revelada quando o retrato de Margaret cai |
-| 7 | `destrancar_porta_dia3` | `Abrir a porta no fim do corredor` | Oculta — revelada ao destrancar o cofre `1009` |
+| 5 | `retrato_margaret_dia3` | `Examinar o retrato de Margaret no corredor` | Revelada ao restaurar a energia se o retrato ainda estiver na parede |
+| 6 | `cofre_1009_dia3` | `Abrir o cofre atrás do retrato` | Revelada com o retrato caído e o circuito ativo, em qualquer ordem |
+| 7 | `destrancar_porta_dia3` | `Abrir a porta no fim do corredor` | Revelada após pegar a chave dentro do cofre |
 | 8 | `entrar_quarto_dia3` | `Entrar no quarto` | Oculta — revelada ao destrancar a porta do fundo |
 
 **Dia 4:**
@@ -725,45 +824,107 @@ Todos os prompts exibidos na pílula central da mira por `InteractionSystem.cs` 
 
 ---
 
-### 4.2 HUD da Lanterna (`FlashlightController`)
+### 4.3 HUD da Lanterna (`FlashlightController`)
 - **Pílula exibida ao equipar a lanterna no Dia 3:** `[F] Ligar/Desligar`
+- **Foco de feixe estreito:** `[V]` ou botão direito (aproximar olhar), listado nos atalhos de `GameSettingsUI` (`V` → `Foco da lanterna`) e em `InventoryState` (`[F] Ligar  |  [V] Foco.`).
 
 ---
 
-### 4.3 Interface do Leitor de Documentos (`InteractionSystem`)
+### 4.4 Interface do Leitor de Documentos e Toast de Coleta (`InteractionSystem`)
 - **Carimbos superiores por estilo (`DocumentStyle`):**
   - `HandwrittenNote` → `ANOTAÇÃO PESSOAL`
   - `CorporateMemo` → `COMUNICAÇÃO INTERNA`
   - `MedicalPrescription` → `RECEITUÁRIO DE CONTROLE ESPECIAL`
   - `NewspaperClipping` → `RECORTE DE JORNAL`
-- **Botão / comando de fechamento:** `Guardar  [E / Botão Direito]`
+- **Botão / comando de fechamento:** `E / ESC   Fechar` *(também aceita `Q`, `Espaço`, `Enter`, clique direito, gamepad `East`/`South` e clique fora da folha)*
+- **Toast de coleta (canto superior direito ao adicionar item ao inventário):** `<displayName do item>` | dica: `I  Inspecionar`
 
 ---
 
-### 4.4 Interface do Cofre Numérico (`SafeBoxPuzzle`)
+### 4.5 Interface do Cofre Numérico (`SafeBoxPuzzle`)
 - **Cabeçalho do painel:** `COFRE CR-90`
 - **Visor inicial:** `- - - -`
 - **Botões do teclado:** `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `LIMPAR`, `0`, `SAIR`
-- **Dica padrão no rodapé:** `MOD. CR-90  |  [0-9] Digitar   [Backspace] Apagar   [E / ESC] Voltar`
-- **Feedback de acerto (`1009`):** Visor `A B E R T O` | Rodapé `Trava liberada.`
+- **Dica padrão no rodapé:** `0–9 Digitar  ·  Backspace Apagar  ·  ESC Voltar`
+- **Feedback de acerto (`1009`):** Visor `A B E R T O` | Rodapé `Trava liberada.` *(seguido pelos prompts 3D `Girar trava` e `Pegar chave`)*
 - **Feedback de erro genérico:** Visor `E R R O` | Rodapé `Código incorreto.`
-- **Feedback de erro ao digitar ano (`1994`, `1995` ou `1992`):** Visor `E R R O` | Rodapé `Não é o ano... São quatro números. Dia e mês.`
+- **Feedback de erro ao digitar ano (`1994`, `1995` ou `1992`):** Visor `E R R O` | Rodapé `Não. De novo.` *(dispara `SubliminalType.Date1009`)*
 
 ---
 
-### 4.5 Menu de Opções (`GameSettingsUI`)
-- **Botão no HUD (canto superior direito):** `[ESC] Opções`
-- **Título da janela:** `OPÇÕES` | Botão fechar: `✕`
-- **Controles e descrições:**
-  - `ÁUDIO` — valor percentual `0%` a `100%` (padrão `85%`)
-  - `BRILHO` — valor percentual `0%` a `100%` (padrão `50%`)
-  - `GRÁFICOS` — opções: `Baixo`, `Médio`, `Alto`, `Ultra`
-  - `RESOLUÇÃO` — opções: `2560×1664`, `2560×1440`, `1920×1080`, `Nativa`
-  - `MODO DE TELA` — subtítulo: `Tela cheia sem bordas ou modo janela` | estados: `TELA CHEIA` / `JANELA`
-  - `SOMBRAS CLARAS` — subtítulo: `Clareia cantos escuros sem luz direta` | estados: `LIGADO` / `DESLIGADO`
-  - `VSYNC` — subtítulo: `Sincroniza quadros ao monitor (evita cortes)` | estados: `LIGADO` / `DESLIGADO`
-- **Botões inferiores:** `PADRÃO` | `RETOMAR`
-- **Rodapé de controles:** `WASD Mover  |  E / Clique Interagir  |  TAB Tarefas  |  ESC Retomar`
+### 4.6 Menu de Opções em 4 Abas (`GameSettingsUI` — `[ESC / O / F1]`)
+- **Barra lateral esquerda:** Título `OPÇÕES` | Botão fechar: `×` | Abas: `Vídeo`, `Áudio`, `Controles`, `Jogo` | Rodapé: `Restaurar padrão` e `RETOMAR` *(ou `VOLTAR` quando aberto do Menu Principal)*.
+- **Aba 1 — `VÍDEO`:**
+  - `Brilho` — `0%` a `100%` (padrão `50%`)
+  - `Qualidade gráfica` — `Baixo`, `Médio`, `Alto`, `Ultra`
+  - `Anti-aliasing` — `Desligado`, `FXAA`, `SMAA`
+  - `Resolução` — seletor dinâmico `‹ <W>×<H> ›` (`Screen.resolutions`, fallback `1920×1080`)
+  - `Modo de tela` — `Tela cheia` / `Janela`
+  - `VSync` — `Ligado` / `Desligado`
+  - `Sombras claras` *(subtítulo: `Clareia áreas escuras sem alterar a iluminação.`)* — `Ligado` / `Desligado`
+- **Aba 2 — `ÁUDIO E LEGENDAS`:**
+  - `Volume geral` — `0%` a `100%` (padrão `85%`)
+  - `Tamanho da legenda` — `85%` a `135%` (padrão `100%`)
+  - `Legendas instantâneas` *(subtítulo: `Exibe o texto completo sem animação de digitação.`)* — `Ligado` / `Desligado`
+- **Aba 3 — `CONTROLES`:**
+  - `Sensibilidade` — `0.25x` a `3.00x` (padrão `1.00x`)
+  - `Campo de visão` — `50°` a `85°` (padrão `60°`)
+  - `Balanço de câmera` — `Desligado` (≤2%) ou `0%`–`150%` (padrão `100%`)
+  - `Inverter eixo Y` — `Ligado` / `Desligado`
+  - **Seção `ATALHOS`:**
+    - `WASD` → `Mover` | `Shift` → `Correr` | `Ctrl / C` → `Agachar` | `Botão Dir.` → `Aproximar olhar` | `E / Clique` → `Interagir` | `F` → `Lanterna`
+    - `V` → `Foco da lanterna` | `I` → `Itens` | `J` → `Anotações` | `Tab` → `Objetivo` | `Esc` → `Pausa e opções` | `A / D / Scroll` → `Sintonizar TV`
+- **Aba 4 — `JOGO`:**
+  - `Reiniciar do Dia 1` *(oculto no Menu Principal)*
+  - `Voltar ao menu principal` *(oculto no Menu Principal)*
+  - `Sair do jogo`
+  - **Dica inferior:** `Reiniciar recomeça a partir do Dia 1.` *(em gameplay)* / `Preferências salvas automaticamente.` *(no Menu Principal)*
+
+---
+
+### 4.7 Diário de Anotações e Registros (`DocumentJournalUI` — `[J]`)
+- **Estrutura:** Título `ANOTAÇÕES` | Fechar `×` | Abas `Documentos (N)` e `Registros (N)` | Tag de dia `Dia {N}` / `DIA {N}`.
+- **Estados vazios:**
+  - Documentos: lista `Nenhum documento lido.` | leitor carimbo `DOCUMENTOS`, título `Sem registros`, corpo `Papéis, bilhetes e recortes encontrados pela casa aparecerão aqui.`
+  - Registros: lista `Nenhum registro ainda.` | leitor carimbo `REGISTROS`, título `Sem registros`, corpo `Datas, horários e observações relevantes aparecerão aqui.`
+- **Catálogo de Registros Automáticos (`RecordClue`):**
+
+| Gatilho / ID | Título no Diário | Texto Registrado |
+|---|---|---|
+| `checar_secretaria` | `Recado de Tavares (Secretária)` | `"Tavares cobrou os balancetes revisados para segunda-feira às 8h."` |
+| `checar_calendario` | `Calendário da Parede (Out/95)` | `"Dia 29 de outubro de 1995 circulado em vermelho no escritório."` |
+| `secretaria_fita_dia2` | `Gravação da Secretária (22h47)` | `"Sábado, 22h47 — respiração pesada e choro abafado na microfita encontrada no banheiro."` |
+| `frascos_calmantes_dia2` | `Receituário B1 — Clonazepam` | `"Receita datada de 24/10/1994 junto a frascos vazios sobre a mesa de centro."` |
+| `espelho_dia2_opc` | `Reflexo no Espelho (Dia 2)` | `"Alucinação no banheiro apontando para 'A PORTA DO FUNDO'."` |
+| `calendario_set94` | `Folha Rasgada — Setembro / 94` | `"As marcações no calendário param na sexta-feira 09/09. Sábado, 10/09, permaneceu em branco."` |
+| `agenda_margaret_dia3_opc` | `Agenda de Margaret (10/09)` | `"Anotação de Sábado, 10 de Setembro. A data 10/09 retorna em cada canto da casa."` |
+| `bilhete_margaret_dia3_opc` | `Bilhete de Margaret` | `"Refeição deixada no forno, 23h30, meninas dormindo no quarto dos fundos."` |
+| `chave_arquivo_pessoal` | `Chave Escondida no Casaco Cinza` | `"Chave prateada encontrada no forro do casaco de Margaret. Abre o arquivo metálico do escritório."` |
+| `arquivo_metalico_opc` | `Jornal da Baixada (11/09/1994)` | `"Matéria sobre o sábado, 10 de setembro, às 22h30: quarto infantil trancado pelo lado de fora."` |
+| `despertador_quarto_opc` (Dias 1–2 / Dia 3) | `Despertador do Criado-Mudo` / `(03h12)` | `"Relógio de cabeceira ainda em funcionamento ao lado da cama."` / `"Os ponteiros pararam travados às 03h12 durante o apagão."` |
+| `relogio_estante_parado` (Dias 1–2 / Dia 3) | `Relógio Parado na Estante (23h40)` | `"Relógio de mesa na estante da sala com os ponteiros parados em 23h40m18s."` / `"Os ponteiros estacionaram em 23h40m18s — dois minutos antes do plantão de 10/09/94 (23h42)."` |
+| `geladeira_bilhetes_opc` | `Bilhetes na Geladeira` | `"Lembretes domésticos e avisos com a letra redonda de Margaret."` |
+| `vhs_nao_apagar_94` (Rack / VCR Dia 2) | `Fita VHS (NÃO APAGAR / 94)` / `— 10/09/94` | `"Fita identificada como 'NÃO APAGAR / 94' guardada no rack sob a televisão."` / `"Fita mascada ejetada pelo videocassete após flash de estática com '10/09/94'."` |
+| `prato_forno_opc` (Antes / Após bilhete) | `Prato no Forno` | `"Prato tampado guardado intacto dentro do forno desligado."` / `"Prato tampado guardado intacto no forno desde a noite do bilhete de Margaret."` |
+| `fita_1009` (ao pegar `fita_secretaria`) | `Microfita (LADO A REC 10/09)` | `"A etiqueta úmida da fita encontrada na pia registra gravação de 10/09."` |
+| `cofre_1009` (ao pegar `chave_porta_corredor`) | `Cofre CR-90 Destrancado (1009)` | `"Combinação 1009 (10 de setembro) liberou a chave de latão do quarto trancado no corredor."` |
+
+---
+
+### 4.8 Inventário e Inspetor 3D (`InventoryInspectorUI` — `[I]` e `InventoryState`)
+- **Interface:** Título `ITENS` | Contador `{N} item` / `{N} itens` | Fechar `×` | Tag `DIA {N}` | Controles 3D `Arrastar girar  ·  Scroll aproximar` (`+`, `−`, `Resetar`) | Estado vazio: `Nenhum objeto.` / `Objetos recolhidos pela casa aparecerão aqui para inspeção.`
+- **Catálogo de Itens (`InventoryState.cs`):**
+
+| ID | Dia | Nome Exibido | Subtítulo / Dica | Descrição no Inspetor 3D |
+|---|---|---|---|---|
+| `chave_escritorio` | 1 | `Chave do Escritório` | `Chave pequena com fita azul desbotada.` | `Chave simples presa a um pedaço de fita adesiva azul. Abre a porta do escritório no corredor.` |
+| `pilhas_controle` | 1 | `Pilhas AA` | `Par de pilhas alcalinas para o controle da TV.` | `Duas pilhas AA gastas na carcaça, mas ainda com carga suficiente para o controle remoto da sala.` |
+| `fita_secretaria` | 2 | `Microfita Cassete` | `Fita da secretária eletrônica encontrada no banheiro.` | `Microcassete sem etiqueta com a fita magnética parcialmente frouxa. Encaixa na secretária eletrônica do corredor.` |
+| `lanterna_dia3` | 3 | `Lanterna de Mão` | `Lanterna pesada de emergência. [F] Ligar  \|  [V] Foco.` | `Lanterna metálica antiga guardada na gaveta da cozinha. O filamento falha perto de interferências elétricas.` |
+| `fusivel_reserva` | 3 | `Fusível de Louça` | `Fusível cerâmico intacto de 20A.` | `Fusível reserva de porcelana encontrado na caixa de ferramentas do banheiro. Compatível com o quadro de força da cozinha.` |
+| `energia_corredor_ativa` *(flag)* | 3 | `Circuito do Corredor Religado` | `Energia restaurada no circuito Leste.` | `Estado elétrico do sobrado: o fusível novo restabeleceu energia parcial para a tomada do cofre no corredor.` |
+| `chave_arquivo_pessoal` | 3 | `Chave do Arquivo` | `Chave pequena achada no bolso do casaco cinza.` | `Chave prateada de gaveteiro metálico escondida no forro do casaco de lã cinza de Margaret.` |
+| `chave_porta_corredor` | 3 | `Chave de Latão` | `Chave pesada guardada dentro do cofre CR-90.` | `Chave de latão fria e pesada. Abre a porta trancada no fim do corredor leste.` |
 
 ---
 
@@ -798,16 +959,22 @@ Todos os textos desenhados em texturas procedurais geradas por **`Canal420PrintD
 | `M_Print_Clock_Digit_*` | Dígitos LED 7-segmentos (relógios digitais / aparelhos) | Dígitos `2`, `3`, `4`, `0` e `:` |
 
 ### 5.4 Embalagens Domésticas — Cozinha e Banheiro (`Canal420PrintDetailsGenerator.cs`)
+
+Na v53, a lata de café e o pote de açúcar ficam sem rótulo impresso.
+
+
 | Material / Textura | Onde Aparece | Texto Impresso |
 |---|---|---|
 | `M_Print_Rotulo_Detergente` | Embaixo / sobre a pia da cozinha | `DETERGENTE` / `NEUTRO 500ML` / `IND. BRASILEIRA` |
 | `M_Print_Rotulo_AguaSanitaria` | Gabinete do banheiro / cozinha | `AGUA SANITARIA` / `CLORO ATIVO 2%` / `IND. BRASILEIRA` |
-| `M_Print_Rotulo_Lata_Cafe` | Bancada / prateleira da cozinha | `CAFE TORRADO` / `TRADICIONAL 500G` / `IND. BRASILEIRA` |
-| `M_Print_Rotulo_Pote_Acucar` | Bancada / prateleira da cozinha | `ACUCAR` / `REFINADO ESPECIAL` / `IND. BRASILEIRA` |
 | `M_Print_Caixa_Fosforos` | Primeira gaveta da cozinha | `FOSFOROS` / `40 UNIDADES` |
 | `M_Print_Rotulo_Shampoo` | Box do chuveiro (banheiro) | `SHAMPOO SUAVE` / `USO DIARIO 350ML` / `IND. BRASILEIRA` |
 
 ### 5.5 Papéis, Bilhetes, Jornal, Envelopes e Desenhos 3D (`Canal420PrintDetailsGenerator.cs`)
+
+Na v53, os envelopes da entrada, da copa e do rack não exibem texto de endereço impresso. Os documentos interativos mantêm seus textos.
+
+
 | Material / Textura | Onde Aparece | Texto Impresso na Face 3D |
 |---|---|---|
 | `M_Print_Memorando_Tavares` | Escrivaninha do Escritório (Dia 1) | `COMUNICACAO INTERNA 048/95` / `PARA: CIAN NABS (CONTABIL)` / `DE:   A. TAVARES (GERENCIA)` / carimbo `URGENTE` / `SEGUNDA 08H00 NA MINHA MESA.` |
@@ -816,7 +983,6 @@ Todos os textos desenhados em texturas procedurais geradas por **`Canal420PrintD
 | `M_Print_Lista_Geladeira` | Porta da Geladeira | `LISTA DA SEMANA` / `- LEITE` / `- MACA` / `- SABONETE INF.` / `- PAO DE FORMA` / `- CAFE` |
 | `M_Print_Aviso_Conta` | Porta da Geladeira | `AVISO DE DEBITO` / `CONTA LUZ / AGUA` / carimbo `VENCIDA` |
 | `M_Print_Jornal_Baixada_1994` | Gaveta Alta do Arquivo Metálico (Escritório) | `JORNAL DA BAIXADA` / `DOM, 11 DE SETEMBRO DE 1994` / `N.614` / `TRAGEDIA NA RUA DAS ACACIAS` / `POLICIA ISOLOU CASA NA NOITE DE SABADO (10/09)` / legenda `FACHADA ISOLADA - R. ACACIAS` / subtítulos `PORTA TRANCADA POR FORA`, `LEVADO NA MADRUGADA PARA...`, `CAUSA NAO INFORMADA` |
-| `M_Print_Envelope_Carta` | Aparador, Mesa da Copa, Rack da TV, Capacho | Selo `95` / `CIAN NABS` / `RUA DAS ACACIAS, 420` / carimbo `VENCIDO` |
 | `M_Print_Desenho_Familia` | Parede / mesa do Quarto das Filhas | `MINHA FAMILIA` *(o segundo desenho, `Tex_Desenho_Casa`, é apenas ilustração sem texto)* |
 
 ### 5.6 Interações e Documentos Definidos em `Canal420PropDetailBuilders.cs`
@@ -834,6 +1000,7 @@ Além de construir as malhas detalhadas que recebem os rótulos acima, `Canal420
 ### 5.7 Textos na Tela da TV CRT — OSD e Tickers (`ProceduralCRTFeed.cs`)
 | Modo / Canal | Carimbo OSD Superior | Textos e Tickers na Tela |
 |---|---|---|
+| **Standby do Menu Principal (`MainMenuStandby`)** | `-- --` | Rodapé esquerdo `SEM SINAL` *(piscando)* / rodapé direito `VHF` |
 | **Canal 04 (`BroadcastChannel04`)** | `CH 04` | `AO VIVO` / `JORNAL` / `NOITE` / ticker: `BAIXADA - CORTES NO SETOR ADMINISTRATIVO   SANTOS 19C` |
 | **Canal 09 (`BroadcastChannel09`)** | `CH 09` | `BAIXADA 19C  NEBLINA NA SERRA` |
 | **Canal 17 (`BroadcastChannel17`)** | `CH 17` | `SO HOJE` / ticker: `LIGUE 0800-1995   ULTIMAS UNIDADES` / tela de relógio: `HORA CERTA` |

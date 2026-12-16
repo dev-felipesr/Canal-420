@@ -208,7 +208,7 @@ namespace Canal420.EditorTools
         }
 
         /// <summary>
-        /// Simple low-detail 128x128 PS1-style anatomical face texture mapped onto the sculpted cranium UV
+        /// Aged 256x256 face texture mapped onto the sculpted cranium UV
         /// (u=0.5 front center, v=0..1 chin to crown). Sunken shaded sockets, pale lips, zero cartoon shapes.
         /// </summary>
         private static Texture2D CreateOrLoadPS1FaceTexture(
@@ -217,7 +217,7 @@ namespace Canal420.EditorTools
             string assetPath = $"{CharacterTexFolder}/{fileName}";
             string fullPath = Path.Combine(Directory.GetCurrentDirectory(), assetPath);
 
-            const int size = 128;
+            const int size = 256;
             Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
             Color32[] px = new Color32[size * size];
             var rng = new System.Random(seed);
@@ -272,10 +272,29 @@ namespace Canal420.EditorTools
 
                     col = Color.Lerp(col, socketDark, Mathf.Clamp01(sockets * 0.78f + lids * 0.58f + brows * 0.22f));
                     col = Color.Lerp(col, col * 0.74f, Mathf.Clamp01(noseSide * 0.32f + cheeks));
+                    // Muted limbal ring, lower lid and lip line. These remain legible at close range
+                    // without an emissive catchlight in a dark room.
+                    float orbit = (frontDist - 0.064f) / 0.033f;
+                    float lidHeight = 0.544f + 0.0035f * orbit + 0.002f * Mathf.Sign(u - 0.5f);
+                    float lidDistance = (v - lidHeight) / 0.015f;
+                    float aperture = 1f - SmoothStep01(0.46f, 1.12f, orbit * orbit + lidDistance * lidDistance);
+                    float iris = 1f - SmoothStep01(0.65f, 1.12f, 6.2f * orbit * orbit + 0.6f * lidDistance * lidDistance);
+                    Color eye = Color.Lerp(new Color(0.49f, 0.43f, 0.38f), socketDark * 0.28f, iris);
+                    col = Color.Lerp(col, eye, aperture * 0.92f);
+                    float lowerLid = Mathf.Exp(-Mathf.Pow((v - lidHeight + 0.022f) / 0.008f, 2f) - 2f * orbit * orbit);
+                    col = Color.Lerp(col, skinBase, lowerLid * 0.46f);
+                    float nostril = Mathf.Exp(-Mathf.Pow((frontDist - 0.018f) / 0.009f, 2f) - Mathf.Pow((v - 0.405f) / 0.010f, 2f));
+                    float lipLine = Mathf.Exp(-Mathf.Pow((v - 0.289f + 0.014f * mx * mx) / 0.007f, 2f) - 0.8f * mx * mx);
                     col = Color.Lerp(col, lipTint, mouth * 0.82f);
+                    col = Color.Lerp(col, socketDark, 0.58f * nostril + 0.78f * lipLine);
                     col = Color.Lerp(col, new Color(0.08f, 0.07f, 0.07f), Mathf.Clamp01(scalpMask * 0.90f + backHair * 0.78f));
 
-                    float grain = ((float)rng.NextDouble() - 0.5f) * 0.055f;
+                    // Oclusão pintada também funciona no Lit do rosto, que ignora COLOR.
+                    float underEye = Mathf.Exp(-Mathf.Pow((frontDist - 0.068f) / 0.042f, 2f) - Mathf.Pow((v - 0.483f) / 0.034f, 2f));
+                    float temple = Mathf.Exp(-Mathf.Pow((frontDist - 0.142f) / 0.06f, 2f) - Mathf.Pow((v - 0.57f) / 0.16f, 2f));
+                    col = Color.Lerp(col, new Color(0.26f, 0.205f, 0.20f), 0.27f * underEye + 0.17f * temple);
+                    col *= Mathf.Lerp(0.72f, 1f, SmoothStep01(0.08f, 0.29f, v));
+                    float grain = ((float)rng.NextDouble() - 0.5f) * 0.038f;
                     col.r = Mathf.Clamp01(col.r + grain);
                     col.g = Mathf.Clamp01(col.g + grain);
                     col.b = Mathf.Clamp01(col.b + grain);
@@ -364,7 +383,11 @@ namespace Canal420.EditorTools
                 for (int x = 0; x < size; x++)
                 {
                     float u = x / (float)(size - 1);
-                    float fold = 0.5f + 0.5f * Mathf.Sin(u * Mathf.PI * 10f + Mathf.Sin(v * 6f) * 0.35f);
+                    float bias = 0.65f * Mathf.Cos(u * 12.56637f - 3.1f * v);
+                    float fold = 0.54f + 0.29f * Mathf.Sin(u * Mathf.PI * 8f + bias)
+                        + 0.17f * Mathf.Sin(u * Mathf.PI * 14f + 2.1f * v + bias);
+                    float stitch = Mathf.Exp(-Mathf.Pow((v - 0.041f) / 0.014f, 2f));
+                    fold *= 1f - stitch * 0.85f;
                     float weave = ((x + y) % 2 == 0 ? 0.02f : -0.02f) + ((float)rng.NextDouble() - 0.5f) * 0.05f;
                     Color c = Color.Lerp(foldCol, baseCol, 0.35f + fold * 0.65f) * hemShade;
                     c.r = Mathf.Clamp01(c.r + weave);
@@ -398,6 +421,31 @@ namespace Canal420.EditorTools
         private static int lastControllerBuiltFrame = -1;
         private static AnimatorController cachedBuiltController;
 
+        // Reuse a valid graph so rebuilding geometry never churns embedded state or transition IDs.
+        private static bool MatchesHumanoidGraph(AnimatorController controller, AnimationClip[] clips)
+        {
+            if (controller == null || controller.layers.Length != 1 || controller.parameters.Length != 1 ||
+                controller.parameters[0].name != "AnimMode" || controller.parameters[0].type != AnimatorControllerParameterType.Int)
+                return false;
+            AnimatorStateMachine machine = controller.layers[0].stateMachine;
+            if (machine == null || machine.defaultState == null || machine.defaultState.motion != clips[0] ||
+                machine.states.Length != clips.Length || machine.anyStateTransitions.Length != clips.Length) return false;
+            string[] names = { "Idle", "LurkPeek", "RunRetreat", "FrenziedLunge", "DeadStillBrokenNeck", "VisceralAttackLunge" };
+            float[] durations = { 0.08f, 0.10f, 0.05f, 0.05f, 0.06f, 0.04f };
+            var transitions = machine.anyStateTransitions;
+            for (int i = 0; i < clips.Length; ++i)
+            {
+                var tr = transitions[i];
+                if (tr == null || tr.destinationState == null || tr.destinationState.name != names[i] ||
+                    tr.destinationState.motion != clips[i] || tr.canTransitionToSelf || tr.hasExitTime ||
+                    !Mathf.Approximately(tr.duration, durations[i]) || tr.conditions.Length != 1) return false;
+                var condition = tr.conditions[0];
+                if (condition.parameter != "AnimMode" || condition.mode != AnimatorConditionMode.Equals ||
+                    condition.threshold != i) return false;
+            }
+            return true;
+        }
+
         private static AnimatorController EnsureHumanoidAnimatorController()
         {
             if (cachedBuiltController != null && lastControllerBuiltFrame == Time.frameCount)
@@ -415,6 +463,11 @@ namespace Canal420.EditorTools
             AnimationClip clipAttackLunge = CreateOrUpdateHumanoidClip("Anim_Char_VisceralAttackLunge", loop: false, duration: 0.22f, BuildVisceralAttackLungeClipCurves);
 
             AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(CharacterAnimatorControllerPath);
+            if (MatchesHumanoidGraph(controller, new[] { clipIdle, clipLurk, clipRun, clipFrenzy, clipBrokenNeck, clipAttackLunge }))
+            {
+                lastControllerBuiltFrame = Time.frameCount;
+                return cachedBuiltController = controller;
+            }
             if (controller == null)
             {
                 controller = AnimatorController.CreateAnimatorControllerAtPath(CharacterAnimatorControllerPath);
@@ -749,11 +802,14 @@ namespace Canal420.EditorTools
         // WATERTIGHT SKINNED MESH APPENDERS (All vertices built in character root space)
         // =========================================================================
 
+        private enum GarmentPart { Body, Arm, Sleeve, Skirt }
+
         private static void AppendSculptedLoftToSkinned(
             SkinnedMeshAccumulator acc,
             int submesh,
             int sides,
-            (float y, float cx, float cz, float rx, float rz, float foldAmp, BoneWeight bw)[] rings)
+            (float y, float cx, float cz, float rx, float rz, float foldAmp, BoneWeight bw)[] rings,
+            GarmentPart part = GarmentPart.Body)
         {
             int startBase = acc.verts.Count;
             float minY = rings[0].y;
@@ -769,11 +825,38 @@ namespace Canal420.EditorTools
                 {
                     float u = s / (float)sides;
                     float ang = (s == sides) ? 0f : u * Mathf.PI * 2f;
-                    float fold = ring.foldAmp * (Mathf.Sin(ang * 5f + v * 1.4f) * 0.65f + Mathf.Cos(ang * 3f - v * 0.8f) * 0.35f);
+                    // Pregas longas no tecido. Menos lóbulos nos membros estreitos
+                    // evita aliasing nos anéis de oito segmentos.
+                    float frequency = Mathf.Min(5f, Mathf.Floor(sides * 0.35f));
+                    float crease = Mathf.Sin(ang * frequency + v * 1.35f + 0.4f * Mathf.Sin(ang * 2f));
+                    float fold = ring.foldAmp * (0.85f * crease + 0.38f * Mathf.Cos(ang * 2f - v * 1.8f));
                     float x = ring.cx + Mathf.Sin(ang) * (ring.rx + fold);
                     float z = ring.cz + Mathf.Cos(ang) * (ring.rz + fold * 0.85f);
+                    float y = ring.y;
+                    // Reuse the existing weighted rings. Round the shoulder over the deltoid,
+                    // roll the sleeve seam towards the chest and curl the fingers inwards.
+                    float lateral = Mathf.Sin(ang) * Mathf.Sign(ring.cx);
+                    if (part == GarmentPart.Sleeve)
+                    {
+                        if (r == rings.Length - 1)
+                            y -= ring.rx * (0.28f + 0.52f * lateral);
+                        if (r == 0) y += ring.rx * (0.19f * Mathf.Cos(ang) + 0.08f * crease);
+                    }
+                    else if (part == GarmentPart.Arm && r < 3)
+                    {
+                        float thumb = Mathf.Max(0f, Mathf.Cos(ang) - 0.3f * lateral);
+                        if (r == 1) z += ring.rz * 0.28f * thumb * thumb;
+                        if (r == 0) y += ring.rz * (0.42f * Mathf.Abs(Mathf.Cos(ang)) - 0.11f);
+                        x -= Mathf.Sign(ring.cx) * ring.rx * (r == 0 ? 0.95f : 0.18f);
+                    }
+                    else if (part == GarmentPart.Skirt)
+                    {
+                        y += (1f - v) * ring.foldAmp * (0.84f * crease + 0.53f * Mathf.Cos(ang));
+                        x += Mathf.Sin(v * Mathf.PI) * ring.rx * 0.047f;
+                    }
                     float ao = Mathf.Lerp(0.74f, 1.0f, SmoothStep01(0f, 0.35f, v));
-                    acc.AddVertex(new Vector3(x, ring.y, z), new Vector2(u * 2f, v), new Color(ao, ao, ao, 1f), ring.bw);
+                    ao *= 1f - 0.16f * Mathf.Clamp01(-fold / Mathf.Max(0.002f, ring.foldAmp));
+                    acc.AddVertex(new Vector3(x, y, z), new Vector2(u * 2f, v), new Color(ao, ao, ao, 1f), ring.bw);
                 }
             }
 
@@ -817,7 +900,7 @@ namespace Canal420.EditorTools
                 acc.AddVertex(acc.verts[src], new Vector2(0.5f, 1f), Color.white, rings[rings.Length - 1].bw);
             }
             int topCenter = acc.AddVertex(
-                new Vector3(rings[rings.Length - 1].cx, rings[rings.Length - 1].y, rings[rings.Length - 1].cz),
+                new Vector3(rings[rings.Length - 1].cx, maxY + (part == GarmentPart.Sleeve ? rings[rings.Length - 1].rx * 0.23f : 0f), rings[rings.Length - 1].cz),
                 new Vector2(0.5f, 1f),
                 Color.white,
                 rings[rings.Length - 1].bw);
@@ -903,7 +986,8 @@ namespace Canal420.EditorTools
             float ry,
             float rz,
             int headBoneIdx,
-            int jawBoneIdx)
+            int jawBoneIdx,
+            bool useCianJaw)
         {
             const int rings = 12;
             const int segs = 16;
@@ -931,6 +1015,7 @@ namespace Canal420.EditorTools
                     float z = cosT * cosPhi * rz * backSkullZ;
 
                     float jawWeight = 0f;
+                    float socketAO = 1f;
                     if (cosT > 0.2f)
                     {
                         float frontWeight = SmoothStep01(0.2f, 0.7f, cosT);
@@ -940,7 +1025,13 @@ namespace Canal420.EditorTools
 
                         float eyeL = Mathf.Exp(-(((u - 0.432f) / 0.042f) * ((u - 0.432f) / 0.042f) + ((v - 0.545f) / 0.055f) * ((v - 0.545f) / 0.055f)));
                         float eyeR = Mathf.Exp(-(((u - 0.568f) / 0.042f) * ((u - 0.568f) / 0.042f) + ((v - 0.545f) / 0.055f) * ((v - 0.545f) / 0.055f)));
-                        z -= Mathf.Clamp01(eyeL + eyeR) * rz * 0.14f;
+                        socketAO -= 0.23f * Mathf.Clamp01(eyeL + eyeR);
+                        z -= Mathf.Clamp01(eyeL + eyeR) * rz * 0.18f;
+                        // Continuidade do dorso nasal e depressão abaixo do zigoma.
+                        float bridge = Mathf.Exp(-Mathf.Pow((u - 0.5f) / 0.032f, 2f) - Mathf.Pow((v - 0.51f) / 0.115f, 2f));
+                        float hollow = Mathf.Exp(-Mathf.Pow((Mathf.Abs(u - 0.5f) - 0.105f) / 0.056f, 2f) - Mathf.Pow((v - 0.34f) / 0.070f, 2f));
+                        z += rz * (0.09f * bridge - 0.067f * hollow);
+                        x *= 1f - 0.05f * hollow;
 
                         float nose = Mathf.Exp(-(((u - 0.50f) / 0.026f) * ((u - 0.50f) / 0.026f) + ((v - 0.44f) / 0.068f) * ((v - 0.44f) / 0.068f)));
                         z += nose * rz * 0.18f;
@@ -964,11 +1055,25 @@ namespace Canal420.EditorTools
                         }
                     }
 
+                    // The two male rigs share a softer, hand-weighted jaw. Keep the original
+                    // mask in ring/column space so reshaping the cheeks cannot repaint the skin.
+                    if (useCianJaw)
+                    {
+                        int distance = Mathf.Abs(s - segs / 2);
+                        jawWeight = (r, distance) switch
+                        {
+                            (1, 0) => 0.0470627323f, (1, 1) => 0.0157140568f,
+                            (2, 0) => 0.126175895f,  (2, 1) => 0.0421295837f,
+                            (3, 0) => 0.0766511038f, (3, 1) => 0.0158288348f,
+                            (4, 0) => 0.0216765217f,
+                            _ => 0f
+                        };
+                    }
                     BoneWeight bw = jawWeight > 0.01f
                         ? MakeBoneWeight(headBoneIdx, 1f - jawWeight, jawBoneIdx, jawWeight)
                         : MakeBoneWeight(headBoneIdx, 1f);
 
-                    float ao = Mathf.Lerp(0.76f, 1.0f, SmoothStep01(0f, 0.35f, v));
+                    float ao = socketAO * Mathf.Lerp(0.76f, 1.0f, SmoothStep01(0f, 0.35f, v));
                     acc.AddVertex(headCenter + new Vector3(x, y, z), new Vector2(u, v), new Color(ao, ao, ao, 1f), bw);
                 }
             }
@@ -1029,7 +1134,7 @@ namespace Canal420.EditorTools
                 float yIn = yOut - (t < 0.25f ? Mathf.Lerp(0.009f, 0.002f, t / 0.25f) : 0f);
 
                 float radScale = t < 0.35f
-                    ? Mathf.Lerp(0.24f, 1.15f, Mathf.Sin((t / 0.35f) * Mathf.PI * 0.5f))
+                    ? Mathf.Lerp(0.24f, 1.15f, Mathf.Pow(Mathf.Sin((t / 0.35f) * Mathf.PI * 0.5f), 0.67f))
                     : Mathf.Lerp(1.15f, 1.44f, (t - 0.35f) / 0.65f);
 
                 float halfGapDeg = t < 0.20f ? Mathf.Lerp(10f, 24f, t / 0.20f) : Mathf.Lerp(24f, 44f, (t - 0.20f) / 0.80f);
@@ -1044,10 +1149,14 @@ namespace Canal420.EditorTools
                 for (int s = 0; s <= segs; s++)
                 {
                     float su = s / (float)segs;
-                    float ang = Mathf.Lerp(startAng, endAng, su);
+                    float ang = Mathf.Lerp(startAng, endAng, su)
+                        + Mathf.Lerp(0.24f, -0.12f, t) + 0.04f * Mathf.Sin(su * 12.56637f + t * 4f);
                     float sinA = Mathf.Sin(ang);
                     float cosA = Mathf.Cos(ang);
-                    float wave = (t > 0.35f) ? Mathf.Sin(su * Mathf.PI * 6f + t * 2.5f) * 0.007f : 0f;
+                    float wave = drapeBlend * (0.010f * Mathf.Sin(su * Mathf.PI * 6f + t * 2.5f)
+                        + 0.004f * Mathf.Cos(su * Mathf.PI * 10f - t));
+                    float tip = drapeBlend * drapeBlend * Mathf.Min(dropLength, 0.34f)
+                        * (0.12f * Mathf.Sin(su * 19f) + 0.046f * Mathf.Cos(su * 31f) + 0.06f * Mathf.Sin(ang));
                     float zBackFactor = cosA < 0f ? 1.14f : 1.04f;
                     float drapeBackZ = t > 0.45f ? -((t - 0.45f) / 0.55f) * 0.032f : 0f;
 
@@ -1056,8 +1165,8 @@ namespace Canal420.EditorTools
                     float rxIn = Mathf.Max(0.008f, rxOut - shellThick);
                     float rzIn = Mathf.Max(0.008f, rzOut - shellThick);
 
-                    outerPos[r, s] = headCenter + new Vector3(sinA * rxOut, yOut, cosA * rzOut + drapeBackZ);
-                    innerPos[r, s] = headCenter + new Vector3(sinA * rxIn, yIn, cosA * rzIn + drapeBackZ);
+                    outerPos[r, s] = headCenter + new Vector3(sinA * rxOut, yOut + tip, cosA * rzOut + drapeBackZ);
+                    innerPos[r, s] = headCenter + new Vector3(sinA * rxIn, yIn + tip, cosA * rzIn + drapeBackZ);
                     gridUv[r, s] = new Vector2(su * 2f, 1f - t);
                     float ao = Mathf.Lerp(0.95f, 0.68f, t);
                     gridCol[r, s] = new Color(ao, ao, ao, 1f);
@@ -1120,45 +1229,44 @@ namespace Canal420.EditorTools
                 AddRimQuad(outerPos[r, segs], outerPos[r + 1, segs], innerPos[r + 1, segs], innerPos[r, segs], gridUv[r, segs], gridCol[r, segs], gridBw[r, segs], gridBw[r + 1, segs], gridBw[r + 1, segs], gridBw[r, segs]);
         }
 
-        private static void AppendClosedBoxToSkinned(
-            SkinnedMeshAccumulator acc,
-            int submesh,
-            Vector3 center,
-            Vector3 size,
-            Vector3 eulerDeg,
-            BoneWeight bw)
+        // Six sections use the same 24 weighted vertices as the original tie. Follow the
+        // shirt from the loose knot to the flared blade without extending into the neck.
+        private static void AppendOfficeTie(SkinnedMeshAccumulator acc, float baseY, float scale)
         {
-            Quaternion rot = Quaternion.Euler(eulerDeg);
-            Vector3 h = size * 0.5f;
-            Vector3[] c =
+            var profile = new (float y, float x, float z, float halfWidth, float depth)[]
             {
-                new Vector3(-h.x, -h.y, -h.z), new Vector3( h.x, -h.y, -h.z),
-                new Vector3( h.x,  h.y, -h.z), new Vector3(-h.x,  h.y, -h.z),
-                new Vector3(-h.x, -h.y,  h.z), new Vector3( h.x, -h.y,  h.z),
-                new Vector3( h.x,  h.y,  h.z), new Vector3(-h.x,  h.y,  h.z)
+                (0.079f, -0.019f, 0.110f, 0.002f, 0.003f),
+                (0.104f, -0.017f, 0.111f, 0.027f, 0.003f),
+                (0.263f, -0.009f, 0.124f, 0.019f, 0.003f),
+                (0.384f, -0.003f, 0.116f, 0.012f, 0.003f),
+                (0.398f, -0.002f, 0.115f, 0.014f, 0.009f),
+                (0.438f,  0.000f, 0.092f, 0.022f, 0.012f)
             };
-            for (int i = 0; i < 8; i++) c[i] = center + rot * c[i];
-
-            int[,] faces =
+            BoneWeight weight = MakeBoneWeight(16, 0.85f, 1, 0.15f);
+            int start = acc.verts.Count;
+            foreach (var row in profile)
             {
-                { 0, 3, 2, 1 }, // -Z
-                { 5, 6, 7, 4 }, // +Z
-                { 4, 7, 3, 0 }, // -X
-                { 1, 2, 6, 5 }, // +X
-                { 3, 7, 6, 2 }, // +Y
-                { 4, 0, 1, 5 }  // -Y
-            };
-
-            for (int f = 0; f < 6; f++)
-            {
-                int b = acc.verts.Count;
-                acc.AddVertex(c[faces[f, 0]], new Vector2(0f, 0f), Color.white, bw);
-                acc.AddVertex(c[faces[f, 1]], new Vector2(0f, 1f), Color.white, bw);
-                acc.AddVertex(c[faces[f, 2]], new Vector2(1f, 1f), Color.white, bw);
-                acc.AddVertex(c[faces[f, 3]], new Vector2(1f, 0f), Color.white, bw);
-                acc.AddTri(submesh, b, b + 1, b + 2);
-                acc.AddTri(submesh, b, b + 2, b + 3);
+                int first = acc.verts.Count;
+                for (int i = 0; i < 4; ++i)
+                {
+                    float x = row.x + (i < 2 ? -row.halfWidth : row.halfWidth);
+                    float z = row.z + (i == 1 || i == 2 ? row.depth : -row.depth);
+                    acc.AddVertex(Vector3.up * baseY + new Vector3(x, row.y, z) * scale,
+                        new Vector2(i < 2 ? 0f : 1f, row.y * 2f), Color.white, weight);
+                }
+                if (first == start) continue;
+                for (int i = 0; i < 4; ++i)
+                {
+                    int a = first + i, b = first + (i + 1) % 4;
+                    acc.AddTri(4, a - 4, b - 4, a);
+                    acc.AddTri(4, b - 4, b, a);
+                }
             }
+            int top = acc.verts.Count - 4;
+            acc.AddTri(4, start, start + 2, start + 1);
+            acc.AddTri(4, start, start + 3, start + 2);
+            acc.AddTri(4, top, top + 1, top + 2);
+            acc.AddTri(4, top, top + 2, top + 3);
         }
 
         private static Mesh FinalizeAndSaveSkinnedMesh(
@@ -1192,67 +1300,46 @@ namespace Canal420.EditorTools
             // Guarantee zero flipped normals across all submeshes (AuditCustomMeshesWatertightness invariant)
             Vector3[] vArr = m.vertices;
             Vector3[] nArr = m.normals;
-            bool anyFlipped = false;
-            for (int sm = 0; sm < acc.submeshTris.Count && !anyFlipped; sm++)
+            // A costura longitudinal de UV mantém dois índices com a mesma
+            // normal. Não atravesse as arestas duras das tampas ou dos sapatos.
+            var seam = new Dictionary<Vector3, int>();
+            for (int i = 0; i < vArr.Length; i++)
             {
-                List<int> tris = acc.submeshTris[sm];
-                for (int t = 0; t < tris.Count; t += 3)
-                {
-                    int r0 = tris[t], r1 = tris[t + 1], r2 = tris[t + 2];
-                    Vector3 cross = Vector3.Cross((vArr[r1] - vArr[r0]) * 1000f, (vArr[r2] - vArr[r0]) * 1000f);
-                    if (cross.sqrMagnitude <= 1e-12f) continue;
-                    Vector3 fn = cross.normalized;
-                    if (Vector3.Dot(fn, nArr[r0]) <= 0.01f || Vector3.Dot(fn, nArr[r1]) <= 0.01f || Vector3.Dot(fn, nArr[r2]) <= 0.01f)
-                    {
-                        anyFlipped = true;
-                        break;
-                    }
-                }
+                if (seam.TryGetValue(vArr[i], out int other) &&
+                    Mathf.Abs(acc.uvs[i].x - acc.uvs[other].x) >= 0.99f && Vector3.Dot(nArr[i], nArr[other]) > 0.45f)
+                    nArr[i] = nArr[other] = (nArr[i] + nArr[other]).normalized;
+                else seam[vArr[i]] = i;
+            }
+            // Keep the vertex layout and all rig weights intact even at a sharp folded hem.
+            // Constrain only the normals pointing outside an incident face's visible hemisphere.
+            bool AdjustNormal(int index, Vector3 face)
+            {
+                Vector3 n = nArr[index];
+                float alignment = Vector3.Dot(n, face);
+                if (alignment >= 0.01f) return false;
+                nArr[index] = (n + (0.035f - alignment) * face).normalized;
+                return true;
             }
 
-            if (anyFlipped)
+            for (int pass = 0; pass < 8; ++pass)
             {
-                var flatVerts = new List<Vector3>();
-                var flatNorms = new List<Vector3>();
-                var flatUvs = new List<Vector2>();
-                var flatCols = new List<Color>();
-                var flatWeights = new List<BoneWeight>();
-                var flatSubTris = new List<List<int>>();
-
-                for (int sm = 0; sm < acc.submeshTris.Count; sm++)
+                bool changed = false;
+                foreach (List<int> indices in acc.submeshTris)
                 {
-                    List<int> src = acc.submeshTris[sm];
-                    var dst = new List<int>(src.Count);
-                    for (int t = 0; t < src.Count; t += 3)
+                    for (int t = 0; t < indices.Count; t += 3)
                     {
-                        int r0 = src[t], r1 = src[t + 1], r2 = src[t + 2];
-                        Vector3 p0 = vArr[r0], p1 = vArr[r1], p2 = vArr[r2];
-                        Vector3 cross = Vector3.Cross((p1 - p0) * 1000f, (p2 - p0) * 1000f);
-                        Vector3 fn = cross.sqrMagnitude > 1e-12f ? cross.normalized : Vector3.up;
-                        int b = flatVerts.Count;
-                        flatVerts.Add(p0); flatVerts.Add(p1); flatVerts.Add(p2);
-                        flatNorms.Add(fn); flatNorms.Add(fn); flatNorms.Add(fn);
-                        flatUvs.Add(acc.uvs[r0]); flatUvs.Add(acc.uvs[r1]); flatUvs.Add(acc.uvs[r2]);
-                        flatCols.Add(acc.colors[r0]); flatCols.Add(acc.colors[r1]); flatCols.Add(acc.colors[r2]);
-                        flatWeights.Add(acc.weights[r0]); flatWeights.Add(acc.weights[r1]); flatWeights.Add(acc.weights[r2]);
-                        dst.Add(b); dst.Add(b + 1); dst.Add(b + 2);
+                        int i = indices[t], j = indices[t + 1], k = indices[t + 2];
+                        Vector3 cross = Vector3.Cross((vArr[j] - vArr[i]) * 1000f, (vArr[k] - vArr[i]) * 1000f);
+                        if (cross.sqrMagnitude <= 1e-12f) continue;
+                        Vector3 face = cross.normalized;
+                        changed |= AdjustNormal(i, face);
+                        changed |= AdjustNormal(j, face);
+                        changed |= AdjustNormal(k, face);
                     }
-                    flatSubTris.Add(dst);
                 }
-
-                m.Clear();
-                m.subMeshCount = flatSubTris.Count;
-                m.SetVertices(flatVerts);
-                m.SetNormals(flatNorms);
-                m.SetUVs(0, flatUvs);
-                m.SetColors(flatCols);
-                m.boneWeights = flatWeights.ToArray();
-                for (int sm = 0; sm < flatSubTris.Count; sm++)
-                {
-                    m.SetTriangles(flatSubTris[sm], sm);
-                }
+                if (!changed) break;
             }
-
+            m.normals = nArr;
             m.bindposes = bindposes;
             m.RecalculateBounds();
 
@@ -1261,7 +1348,17 @@ namespace Canal420.EditorTools
             Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
             if (existing != null)
             {
-                EditorUtility.CopySerialized(m, existing);
+                existing.Clear(false);
+                existing.vertices = m.vertices;
+                existing.normals = m.normals;
+                existing.colors = m.colors;
+                existing.uv = m.uv;
+                existing.boneWeights = acc.weights.ToArray();
+                existing.bindposes = m.bindposes;
+                existing.subMeshCount = m.subMeshCount;
+                for (int sm = 0; sm < m.subMeshCount; ++sm)
+                    existing.SetTriangles(m.GetTriangles(sm), sm, false);
+                existing.bounds = m.bounds;
                 Object.DestroyImmediate(m);
                 EditorUtility.SetDirty(existing);
                 return existing;
@@ -1417,9 +1514,9 @@ namespace Canal420.EditorTools
                 (torsoBaseY + 0.07f * scale, 0f, 0.002f * scale, 0.124f * scale, 0.088f * scale, 0.003f * scale, MakeBoneWeight(0, 0.25f, 1, 0.75f)),
                 (torsoBaseY + 0.18f * scale, 0f, 0.006f * scale, 0.146f * scale, 0.104f * scale, 0.004f * scale, MakeBoneWeight(1, 0.85f, 2, 0.15f)),
                 (torsoBaseY + 0.29f * scale, 0f, 0.008f * scale, 0.168f * scale, 0.108f * scale, 0.003f * scale, MakeBoneWeight(1, 0.45f, 2, 0.55f)),
-                (torsoBaseY + 0.38f * scale, 0f, 0.008f * scale, 0.196f * scale, 0.096f * scale, 0.002f * scale, MakeBoneWeight(1, 0.15f, 2, 0.85f)),
-                (shoulderY + 0.005f * scale, 0f, 0.008f * scale, 0.204f * scale, 0.088f * scale, 0.002f * scale, MakeBoneWeight(2, 1.00f)),
-                (shoulderY + 0.044f * scale, 0f, 0.011f * scale, 0.118f * scale, 0.070f * scale, 0.001f * scale, MakeBoneWeight(2, 0.65f, 3, 0.35f)),
+                (torsoBaseY + 0.38f * scale, 0f, 0.008f * scale, 0.192f * scale, 0.099f * scale, 0.003f * scale, MakeBoneWeight(1, 0.15f, 2, 0.85f)),
+                (shoulderY + 0.005f * scale, 0f, 0.008f * scale, 0.187f * scale, 0.083f * scale, 0.002f * scale, MakeBoneWeight(2, 1.00f)),
+                (shoulderY + 0.044f * scale, 0f, 0.011f * scale, 0.124f * scale, 0.070f * scale, 0.001f * scale, MakeBoneWeight(2, 0.65f, 3, 0.35f)),
                 (neckY + 0.010f * scale,     0f, 0.013f * scale, 0.064f * scale, 0.060f * scale, 0f,             MakeBoneWeight(2, 0.35f, 3, 0.65f))
             });
 
@@ -1449,7 +1546,7 @@ namespace Canal420.EditorTools
                     (0.760f * scale, 0f, -0.001f * scale, 0.154f * scale, 0.114f * scale, 0.008f * scale, MakeBoneWeight(0, 0.72f, 1, 0.28f)),
                     (0.920f * scale, 0f,  0.002f * scale, 0.134f * scale, 0.098f * scale, 0.005f * scale, MakeBoneWeight(0, 0.30f, 1, 0.70f)),
                     (1.080f * scale, 0f,  0.005f * scale, 0.148f * scale, 0.106f * scale, 0.003f * scale, MakeBoneWeight(1, 1.00f))
-                });
+                }, GarmentPart.Skirt);
             }
             else
             {
@@ -1488,11 +1585,7 @@ namespace Canal420.EditorTools
                 if (isSlumpedCian)
                 {
                     // Sculpted loose office tie weighted to Gravata_Frouxa bone (bone 16)
-                    AppendClosedBoxToSkinned(acc, submesh: 4,
-                        new Vector3(0f, torsoBaseY + 0.25f * scale, 0.112f * scale),
-                        new Vector3(0.032f * scale, 0.22f * scale, 0.008f * scale),
-                        new Vector3(2f, 0f, -4f),
-                        MakeBoneWeight(16, 0.85f, 1, 0.15f));
+                    AppendOfficeTie(acc, torsoBaseY, scale);
                 }
             }
 
@@ -1503,33 +1596,34 @@ namespace Canal420.EditorTools
                 int foreBone = side < 0 ? 7 : 10;
                 int handBone = side < 0 ? 8 : 11;
                 float ax = side * armX;
-                float sFlare = side * 0.022f * scale;
+                float sFlare = side * 0.011f * scale;
 
                 // Continuous skinned arm + hand (Submesh 1 = Skin)
                 AppendSculptedLoftToSkinned(acc, submesh: 1, sides: 10, new[]
                 {
-                    (wristY - 0.112f * scale, ax + sFlare * 1.15f, 0.024f * scale, 0.018f * scale, 0.026f * scale, 0f, MakeBoneWeight(handBone, 1.00f)),
-                    (wristY - 0.052f * scale, ax + sFlare * 1.10f, 0.020f * scale, 0.026f * scale, 0.030f * scale, 0f, MakeBoneWeight(handBone, 0.85f, foreBone, 0.15f)),
-                    (wristY + 0.004f * scale, ax + sFlare * 1.02f, 0.016f * scale, 0.024f * scale, 0.026f * scale, 0f, MakeBoneWeight(foreBone, 0.70f, handBone, 0.30f)),
-                    (elbowY - 0.120f * scale, ax + sFlare * 0.82f, 0.012f * scale, 0.032f * scale, 0.034f * scale, 0f, MakeBoneWeight(foreBone, 1.00f)),
+                    (wristY - 0.112f * scale, ax + sFlare * 0.92f, 0.065f * scale, 0.013f * scale, 0.029f * scale, 0f, MakeBoneWeight(handBone, 1.00f)),
+                    (wristY - 0.052f * scale, ax + sFlare * 1.10f, 0.055f * scale, 0.024f * scale, 0.038f * scale, 0f, MakeBoneWeight(handBone, 0.85f, foreBone, 0.15f)),
+                    (wristY + 0.004f * scale, ax + sFlare * 1.02f, 0.049f * scale, 0.024f * scale, 0.026f * scale, 0f, MakeBoneWeight(foreBone, 0.70f, handBone, 0.30f)),
+                    (elbowY - 0.120f * scale, ax + sFlare * 0.82f, 0.024f * scale, 0.032f * scale, 0.034f * scale, 0f, MakeBoneWeight(foreBone, 1.00f)),
                     (elbowY - 0.020f * scale, ax + sFlare * 0.60f, 0.010f * scale, 0.037f * scale, 0.039f * scale, 0f, MakeBoneWeight(foreBone, 0.68f, upperBone, 0.32f)),
                     (elbowY + 0.030f * scale, ax + sFlare * 0.45f, 0.009f * scale, 0.039f * scale, 0.041f * scale, 0f, MakeBoneWeight(foreBone, 0.25f, upperBone, 0.75f)),
                     (shoulderY - 0.130f * scale, ax + sFlare * 0.20f, 0.008f * scale, 0.044f * scale, 0.046f * scale, 0f, MakeBoneWeight(upperBone, 0.90f, 2, 0.10f)),
-                    (shoulderY - 0.010f * scale, ax,                  0.008f * scale, 0.048f * scale, 0.050f * scale, 0f, MakeBoneWeight(upperBone, 0.55f, 2, 0.45f))
-                });
+                    (shoulderY - 0.010f * scale, ax * 0.84f,          0.008f * scale, 0.035f * scale, 0.039f * scale, 0f, MakeBoneWeight(upperBone, 0.55f, 2, 0.45f))
+                }, GarmentPart.Arm);
 
                 // Draped Sleeve over upper arm (Submesh 2 = UpperGarment)
                 AppendSculptedLoftToSkinned(acc, submesh: 2, sides: 10, new[]
                 {
                     (elbowY - 0.035f * scale,    ax + sFlare * 0.65f, 0.010f * scale, 0.048f * scale, 0.050f * scale, 0.003f * scale, MakeBoneWeight(foreBone, 0.55f, upperBone, 0.45f)),
-                    (shoulderY - 0.140f * scale, ax + sFlare * 0.22f, 0.008f * scale, 0.052f * scale, 0.054f * scale, 0.003f * scale, MakeBoneWeight(upperBone, 0.88f, 2, 0.12f)),
-                    (shoulderY + 0.004f * scale, ax,                  0.008f * scale, 0.054f * scale, 0.056f * scale, 0.002f * scale, MakeBoneWeight(upperBone, 0.50f, 2, 0.50f))
-                });
+                    (shoulderY - 0.080f * scale, ax * 0.985f,         0.008f * scale, 0.057f * scale, 0.060f * scale, 0.005f * scale, MakeBoneWeight(upperBone, 0.88f, 2, 0.12f)),
+                    (shoulderY + 0.012f * scale, ax * 0.84f,          0.008f * scale, 0.056f * scale, 0.051f * scale, 0.002f * scale, MakeBoneWeight(upperBone, 0.50f, 2, 0.50f))
+                }, GarmentPart.Sleeve);
             }
 
             // 2E. Sculpted Anatomical PS1 Head (Submesh 0 = Face) + Volumetric Draped Hair (Submesh 4 = Hair)
             Vector3 headCenter = new Vector3(0f, headCenterY, 0.020f * scale);
-            AppendSculptedHeadToSkinned(acc, submesh: 0, headCenter, headRx, headRy, headRz, headBoneIdx: 4, jawBoneIdx: 5);
+            AppendSculptedHeadToSkinned(acc, submesh: 0, headCenter, headRx, headRy, headRz, headBoneIdx: 4, jawBoneIdx: 5,
+                useCianJaw: isSlumpedCian || isShadow);
 
             if (isMargaret || isChild)
             {

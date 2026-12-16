@@ -35,22 +35,28 @@ Material:
     - _DampCeilingStart: 2.46
     - _DampFloorHeight: 0.38
     - _DampStrength: 0.1
-    - _DitherStrength: 0.012
+    - _DiffuserMode: 0
+    - _DitherStrength: 0.004
     - _EnvironmentReflections: 1
     - _Metallic: 0
     - _MicroVarStrength: 0.14
-    - _PenumbraQuantBlend: 0.5
+    - _PenumbraQuantBlend: 0.06
     - _PenumbraSteps: 12
     - _ReceiveShadows: 1
     - _Smoothness: 0.09
     - _SpecularHighlights: 1
+    - _SurfaceBumpStrength: 0.16
+    - _SurfaceRoughnessVar: 0.08
     - _SurfaceTexScale: 2.4
     - _SurfaceTexStrength: 0.2
     - _VertexAOStrength: 0.85
     m_Colors:
     - _BaseColor: {r: 0.42, g: 0.44, b: 0.46, a: 1}
     - _DampTint: {r: 0.33999997, g: 0.35999998, b: 0.29999998, a: 1}
+    - _DiffuserCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _DiffuserScale: {r: 0, g: 0, b: 0, a: 0}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _PrintTint: {r: 1, g: 1, b: 1, a: 0}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

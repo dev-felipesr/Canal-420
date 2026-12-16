@@ -1,9 +1,11 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Canal420.Audio;
 using Canal420.Core;
+using Canal420.Interaction;
 using Canal420.UI;
 
 namespace Canal420.Player
@@ -12,10 +14,10 @@ namespace Canal420.Player
     {
         [Header("Configuração do Feixe (Estética Retro Anos 90)")]
         [SerializeField] private Color beamColor = new Color(1.00f, 0.90f, 0.72f);
-        [SerializeField] private float baseIntensity = 2.55f;
+        [SerializeField] private float baseIntensity = 2.40f;
         [SerializeField] private float beamRange = 10.5f;
-        [SerializeField] private float spotAngle = 48f;
-        [SerializeField] private float innerSpotAngle = 19f;
+        [SerializeField] private float spotAngle = 46f;
+        [SerializeField] private float innerSpotAngle = 17f;
         [SerializeField] private Vector3 handLocalOffset = new Vector3(0.18f, -0.17f, 0.22f);
 
         [Header("Atraso e Balanço Manual")]
@@ -23,10 +25,36 @@ namespace Canal420.Player
         [SerializeField] private float idleSwayAmplitudeDeg = 0.45f;
         [SerializeField] private float idleSwayFrequency = 1.45f;
 
+        [Header("Feixe Focado ([V] / Zoom)")]
+        [SerializeField] private float narrowSpotAngle = 24f;
+        [SerializeField] private float narrowInnerSpotAngle = 10f;
+        [SerializeField] private float narrowBeamRange = 14.5f;
+        public const float FocusedGain = 1.75f;
+        [SerializeField] private float narrowIntensityMultiplier = FocusedGain;
+        [SerializeField] private float focusLerpSpeed = 9.0f;
+
+        [Header("Recuo em Paredes e Rebote Indireto Dinâmico")]
+        [SerializeField] private float wallClearanceRadius = 0.065f;
+        [SerializeField] private float wallForwardClearance = 0.10f;
+        [SerializeField] private float bounceBaseGain = 0.36f;
+        [SerializeField] private float bounceRange = 2.65f;
+
         private PlayerController player;
         private Transform cameraTransform;
         private Transform pivotTransform;
         private Light spotLight;
+        private Light bounceLight;
+        private Vector3 smoothedLocalHandPos;
+        private bool hasInitializedHandPos = false;
+        private Vector3 smoothedBouncePos;
+        private Vector3 smoothedBounceNormal = Vector3.up;
+        private float smoothedBounceIntensity = 0f;
+        private Color smoothedBounceColor = new Color(1.00f, 0.90f, 0.72f);
+        private bool hasInitializedBouncePos = false;
+        private readonly RaycastHit[] pullbackHits = new RaycastHit[8];
+        private readonly RaycastHit[] bounceHits = new RaycastHit[8];
+        private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
+        private static readonly int PropColor = Shader.PropertyToID("_Color");
 
         private bool hasFlashlight = false;
         private bool isLightOn = false;
@@ -39,6 +67,22 @@ namespace Canal420.Player
         private Coroutine flickerCoroutine;
         private Coroutine climaxTrembleCoroutine;
 
+        private bool isFocusBeamToggleOn = false;
+        private float focusBeamBlend01 = 0f;
+
+        private float externalAnomaly01 = 0f;
+        private float currentAnomaly01 = 0f;
+        private float anomalyIntensityMult = 1f;
+        private float anomalySampleTimer = 0f;
+        private float anomalyBuzzCooldown = 0f;
+        private bool anomalyTargetsCached = false;
+        private Transform cachedWatcherD3Figure;
+        private Transform cachedWatcherD2Figure;
+        private Transform cachedTvSala;
+        private TVController cachedTvController;
+        private Transform cachedLockedCorridorDoor;
+        private DoorInteractable cachedCorridorDoorScript;
+
         // First-pickup instruction pill positioned right in front of the flashlight side ("[F] Ligar/Desligar")
         private GameObject hintCanvasObj;
         private CanvasGroup hintCanvasGroup;
@@ -49,6 +93,9 @@ namespace Canal420.Player
         public bool HasFlashlight => hasFlashlight;
         public bool IsLightOn => hasFlashlight && isLightOn && !forceBlackedOut;
         public bool IsClimaxOverrideActive => inClimaxOverride;
+        public bool IsFocusBeamActive => focusBeamBlend01 > 0.15f;
+        public float FocusBeamBlend01 => focusBeamBlend01;
+        public float CurrentAnomalyIntensity => currentAnomaly01;
         public Light FlashlightSpotLight => spotLight;
 
         private void Awake()
@@ -72,11 +119,19 @@ namespace Canal420.Player
             }
             inClimaxOverride = false;
             currentFlickerMult = 1f;
+            ResetFocusAndAnomalyState();
             HideHintImmediate();
+            DisableBounceLightImmediate();
         }
 
         private void OnDestroy()
         {
+            if (bounceLight != null)
+            {
+                if (Application.isPlaying) Destroy(bounceLight.gameObject);
+                else DestroyImmediate(bounceLight.gameObject);
+                bounceLight = null;
+            }
             if (hintCanvasObj != null)
             {
                 if (Application.isPlaying) Destroy(hintCanvasObj);
@@ -135,11 +190,13 @@ namespace Canal420.Player
             spotLight.spotAngle = spotAngle;
             spotLight.innerSpotAngle = innerSpotAngle;
             spotLight.shadows = softShadows ? LightShadows.Soft : LightShadows.Hard;
-            spotLight.shadowNearPlane = 0.08f;
-            spotLight.shadowBias = 0.03f;
-            spotLight.shadowNormalBias = 0.25f;
+            spotLight.shadowNearPlane = 0.06f;
+            spotLight.shadowBias = 0.015f;
+            spotLight.shadowNormalBias = 0.14f;
             spotLight.intensity = 0f;
             spotLight.enabled = false;
+            smoothedLocalHandPos = handLocalOffset;
+            hasInitializedHandPos = true;
         }
 
         public void SetEquipped(bool equipped, bool turnOnImmediately = false, bool playSound = false)
@@ -166,6 +223,7 @@ namespace Canal420.Player
 
             if (!equipped)
             {
+                ResetFocusAndAnomalyState();
                 hasShownFirstPickupHint = false;
                 HideHintImmediate();
             }
@@ -233,6 +291,7 @@ namespace Canal420.Player
                     StopCoroutine(climaxTrembleCoroutine);
                     climaxTrembleCoroutine = null;
                 }
+                ResetFocusAndAnomalyState();
                 HideHintImmediate();
             }
             else
@@ -293,6 +352,7 @@ namespace Canal420.Player
             }
 
             inClimaxOverride = true;
+            ResetFocusAndAnomalyState();
             HideHintImmediate();
 
             if (!hasFlashlight)
@@ -365,6 +425,7 @@ namespace Canal420.Player
             }
 
             inClimaxOverride = true;
+            ResetFocusAndAnomalyState();
             HideHintImmediate();
 
             if (!hasFlashlight)
@@ -421,24 +482,43 @@ namespace Canal420.Player
             inClimaxOverride = false;
             currentFlickerMult = 1f;
             forceBlackedOut = true;
+            ResetFocusAndAnomalyState();
             HideHintImmediate();
             ApplyLightStateImmediate();
         }
 
+        public void SetAnomalyIntensity(float intensity01)
+        {
+            externalAnomaly01 = Mathf.Clamp01(intensity01);
+        }
+
+        private void ResetFocusAndAnomalyState()
+        {
+            isFocusBeamToggleOn = false;
+            focusBeamBlend01 = 0f;
+            externalAnomaly01 = 0f;
+            currentAnomaly01 = 0f;
+            anomalyIntensityMult = 1f;
+        }
+
         private void Update()
         {
+            if (MainMenuUI.IsAnyOpen)
+                return;
+
             UpdateFirstPickupHintUI();
 
             if (!hasFlashlight) return;
 
             HandleToggleInput();
+            UpdateFocusAndAnomaly();
             UpdateHandAimSway();
+            UpdateDynamicBounceLight();
         }
 
         private void HandleToggleInput()
         {
-            if (Time.timeScale <= 0.01f || forceBlackedOut || inClimaxOverride ||
-                ObjectiveHUD.IsBlockingModalOpen || ObjectiveHUD.WasModalClosedRecently(2) ||
+            if (forceBlackedOut || inClimaxOverride || ObjectiveHUD.IsGameplayInputSuppressed ||
                 Cursor.lockState != CursorLockMode.Locked)
                 return;
 
@@ -455,6 +535,194 @@ namespace Canal420.Player
             {
                 SetLightOn(!isLightOn, playSound: true);
             }
+
+            if (kb != null && kb.vKey.wasPressedThisFrame)
+            {
+                isFocusBeamToggleOn = !isFocusBeamToggleOn;
+                if (IsLightOn && Canal420AudioManager.Instance != null)
+                {
+                    Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.FlashlightClick, 0.42f, isFocusBeamToggleOn ? 1.18f : 1.08f);
+                }
+            }
+        }
+
+        private void UpdateFocusAndAnomaly()
+        {
+            if (inClimaxOverride || forceBlackedOut)
+                return;
+
+            bool wantFocus = IsLightOn && (isFocusBeamToggleOn || (player != null && player.IsZooming));
+            float prevFocus = focusBeamBlend01;
+            focusBeamBlend01 = Mathf.MoveTowards(focusBeamBlend01, wantFocus ? 1f : 0f, Time.deltaTime * focusLerpSpeed);
+
+            anomalyBuzzCooldown = Mathf.Max(0f, anomalyBuzzCooldown - Time.deltaTime);
+
+            float autoAnomaly01 = 0f;
+            if (IsLightOn)
+            {
+                anomalySampleTimer -= Time.deltaTime;
+                if (anomalySampleTimer <= 0f)
+                {
+                    anomalySampleTimer = 0.08f;
+                    CacheAnomalyTargetsIfNeeded();
+                }
+
+                autoAnomaly01 = EvaluateAutoAnomalyProximity();
+            }
+
+            float targetAnomaly = IsLightOn ? Mathf.Max(externalAnomaly01, autoAnomaly01) : 0f;
+            currentAnomaly01 = Mathf.MoveTowards(currentAnomaly01, targetAnomaly, Time.deltaTime * 3.5f);
+
+            if (currentAnomaly01 > 0.04f && IsLightOn && flickerCoroutine == null)
+            {
+                float t = Time.time;
+                float n = Mathf.PerlinNoise(t * Mathf.Lerp(9f, 22f, currentAnomaly01), 3.71f);
+                float microDrop = Mathf.PerlinNoise(t * 27f, 8.19f) < Mathf.Lerp(0.04f, 0.24f, currentAnomaly01)
+                    ? Mathf.Lerp(0.65f, 0.14f, currentAnomaly01)
+                    : 1f;
+                float minGain = Mathf.Lerp(0.85f, 0.16f, currentAnomaly01);
+                anomalyIntensityMult = Mathf.Lerp(minGain, 1.02f, n) * microDrop;
+
+                if (anomalyBuzzCooldown <= 0f && !ObjectiveHUD.IsBlockingModalOpen && Canal420AudioManager.Instance != null)
+                {
+                    anomalyBuzzCooldown = Mathf.Lerp(2.6f, 1.6f, currentAnomaly01);
+                    Canal420AudioManager.Instance.PlayFoley2D(
+                        FoleySoundId.BulbFlickerBuzz,
+                        Mathf.Lerp(0.08f, 0.24f, currentAnomaly01),
+                        Mathf.Lerp(1.05f, 1.32f, currentAnomaly01)
+                    );
+                }
+            }
+            else
+            {
+                anomalyIntensityMult = Mathf.MoveTowards(anomalyIntensityMult, 1f, Time.deltaTime * 8f);
+            }
+
+            if (flickerCoroutine == null && (IsLightOn || Mathf.Abs(prevFocus - focusBeamBlend01) > 0.0001f))
+            {
+                ApplyLightStateImmediate();
+            }
+        }
+
+        private void CacheAnomalyTargetsIfNeeded()
+        {
+            if (anomalyTargetsCached)
+                return;
+
+            anomalyTargetsCached = true;
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid())
+                return;
+
+            GameObject[] roots = activeScene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                GameObject root = roots[i];
+                if (root == null) continue;
+
+                if (cachedWatcherD3Figure == null && root.name == "Props_Dia3")
+                {
+                    cachedWatcherD3Figure = FindDescendantByName(root.transform, "Watcher_Figura_D3");
+                }
+                else if (cachedWatcherD2Figure == null && root.name == "Props_Dia2")
+                {
+                    cachedWatcherD2Figure = FindDescendantByName(root.transform, "Watcher_Figura_D2");
+                }
+                else if (root.name == "Casa_Base")
+                {
+                    if (cachedTvSala == null)
+                    {
+                        cachedTvSala = FindDescendantByName(root.transform, "TV_Sala");
+                        if (cachedTvSala != null) cachedTvController = cachedTvSala.GetComponent<TVController>();
+                    }
+                    if (cachedLockedCorridorDoor == null)
+                    {
+                        cachedLockedCorridorDoor = FindDescendantByName(root.transform, "Porta_Quarto_Pivot");
+                        if (cachedLockedCorridorDoor != null) cachedCorridorDoorScript = cachedLockedCorridorDoor.GetComponent<DoorInteractable>();
+                    }
+                }
+            }
+        }
+
+        private static Transform FindDescendantByName(Transform parent, string targetName)
+        {
+            if (parent == null) return null;
+            if (parent.name == targetName) return parent;
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform found = FindDescendantByName(parent.GetChild(i), targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private float EvaluateAutoAnomalyProximity()
+        {
+            if (cameraTransform == null)
+                return 0f;
+
+            Vector3 origin = cameraTransform.position;
+            Vector3 fwd = cameraTransform.forward;
+            float maxVal = 0f;
+
+            maxVal = Mathf.Max(maxVal, ScoreWatcherFigure(cachedWatcherD3Figure, origin, fwd));
+            maxVal = Mathf.Max(maxVal, ScoreWatcherFigure(cachedWatcherD2Figure, origin, fwd));
+
+            bool isDay3 = DayManager.Instance != null && DayManager.Instance.CurrentDay == GameDay.Day3;
+            if (cachedTvSala != null && (isDay3 || (cachedTvController != null && cachedTvController.IsCutsceneActive)))
+            {
+                Vector3 toTv = cachedTvSala.position + Vector3.up * 0.4f - origin;
+                float dist = toTv.magnitude;
+                if (dist > 0.1f && dist <= 4.2f)
+                {
+                    float dot = Vector3.Dot(fwd, toTv / dist);
+                    if (dot >= 0.72f)
+                    {
+                        float distScore = Mathf.InverseLerp(4.2f, 1.2f, dist);
+                        float gazeScore = Mathf.InverseLerp(0.72f, 0.96f, dot);
+                        maxVal = Mathf.Max(maxVal, Mathf.Lerp(0.25f, 0.60f, distScore * gazeScore));
+                    }
+                }
+            }
+
+            if (isDay3 && cachedLockedCorridorDoor != null && cachedCorridorDoorScript != null && cachedCorridorDoorScript.IsLocked)
+            {
+                Vector3 doorPos = cachedCorridorDoorScript.GetClosedDoorCenterWorld() + Vector3.up * 1.1f;
+                Vector3 toDoor = doorPos - origin;
+                float dist = toDoor.magnitude;
+                if (dist > 0.1f && dist <= 4.0f)
+                {
+                    float dot = Vector3.Dot(fwd, toDoor / dist);
+                    if (dot >= 0.68f)
+                    {
+                        float distScore = Mathf.InverseLerp(4.0f, 1.0f, dist);
+                        float gazeScore = Mathf.InverseLerp(0.68f, 0.95f, dot);
+                        maxVal = Mathf.Max(maxVal, Mathf.Lerp(0.25f, 0.55f, distScore * gazeScore));
+                    }
+                }
+            }
+
+            return maxVal;
+        }
+
+        private static float ScoreWatcherFigure(Transform figure, Vector3 origin, Vector3 fwd)
+        {
+            if (figure == null || !figure.gameObject.activeInHierarchy)
+                return 0f;
+
+            Vector3 targetPos = figure.position + Vector3.up * 0.95f;
+            Vector3 toTarget = targetPos - origin;
+            float dist = toTarget.magnitude;
+            if (dist <= 0.1f || dist > 7.5f)
+                return 0f;
+
+            float dot = Vector3.Dot(fwd, toTarget / dist);
+            if (dot < 0.55f)
+                return 0f;
+
+            float distScore = Mathf.InverseLerp(7.5f, 1.6f, dist);
+            float gazeScore = Mathf.InverseLerp(0.55f, 0.94f, dot);
+            return Mathf.Lerp(0.45f, 1.0f, Mathf.Clamp01(distScore * 0.65f + gazeScore * 0.35f));
         }
 
         private void UpdateHandAimSway()
@@ -466,6 +734,11 @@ namespace Canal420.Player
                 smoothedWorldRot = cameraTransform.rotation;
                 hasInitializedRotation = true;
             }
+            if (!hasInitializedHandPos)
+            {
+                smoothedLocalHandPos = handLocalOffset;
+                hasInitializedHandPos = true;
+            }
 
             float followT = 1f - Mathf.Exp(-aimFollowSpeed * Time.deltaTime);
             smoothedWorldRot = Quaternion.Slerp(smoothedWorldRot, cameraTransform.rotation, followT);
@@ -476,16 +749,214 @@ namespace Canal420.Player
 
             Quaternion targetWorldRot = smoothedWorldRot * Quaternion.Euler(swayPitch, swayYaw, 0f);
             pivotTransform.rotation = targetWorldRot;
+
+            // Pull the hand pivot back cleanly when facing walls, doors, or counters so the spot light
+            // and its shadowNearPlane never penetrate thin surfaces or leak light into adjacent rooms.
+            Vector3 targetLocalPos = handLocalOffset;
+            if (Application.isPlaying)
+            {
+                Vector3 eyePos = cameraTransform.position;
+                Vector3 desiredWorldPos = cameraTransform.TransformPoint(handLocalOffset);
+                Vector3 toHand = desiredWorldPos - eyePos;
+                float handDist = toHand.magnitude;
+                if (handDist > 0.001f)
+                {
+                    float closestDist = handDist + wallForwardClearance;
+                    int hitCount = Physics.SphereCastNonAlloc(
+                        eyePos, wallClearanceRadius, toHand / handDist, pullbackHits,
+                        closestDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        Collider c = pullbackHits[i].collider;
+                        if (c == null || c.transform.IsChildOf(transform)) continue;
+                        if (pullbackHits[i].distance < closestDist) closestDist = pullbackHits[i].distance;
+                    }
+                    float safeFraction = Mathf.Clamp01((closestDist - wallForwardClearance) / handDist);
+                    targetLocalPos = Vector3.Lerp(new Vector3(handLocalOffset.x * 0.35f, handLocalOffset.y * 0.65f, 0.04f), handLocalOffset, safeFraction);
+                }
+
+                Vector3 resolvedWorldPos = cameraTransform.TransformPoint(targetLocalPos);
+                Vector3 beamFwd = targetWorldRot * Vector3.forward;
+                float fwdClear = wallForwardClearance + 0.06f;
+                int fwdHits = Physics.SphereCastNonAlloc(
+                    resolvedWorldPos - beamFwd * 0.04f, wallClearanceRadius * 0.85f, beamFwd, pullbackHits,
+                    fwdClear + 0.04f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                float minFwdDist = fwdClear + 0.04f;
+                for (int i = 0; i < fwdHits; i++)
+                {
+                    Collider c = pullbackHits[i].collider;
+                    if (c == null || c.transform.IsChildOf(transform)) continue;
+                    if (pullbackHits[i].distance < minFwdDist) minFwdDist = pullbackHits[i].distance;
+                }
+                float excess = (fwdClear + 0.04f) - minFwdDist;
+                if (excess > 0f)
+                {
+                    targetLocalPos.z = Mathf.Max(0.02f, targetLocalPos.z - excess);
+                }
+            }
+
+            float posFollowT = 1f - Mathf.Exp(-22f * Time.deltaTime);
+            smoothedLocalHandPos = Vector3.Lerp(smoothedLocalHandPos, targetLocalPos, posFollowT);
+            pivotTransform.localPosition = smoothedLocalHandPos;
+        }
+
+        private void EnsureBounceLightCreated()
+        {
+            if (!Application.isPlaying || bounceLight != null) return;
+            GameObject go = new GameObject("Lanterna_Rebote_Indireto") { hideFlags = HideFlags.DontSave };
+            bounceLight = go.AddComponent<Light>();
+            // Hemispherical diffuse bounce oriented strictly along the hit surface normal back into the room,
+            // so reflected light naturally fills the room without ever leaking behind the hit wall or door.
+            bounceLight.type = LightType.Spot;
+            bounceLight.spotAngle = 148f;
+            bounceLight.innerSpotAngle = 60f;
+            bounceLight.range = bounceRange;
+            bounceLight.shadows = LightShadows.None;
+            bounceLight.color = beamColor;
+            bounceLight.intensity = 0f;
+            bounceLight.enabled = false;
+        }
+
+        private void DisableBounceLightImmediate()
+        {
+            smoothedBounceIntensity = 0f;
+            hasInitializedBouncePos = false;
+            if (bounceLight != null)
+            {
+                bounceLight.intensity = 0f;
+                bounceLight.enabled = false;
+            }
+        }
+
+        private void UpdateDynamicBounceLight()
+        {
+            if (!Application.isPlaying) return;
+            if (spotLight == null || !spotLight.enabled || spotLight.intensity <= 0.02f || forceBlackedOut || pivotTransform == null)
+            {
+                DisableBounceLightImmediate();
+                return;
+            }
+
+            EnsureBounceLightCreated();
+            if (bounceLight == null) return;
+
+            float maxProbeDist = Mathf.Min(spotLight.range, 7.5f);
+            int hits = Physics.RaycastNonAlloc(
+                pivotTransform.position, pivotTransform.forward, bounceHits,
+                maxProbeDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+
+            bool foundHit = false;
+            RaycastHit closest = default;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < hits; i++)
+            {
+                Collider c = bounceHits[i].collider;
+                if (c == null || c.transform.IsChildOf(transform)) continue;
+                if (bounceHits[i].distance < bestDist && bounceHits[i].distance > 0.08f)
+                {
+                    bestDist = bounceHits[i].distance;
+                    closest = bounceHits[i];
+                    foundHit = true;
+                }
+            }
+
+            float targetIntensity = 0f;
+            Color targetColor = spotLight.color;
+            Vector3 targetPos = smoothedBouncePos;
+            Vector3 targetNormal = smoothedBounceNormal;
+
+            if (foundHit)
+            {
+                targetNormal = closest.normal.sqrMagnitude > 0.001f ? closest.normal.normalized : -pivotTransform.forward;
+                targetPos = closest.point + targetNormal * 0.08f;
+                Color surfColor = new Color(0.55f, 0.52f, 0.48f, 1f);
+                Renderer rend = closest.collider.GetComponent<Renderer>() ?? closest.collider.GetComponentInParent<Renderer>();
+                if (rend != null && rend.sharedMaterial != null)
+                {
+                    Material mat = rend.sharedMaterial;
+                    if (mat.HasProperty(PropBaseColor)) surfColor = mat.GetColor(PropBaseColor);
+                    else if (mat.HasProperty(PropColor)) surfColor = mat.GetColor(PropColor);
+                }
+
+                float albedoLum = Mathf.Clamp(surfColor.grayscale, 0.14f, 0.85f);
+                Color bounced = Color.Lerp(spotLight.color, spotLight.color * surfColor, 0.45f);
+                Color.RGBToHSV(bounced, out float h, out float s, out float v);
+                targetColor = Color.HSVToRGB(h, Mathf.Min(s, 0.40f), Mathf.Max(v, 0.40f));
+
+                float powerRatio = spotLight.intensity / Mathf.Max(0.1f, baseIntensity);
+                float distFalloff = 1f / (1f + 0.48f * bestDist * bestDist);
+                targetIntensity = bounceBaseGain * albedoLum * distFalloff * powerRatio;
+            }
+
+            if (!hasInitializedBouncePos && foundHit)
+            {
+                smoothedBouncePos = targetPos;
+                smoothedBounceNormal = targetNormal;
+                smoothedBounceColor = targetColor;
+                hasInitializedBouncePos = true;
+            }
+            else if (foundHit)
+            {
+                float posT = 1f - Mathf.Exp(-18f * Time.deltaTime);
+                smoothedBouncePos = Vector3.Lerp(smoothedBouncePos, targetPos, posT);
+                Vector3 nextNorm = Vector3.Slerp(smoothedBounceNormal, targetNormal, posT);
+                smoothedBounceNormal = nextNorm.sqrMagnitude > 0.001f ? nextNorm.normalized : targetNormal;
+                smoothedBounceColor = Color.Lerp(smoothedBounceColor, targetColor, 1f - Mathf.Exp(-12f * Time.deltaTime));
+            }
+
+            float intT = 1f - Mathf.Exp(-(targetIntensity < smoothedBounceIntensity ? 26f : 14f) * Time.deltaTime);
+            smoothedBounceIntensity = Mathf.Lerp(smoothedBounceIntensity, targetIntensity, intT);
+
+            bool active = smoothedBounceIntensity > 0.002f;
+            bounceLight.enabled = active;
+            if (active)
+            {
+                bounceLight.transform.SetPositionAndRotation(smoothedBouncePos, Quaternion.LookRotation(smoothedBounceNormal));
+                bounceLight.color = smoothedBounceColor;
+                bounceLight.intensity = smoothedBounceIntensity;
+                bounceLight.range = bounceRange;
+            }
+            else
+            {
+                bounceLight.intensity = 0f;
+            }
         }
 
         private void ApplyLightStateImmediate()
         {
             if (spotLight == null) return;
 
+            float effectiveFocus = inClimaxOverride ? 0f : focusBeamBlend01;
+            float effectiveAnomaly = inClimaxOverride ? 0f : currentAnomaly01;
+            float effectiveAnomalyMult = inClimaxOverride ? 1f : anomalyIntensityMult;
+
+            spotLight.spotAngle = Mathf.Lerp(spotAngle, narrowSpotAngle, effectiveFocus);
+            spotLight.innerSpotAngle = Mathf.Lerp(innerSpotAngle, narrowInnerSpotAngle, effectiveFocus);
+            spotLight.range = Mathf.Lerp(beamRange, narrowBeamRange, effectiveFocus);
+
+            float focusIntMult = Mathf.Lerp(1f, narrowIntensityMultiplier, effectiveFocus);
             bool shouldEnable = hasFlashlight && isLightOn && !forceBlackedOut && currentFlickerMult > 0.02f;
             spotLight.enabled = shouldEnable;
-            spotLight.color = beamColor;
-            spotLight.intensity = shouldEnable ? (baseIntensity * currentFlickerMult) : 0f;
+            // Sustained paranormal proximity chills the beam slightly; sudden voltage dips shift
+            // the incandescent filament physically warmer (all endpoints remain strictly sat <= 0.44).
+            Color activeTint = Color.Lerp(beamColor, new Color(0.86f, 0.91f, 0.96f), effectiveAnomaly * 0.18f);
+            float combinedDip = currentFlickerMult * effectiveAnomalyMult;
+            if (combinedDip < 0.78f)
+            {
+                float filamentCool = Mathf.InverseLerp(0.78f, 0.18f, combinedDip);
+                activeTint = Color.Lerp(activeTint, new Color(1.00f, 0.74f, 0.56f), filamentCool * 0.55f);
+            }
+            spotLight.color = activeTint;
+            spotLight.intensity = shouldEnable ? (baseIntensity * focusIntMult * combinedDip) : 0f;
+            if (!shouldEnable || spotLight.intensity <= 0.02f)
+            {
+                DisableBounceLightImmediate();
+            }
+            else if (bounceLight != null && bounceLight.enabled && combinedDip < 0.78f)
+            {
+                // Snap indirect bounce down instantly during climax double-flickers and paranormal dips
+                bounceLight.intensity = Mathf.Min(bounceLight.intensity, smoothedBounceIntensity * combinedDip);
+            }
         }
 
         private void ShowFirstPickupHint()
@@ -512,7 +983,7 @@ namespace Canal420.Player
                 return;
 
             bool blocked = forceBlackedOut
-                || ObjectiveHUD.IsBlockingModalOpen
+                || ObjectiveHUD.IsGameplayInputSuppressed
                 || (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded));
 
             if (!blocked && hintRemainingTimer > 0f)

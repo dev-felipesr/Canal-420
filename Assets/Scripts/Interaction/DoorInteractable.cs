@@ -31,7 +31,19 @@ namespace Canal420.Interaction
         [SerializeField] private UnityEvent onUnlockedAndOpened;
         [SerializeField] private UnityEvent onDoorOpened;
         [SerializeField] private UnityEvent onDoorClosed;
-        public static bool PlayerHasSafeKey { get; set; } = false;
+        public const string SafeKeyItemId = InventoryState.SafeCorridorKeyId;
+
+        public static bool PlayerHasSafeKey
+        {
+            get => InventoryState.HasItem(SafeKeyItemId);
+            set
+            {
+                if (value)
+                    InventoryState.AddItem(SafeKeyItemId);
+                else
+                    InventoryState.RemoveItem(SafeKeyItemId);
+            }
+        }
 
         public event System.Action OnLockedAttemptEvent;
         public event System.Action OnUnlockedAndOpenedEvent;
@@ -150,6 +162,10 @@ namespace Canal420.Interaction
             {
                 currentYaw = targetYaw;
                 SetIgnorePlayerCollision(false);
+                if (Application.isPlaying && DayManager.Instance != null && doorPivot != null)
+                {
+                    DayManager.Instance.NotifyInteriorDoorSettled(doorPivot.position);
+                }
             }
 
             float rattleOffset = 0f;
@@ -242,9 +258,9 @@ namespace Canal420.Interaction
             ignoringPlayerCollision = ignore;
         }
 
-        private bool PlayerHasMatchingKey()
+        public bool PlayerHasMatchingKey()
         {
-            if (canUnlockWithSafeKey && PlayerHasSafeKey)
+            if (canUnlockWithSafeKey && InventoryState.HasItem(SafeKeyItemId))
                 return true;
 
             if (!string.IsNullOrWhiteSpace(requiredKeyItemId) && InventoryState.HasItem(requiredKeyItemId))

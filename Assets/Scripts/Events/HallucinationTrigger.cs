@@ -42,6 +42,12 @@ namespace Canal420.Events
         [SerializeField] private float glitchSpikeIntensity = 0.78f;
         [SerializeField] private float glitchSpikeDuration = 0.88f;
         [SerializeField] private AudioSource optionalAudioSource;
+        [SerializeField] private bool triggerSubliminalFlash = false;
+        [SerializeField] private SubliminalType subliminalFlashType = SubliminalType.OpenDoorway;
+        [Range(0.075f, 0.25f)]
+        [SerializeField] private float subliminalFlashDuration = 0.095f;
+        [Range(0.10f, 0.85f)]
+        [SerializeField] private float subliminalFlashAlpha = 0.34f;
 
         [Header("Configuração 1: Vulto no Corredor (ShadowPass)")]
         [SerializeField] private GameObject shadowObject;
@@ -282,7 +288,7 @@ namespace Canal420.Events
 
         private void TryHandlePlayerOverlap(Collider other)
         {
-            if (!triggerOnPlayerEnter || !isArmed || hasTriggered || ObjectiveHUD.IsBlockingModalOpen)
+            if (!triggerOnPlayerEnter || !isArmed || hasTriggered || ObjectiveHUD.IsGameplayInputSuppressed)
                 return;
 
             if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
@@ -380,6 +386,11 @@ namespace Canal420.Events
                 bool secondStepPlayed = false;
                 while (Vector3.Distance(shadowObject.transform.position, endPos) > 0.05f && dashElapsed < 1.8f)
                 {
+                    if (ObjectiveHUD.IsGameplayInputSuppressed)
+                    {
+                        yield return null;
+                        continue;
+                    }
                     dashElapsed += Time.deltaTime;
                     shadowObject.transform.position = Vector3.MoveTowards(
                         shadowObject.transform.position,
@@ -416,7 +427,7 @@ namespace Canal420.Events
                 InteractionSystem.Instance.ShowSubtitle(reactionSubtitle, subtitleDuration);
             }
 
-            yield return new WaitForSeconds(0.14f);
+            yield return NarrativeTime.Wait(0.14f);
 
             activeSequenceCoroutine = null;
             if (notifyObjectiveCompletion)
@@ -436,7 +447,7 @@ namespace Canal420.Events
             {
                 player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
                 yield return player.SmoothLookAtRoutine(lookFocus, 0.38f, targetFovDelta: -3.5f);
-                yield return new WaitForSeconds(0.08f);
+                yield return NarrativeTime.Wait(0.08f);
             }
 
             SetOwnedCorridorSputterSuppressed(true);
@@ -483,18 +494,18 @@ namespace Canal420.Events
                 }
 
                 // Tremulação elétrica sutil sincronizada com a quebra dos quadros, sempre mantendo visibilidade
-                yield return new WaitForSeconds(0.11f);
+                yield return NarrativeTime.Wait(0.11f);
                 SetFlickerMultiplier(0.86f, savedIntensities);
-                yield return new WaitForSeconds(0.09f);
+                yield return NarrativeTime.Wait(0.09f);
                 SetFlickerMultiplier(0.36f, savedIntensities);
-                yield return new WaitForSeconds(0.10f);
+                yield return NarrativeTime.Wait(0.10f);
                 SetFlickerMultiplier(0.92f, savedIntensities);
-                yield return new WaitForSeconds(0.08f);
+                yield return NarrativeTime.Wait(0.08f);
                 RestoreLightIntensities(savedIntensities);
                 activeSavedIntensities = null;
 
                 // Aguarda o balanço amortecido das molduras terminar antes de encerrar a sequência
-                yield return new WaitForSeconds(0.56f);
+                yield return NarrativeTime.Wait(0.56f);
             }
 
             if (activeSavedIntensities != null)
@@ -510,7 +521,7 @@ namespace Canal420.Events
                 InteractionSystem.Instance.ShowSubtitle(reactionSubtitle, subtitleDuration);
             }
 
-            yield return new WaitForSeconds(0.16f);
+            yield return NarrativeTime.Wait(0.16f);
 
             if (player != null && scriptCameraLook)
             {
@@ -541,7 +552,7 @@ namespace Canal420.Events
         {
             if (startDelay > 0.001f)
             {
-                yield return new WaitForSeconds(startDelay);
+                yield return NarrativeTime.Wait(startDelay);
             }
 
             Vector3 breakWorldPos = alteredObj != null
@@ -572,6 +583,11 @@ namespace Canal420.Events
                 Vector3 wallOutward = normalObj.transform.forward;
                 while (elapsed < preCrackDuration)
                 {
+                    if (ObjectiveHUD.IsGameplayInputSuppressed)
+                    {
+                        yield return null;
+                        continue;
+                    }
                     elapsed += Time.deltaTime;
                     float u = Mathf.Clamp01(elapsed / preCrackDuration);
                     float rattle = Mathf.Sin(u * Mathf.PI * 5f) * 3.2f * (1f - u * 0.4f);
@@ -637,6 +653,11 @@ namespace Canal420.Events
                 Vector3 kickForward = alteredObj.transform.forward;
                 while (swingElapsed < swingDuration)
                 {
+                    if (ObjectiveHUD.IsGameplayInputSuppressed)
+                    {
+                        yield return null;
+                        continue;
+                    }
                     swingElapsed += Time.deltaTime;
                     float t = Mathf.Clamp01(swingElapsed / swingDuration);
                     float decay = Mathf.Exp(-5.0f * t);
@@ -733,7 +754,12 @@ namespace Canal420.Events
             const float maxSimTime = 1.15f;
             while (elapsed < maxSimTime)
             {
-                float dt = Time.deltaTime;
+                float dt = NarrativeTime.DeltaTime;
+                if (dt <= 0f)
+                {
+                    yield return null;
+                    continue;
+                }
                 elapsed += dt;
                 bool anyMoving = false;
                 for (int i = 0; i < shardCount; i++)
@@ -790,7 +816,21 @@ namespace Canal420.Events
 
             if (SanityEffects.Instance != null && glitchSpikeIntensity > 0f)
             {
-                SanityEffects.Instance.TriggerHallucinationSpike(glitchSpikeIntensity * 0.75f, glitchSpikeDuration);
+                SanityEffects.Instance.TriggerHallucinationSpike(glitchSpikeIntensity * 0.75f, glitchSpikeDuration, allowSubliminalFlash: false);
+            }
+
+            bool shouldTriggerSubliminal = triggerSubliminalFlash
+                || NormalizedId == "pre_sussurros_corredor"
+                || NormalizedId == "sussurros_porta_trancada";
+            if (shouldTriggerSubliminal &&
+                (subliminalFlashType != SubliminalType.OpenDoorway || DayManager.Instance == null || DayManager.Instance.CanPlayDay2OpenDoorwayFlash()))
+            {
+                HorrorScreenOverlay.EnsureExists()?.TriggerSubliminalFlash(subliminalFlashType, subliminalFlashDuration, subliminalFlashAlpha);
+                Canal420AudioManager.Instance?.PlaySubliminalCue(FoleySoundId.TVSubliminalBurst, 0.48f, 0f);
+                if (subliminalFlashType == SubliminalType.OpenDoorway)
+                {
+                    DayManager.Instance?.MarkDay2OpenDoorwayFlashPlayed();
+                }
             }
 
             if (player != null && scriptCameraLook && customLookWorldPoint.sqrMagnitude > 0.01f)
@@ -939,7 +979,9 @@ namespace Canal420.Events
             string subtitle,
             bool armedByDefault = false,
             bool completeObjective = false,
-            Vector3 lookPoint = default)
+            Vector3 lookPoint = default,
+            bool enableSubliminal = false,
+            SubliminalType flashType = SubliminalType.OpenDoorway)
         {
             hallucinationId = id;
             hallucinationType = HallucinationType.WhispersOrAudio;
@@ -950,6 +992,8 @@ namespace Canal420.Events
             scriptCameraLook = lookPoint.sqrMagnitude > 0.01f;
             customLookWorldPoint = lookPoint;
             reactionSubtitle = subtitle;
+            triggerSubliminalFlash = enableSubliminal;
+            subliminalFlashType = flashType;
         }
     }
 }

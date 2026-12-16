@@ -139,19 +139,6 @@ namespace Canal420.Puzzles
             if (hasFallen)
                 return;
 
-            if (DayManager.Instance != null && DayManager.Instance.IsDay3PrePillGateBlocked(out string prePillReason))
-            {
-                if (Canal420AudioManager.Instance != null)
-                {
-                    Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.WoodInspect, 0.65f);
-                }
-                if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(prePillReason))
-                {
-                    InteractionSystem.Instance.ShowSubtitle(prePillReason, 5.2f);
-                }
-                return;
-            }
-
             hasFallen = true;
 
             if (frameColliders != null)
@@ -207,10 +194,6 @@ namespace Canal420.Puzzles
                 endPos = guessPos + new Vector3(0f, deltaY, 0f) + outward * deltaAlongOutward;
             }
 
-            if (hiddenSafeBox != null)
-            {
-                hiddenSafeBox.SetRevealed(true);
-            }
             SetPlasterChipsActive(true);
 
             float elapsed = 0f;
@@ -264,6 +247,7 @@ namespace Canal420.Puzzles
                 InteractionSystem.Instance.ShowSubtitle(fallSubtitle, subtitleDuration);
             }
 
+            if (hiddenSafeBox != null) hiddenSafeBox.SetRevealed(true);
             OnPictureFrameFell?.Invoke();
             onFrameFell?.Invoke();
 

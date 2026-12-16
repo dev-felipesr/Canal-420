@@ -115,7 +115,8 @@ Material:
     - _DampStrength: 0.08
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
-    - _DitherStrength: 0.012
+    - _DiffuserMode: 0
+    - _DitherStrength: 0.004
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
@@ -126,7 +127,7 @@ Material:
     - _MicroVarStrength: 0.14
     - _OcclusionStrength: 1
     - _Parallax: 0.02
-    - _PenumbraQuantBlend: 0.5
+    - _PenumbraQuantBlend: 0.06
     - _PenumbraSteps: 12
     - _QueueOffset: 0
     - _ReceiveShadows: 1
@@ -136,6 +137,8 @@ Material:
     - _SrcBlend: 1
     - _SrcBlendAlpha: 1
     - _Surface: 0
+    - _SurfaceBumpStrength: 0.16
+    - _SurfaceRoughnessVar: 0.08
     - _SurfaceTexScale: 2
     - _SurfaceTexStrength: 0.2
     - _VertexAOStrength: 0.85
@@ -146,7 +149,10 @@ Material:
     - _BaseColor: {r: 0.23, g: 0.27, b: 0.32, a: 1}
     - _Color: {r: 0.22999996, g: 0.26999995, b: 0.31999996, a: 1}
     - _DampTint: {r: 0.33999997, g: 0.35999998, b: 0.29999998, a: 1}
+    - _DiffuserCenter: {r: 0, g: 0, b: 0, a: 0}
+    - _DiffuserScale: {r: 0, g: 0, b: 0, a: 0}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
+    - _PrintTint: {r: 1, g: 1, b: 1, a: 0}
     - _SpecColor: {r: 0.19999996, g: 0.19999996, b: 0.19999996, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

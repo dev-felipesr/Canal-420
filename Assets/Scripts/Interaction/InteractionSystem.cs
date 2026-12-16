@@ -1,13 +1,16 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using Canal420.Audio;
+using Canal420.Core;
 using Canal420.Effects;
 using Canal420.Player;
+using Canal420.Puzzles;
 using Canal420.UI;
 
 namespace Canal420.Interaction
@@ -59,7 +62,7 @@ namespace Canal420.Interaction
         private readonly RaycastHit[] wallHitBuffer = new RaycastHit[24];
         private readonly RaycastHit[] losHitBuffer = new RaycastHit[24];
 
-        private sealed class RaycastHitDistanceComparer : System.Collections.Generic.IComparer<RaycastHit>
+        private sealed class RaycastHitDistanceComparer : IComparer<RaycastHit>
         {
             public int Compare(RaycastHit a, RaycastHit b) => a.distance.CompareTo(b.distance);
         }
@@ -71,10 +74,41 @@ namespace Canal420.Interaction
         private float suppressInteractUntilUnscaledTime = -1f;
         private int suppressInteractFrame = -1;
 
+        private enum ReticleState
+        {
+            Dot = 0,
+            Eye = 1,
+            Hand = 2,
+            Page = 3,
+            KeyLock = 4
+        }
+
+        private readonly Texture2D[] reticleTextures = new Texture2D[5];
+        private readonly Sprite[] reticleSprites = new Sprite[5];
+        private ReticleState currentReticleState = ReticleState.Dot;
+        private bool reticleSpritesBuilt = false;
+
+        private struct SubtitleQueueEntry
+        {
+            public string message;
+            public float duration;
+            public bool instantFull;
+            public Color textColor;
+            public FontStyle fontStyle;
+            public bool hasVoiceOverride;
+            public SpeechVoiceType voiceOverride;
+        }
+
+        private readonly Queue<SubtitleQueueEntry> subtitleQueue = new Queue<SubtitleQueueEntry>(8);
+        private const int MaxSubtitleQueueCount = 12;
+
         private RectTransform subtitleContainerRect;
         private Image subtitleBackdropImage;
         private LayoutElement subtitleTextLayoutElement;
         private string fullSubtitleMessage = string.Empty;
+        private string currentSpeakerRichPrefix = string.Empty;
+        private string currentSpeakerPlainPrefix = string.Empty;
+        private string currentPlainSubtitleBody = string.Empty;
         private int revealedCharCount = 0;
         private float charRevealAccumulator = 0f;
         private SpeechVoiceType currentSubtitleVoice = SpeechVoiceType.CianThought;
@@ -82,8 +116,22 @@ namespace Canal420.Interaction
         private float subtitleCurrentAlpha = 0f;
         private bool isShowingSubtitle = false;
         private Coroutine dissociationSubtitleCoroutine;
-        private static readonly Color DefaultSubtitleColor = new Color(0.95f, 0.95f, 0.94f, 1f);
-        private static readonly Color DissociationTruthColor = new Color(0.94f, 0.80f, 0.78f, 1f);
+        private float subtitleScale = 1.0f;
+        private bool instantSubtitles = false;
+        private const int BaseSubtitleFontSize = 24;
+
+        private static readonly Color DefaultSubtitleColor = new Color(0.918f, 0.902f, 0.863f, 1f);
+        private static readonly Color DissociationTruthColor = new Color(0.92f, 0.78f, 0.74f, 1f);
+
+        // Corner VHS Pickup Toast
+        private readonly Queue<InventoryItemDef> pickupToastQueue = new Queue<InventoryItemDef>(6);
+        private CanvasGroup toastCanvasGroup;
+        private RectTransform toastRect;
+        private Text toastTitleText;
+        private Text toastHintText;
+        private bool isShowingToast = false;
+        private float toastTimer = 0f;
+        private float toastAlpha = 0f;
 
         private GameObject documentPanelObj;
         private CanvasGroup documentCanvasGroup;
@@ -102,8 +150,14 @@ namespace Canal420.Interaction
         private Action onDocumentClosedCallback;
 
         public bool IsDocumentOpen => isDocumentOpen;
-        public bool IsShowingSubtitle => isShowingSubtitle;
+        public bool IsShowingSubtitle => isShowingSubtitle || subtitleQueue.Count > 0;
         public bool IsInteractionSuppressed => Time.frameCount <= suppressInteractFrame || Time.unscaledTime < suppressInteractUntilUnscaledTime;
+
+        public bool HasAnyModalOpen => ObjectiveHUD.IsAnyBlockingModalActive();
+        internal bool IsTuningTV => IsTvCutsceneActive() && cachedTvController.IsTuningDay1;
+        internal bool IsGameplayCameraAvailable =>
+            (playerController == null || (playerController.CanLook && !playerController.IsRestrictedLook))
+            && !IsTvCutsceneActive();
 
         private void Awake()
         {
@@ -130,22 +184,80 @@ namespace Canal420.Interaction
 
             interactableLayers &= ~(1 << 2);
 
+            subtitleScale = Mathf.Clamp(PlayerPrefs.GetFloat(GameSettingsUI.PrefKeySubtitleScale, 1.0f), 0.85f, 1.35f);
+            instantSubtitles = PlayerPrefs.GetInt(GameSettingsUI.PrefKeyInstantSubtitles, 0) == 1;
+
             if (autoCreateGreyboxHUD && (promptText == null || subtitleText == null))
             {
                 EnsureEventSystemExists();
                 BuildRuntimeGreyboxHUD();
             }
+
+            EnsureReticleSprites();
+            ApplySubtitlePreferencesToText();
+            InventoryState.OnItemAdded += HandleInventoryItemAdded;
+        }
+
+        private void OnDisable()
+        {
+            if (!isDocumentOpen) return;
+            onDocumentClosedCallback = null;
+            CloseDocument(restorePlayerControls: ObjectiveHUD.CanReturnToGameplay());
         }
 
         private void OnDestroy()
         {
+            InventoryState.OnItemAdded -= HandleInventoryItemAdded;
+
             if (isDocumentOpen)
             {
                 isDocumentOpen = false;
                 ObjectiveHUD.IsBlockingModalOpen = false;
             }
             if (Instance == this) Instance = null;
+
+            for (int i = 0; i < reticleSprites.Length; i++)
+            {
+                if (reticleSprites[i] != null)
+                {
+                    Destroy(reticleSprites[i]);
+                    reticleSprites[i] = null;
+                }
+            }
+            for (int i = 0; i < reticleTextures.Length; i++)
+            {
+                if (reticleTextures[i] != null)
+                {
+                    Destroy(reticleTextures[i]);
+                    reticleTextures[i] = null;
+                }
+            }
+
             if (runtimeCanvasObject != null) Destroy(runtimeCanvasObject);
+        }
+
+        public void SetSubtitlePreferences(float scale, bool instant)
+        {
+            subtitleScale = Mathf.Clamp(scale, 0.85f, 1.35f);
+            instantSubtitles = instant;
+            ApplySubtitlePreferencesToText();
+        }
+
+        private void ApplySubtitlePreferencesToText()
+        {
+            if (subtitleText == null)
+                return;
+
+            subtitleText.fontSize = Mathf.RoundToInt(BaseSubtitleFontSize * subtitleScale);
+            subtitleText.supportRichText = true;
+            if (isShowingSubtitle && !string.IsNullOrEmpty(currentPlainSubtitleBody))
+            {
+                PreconfigureSubtitleBoxWidthForFullMessage(BuildPlainMeasureText());
+                if (revealedCharCount >= currentPlainSubtitleBody.Length)
+                {
+                    subtitleText.text = BuildFormattedVisibleSubtitle(currentPlainSubtitleBody.Length);
+                }
+            }
         }
 
         public void SuppressInteractionBriefly(float durationSeconds = 0.24f)
@@ -157,6 +269,7 @@ namespace Canal420.Interaction
         private void Update()
         {
             UpdateSubtitleTypewriterAndFade();
+            UpdatePickupToast();
 
             if (isDocumentOpen)
             {
@@ -179,7 +292,7 @@ namespace Canal420.Interaction
             {
                 SetCrosshairVisible(!inTvCutscene);
                 currentInteractable = null;
-                ShowPromptSmooth(overridePromptMessage, highlightedCrosshair: false);
+                ShowPromptSmooth(overridePromptMessage, highlightedCrosshair: false, reticleState: ReticleState.Dot);
                 return;
             }
 
@@ -207,11 +320,11 @@ namespace Canal420.Interaction
         private bool CanUseInteractionRay()
         {
             if (raycastOrigin == null) return false;
-            if (ObjectiveHUD.IsBlockingModalOpen) return false;
-            if (Canal420.Core.DayManager.Instance != null &&
-                (Canal420.Core.DayManager.Instance.IsTransitioning ||
-                 Canal420.Core.DayManager.Instance.IsDemoEnded ||
-                 Canal420.Core.DayManager.Instance.CurrentDay == Canal420.Core.GameDay.Day4_Prelude))
+            if (ObjectiveHUD.IsGameplayInputSuppressed) return false;
+            if (DayManager.Instance != null &&
+                (DayManager.Instance.IsTransitioning ||
+                 DayManager.Instance.IsDemoEnded ||
+                 DayManager.Instance.CurrentDay == GameDay.Day4_Prelude))
             {
                 return false;
             }
@@ -269,8 +382,6 @@ namespace Canal420.Interaction
                     continue;
                 }
 
-                // If the direct center ray grazed an open drawer/cabinet that currently exposes an interior item,
-                // keep scanning along the same ray for a direct hit on an interior non-container interactable.
                 if (directInteractable is AnimatedContainerInteractable openContainer && openContainer.HasActiveInteriorItem)
                 {
                     if (deferredOpenContainer == null)
@@ -516,10 +627,109 @@ namespace Canal420.Interaction
                 cachedFormattedPromptString = $"[E] {label}";
                 formatted = cachedFormattedPromptString;
             }
-            ShowPromptSmooth(formatted, highlightedCrosshair: true);
+
+            ReticleState rState = ClassifyReticleState(interactable, label);
+            ShowPromptSmooth(formatted, highlightedCrosshair: true, reticleState: rState);
         }
 
-        private void ShowPromptSmooth(string text, bool highlightedCrosshair)
+        private static ReticleState ClassifyReticleState(IInteractable interactable, string prompt)
+        {
+            string p = prompt ?? string.Empty;
+
+            if (interactable is DoorInteractable door)
+            {
+                return door.IsLocked ? ReticleState.KeyLock : ReticleState.Hand;
+            }
+
+            if (interactable is SafeBoxPuzzle)
+            {
+                if (p.StartsWith("Olhar", StringComparison.OrdinalIgnoreCase))
+                    return ReticleState.Eye;
+                if (p.StartsWith("Girar", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Pegar", StringComparison.OrdinalIgnoreCase))
+                    return ReticleState.Hand;
+                return ReticleState.KeyLock;
+            }
+
+            if (interactable is AnimatedContainerInteractable)
+            {
+                if (p.StartsWith("Tentar abrir", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Destrancar", StringComparison.OrdinalIgnoreCase))
+                    return ReticleState.KeyLock;
+                return ReticleState.Hand;
+            }
+
+            if (interactable is FallingPictureFrame || interactable is SofaTVProxy)
+            {
+                return ReticleState.Hand;
+            }
+
+            if (interactable is TVController tv)
+            {
+                if (tv.IsWaitingToSitDay1 || p.StartsWith("Tocar", StringComparison.OrdinalIgnoreCase))
+                    return ReticleState.Hand;
+                return ReticleState.Eye;
+            }
+
+            if (interactable is InspectableObject insp)
+            {
+                if (!insp.HasInteracted && !string.Equals(p, insp.InteractionPrompt ?? string.Empty, StringComparison.Ordinal))
+                {
+                    return ReticleState.KeyLock;
+                }
+
+                string taskId = insp.NormalizedTaskId;
+                if (p.StartsWith("Reler:", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Ler ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Abrir o bilhete", StringComparison.OrdinalIgnoreCase) ||
+                    taskId == "geladeira_bilhetes_opc" ||
+                    taskId == "gaveta_escrivaninha_doc_opc" ||
+                    taskId == "gaveta_afastamento_opc" ||
+                    taskId == "olhar_papeis" ||
+                    taskId == "frascos_calmantes_dia2" ||
+                    taskId == "estimulante_frasco_dia3_opc" ||
+                    taskId == "agenda_margaret_dia3_opc" ||
+                    taskId == "bilhete_margaret_dia3_opc" ||
+                    taskId == "calendario_folha_anterior_opc" ||
+                    taskId == "arquivo_metalico_opc")
+                {
+                    return ReticleState.Page;
+                }
+
+                if (p.StartsWith("Pegar ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Vasculhar ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Lavar ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Engolir ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Colocar ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Trocar ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Parar ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Reouvir ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Mexer ", StringComparison.OrdinalIgnoreCase) ||
+                    p.StartsWith("Folhear ", StringComparison.OrdinalIgnoreCase) ||
+                    taskId == "pegar_chave_escritorio" ||
+                    taskId == "pilhas_controle_task" ||
+                    taskId == "pegar_fita_banheiro_dia2" ||
+                    taskId == "pegar_lanterna_dia3" ||
+                    taskId == "pegar_fusivel_dia3" ||
+                    taskId == "chave_arquivo_pessoal_dia3" ||
+                    taskId == "lavar_rosto" ||
+                    taskId == "engolir_capsula_dia3" ||
+                    taskId == "checar_secretaria" ||
+                    taskId == "secretaria_fita_dia2" ||
+                    taskId == "restaurar_energia_dia3" ||
+                    taskId == "gaveta_criado_mudo_opc" ||
+                    taskId == "estante_escritorio_opc")
+                {
+                    return ReticleState.Hand;
+                }
+
+                return ReticleState.Eye;
+            }
+
+            return ReticleState.Eye;
+        }
+
+        private void ShowPromptSmooth(string text, bool highlightedCrosshair, ReticleState reticleState)
         {
             string raw = text ?? string.Empty;
 
@@ -538,13 +748,46 @@ namespace Canal420.Interaction
                 promptCanvasGroup.alpha = Mathf.MoveTowards(promptCanvasGroup.alpha, 1f, Time.unscaledDeltaTime * 11f);
             }
 
-            if (crosshairImage != null)
+            ApplyCrosshairVisual(highlightedCrosshair ? reticleState : ReticleState.Dot, highlightedCrosshair);
+        }
+
+        private void ApplyCrosshairVisual(ReticleState targetState, bool highlighted)
+        {
+            if (crosshairImage == null)
+                return;
+
+            EnsureReticleSprites();
+
+            if (currentReticleState != targetState)
             {
-                Vector2 targetSize = highlightedCrosshair ? new Vector2(6f, 6f) : new Vector2(4f, 4f);
-                Color targetColor = highlightedCrosshair ? new Color(1f, 1f, 1f, 0.96f) : new Color(1f, 1f, 1f, 0.54f);
-                crosshairImage.rectTransform.sizeDelta = Vector2.Lerp(crosshairImage.rectTransform.sizeDelta, targetSize, Time.unscaledDeltaTime * 18f);
-                crosshairImage.color = Color.Lerp(crosshairImage.color, targetColor, Time.unscaledDeltaTime * 18f);
+                currentReticleState = targetState;
+                Sprite s = reticleSprites[(int)targetState];
+                if (s != null)
+                {
+                    crosshairImage.sprite = s;
+                }
             }
+
+            Vector2 targetSize = targetState == ReticleState.Dot
+                ? (highlighted ? new Vector2(8f, 8f) : new Vector2(6f, 6f))
+                : new Vector2(22f, 22f);
+
+            Color targetColor;
+            if (!highlighted || targetState == ReticleState.Dot)
+            {
+                targetColor = highlighted ? new Color(1f, 1f, 1f, 0.96f) : new Color(1f, 1f, 1f, 0.56f);
+            }
+            else if (targetState == ReticleState.KeyLock)
+            {
+                targetColor = new Color(0.84f, 0.68f, 0.38f, 0.96f);
+            }
+            else
+            {
+                targetColor = new Color(0.92f, 0.91f, 0.87f, 0.96f);
+            }
+
+            crosshairImage.rectTransform.sizeDelta = Vector2.Lerp(crosshairImage.rectTransform.sizeDelta, targetSize, Time.unscaledDeltaTime * 18f);
+            crosshairImage.color = Color.Lerp(crosshairImage.color, targetColor, Time.unscaledDeltaTime * 18f);
         }
 
         private void ApplyPromptFormatted(string raw)
@@ -564,7 +807,7 @@ namespace Canal420.Interaction
             currentInteractable = null;
             currentInteractableCollider = null;
 
-            bool forceClearInstant = ObjectiveHUD.IsBlockingModalOpen || Time.timeScale <= 0.01f;
+            bool forceClearInstant = HasAnyModalOpen || Time.timeScale <= 0.01f;
 
             if (promptCanvasGroup != null)
             {
@@ -586,11 +829,7 @@ namespace Canal420.Interaction
                 lastFormattedPrompt = string.Empty;
             }
 
-            if (crosshairImage != null)
-            {
-                crosshairImage.rectTransform.sizeDelta = Vector2.Lerp(crosshairImage.rectTransform.sizeDelta, new Vector2(4f, 4f), Time.unscaledDeltaTime * 14f);
-                crosshairImage.color = Color.Lerp(crosshairImage.color, new Color(1f, 1f, 1f, 0.54f), Time.unscaledDeltaTime * 14f);
-            }
+            ApplyCrosshairVisual(ReticleState.Dot, highlighted: false);
         }
 
         private void HandleInteractInput()
@@ -650,9 +889,13 @@ namespace Canal420.Interaction
                 StopCoroutine(dissociationSubtitleCoroutine);
                 dissociationSubtitleCoroutine = null;
             }
+            subtitleQueue.Clear();
             isShowingSubtitle = false;
             subtitleCurrentAlpha = 0f;
             fullSubtitleMessage = string.Empty;
+            currentSpeakerRichPrefix = string.Empty;
+            currentSpeakerPlainPrefix = string.Empty;
+            currentPlainSubtitleBody = string.Empty;
             revealedCharCount = 0;
             postRevealHoldTimer = 0f;
             if (subtitleText != null) subtitleText.text = string.Empty;
@@ -661,13 +904,50 @@ namespace Canal420.Interaction
 
         public void ShowSubtitle(string message, float duration = 5.6f)
         {
-            if (dissociationSubtitleCoroutine != null)
+            if (string.IsNullOrWhiteSpace(message))
+                return;
+
+            EnqueueOrDisplaySubtitle(new SubtitleQueueEntry
             {
-                StopCoroutine(dissociationSubtitleCoroutine);
-                dissociationSubtitleCoroutine = null;
+                message = message,
+                duration = duration,
+                instantFull = false,
+                textColor = DefaultSubtitleColor,
+                fontStyle = FontStyle.Normal,
+                hasVoiceOverride = false,
+                voiceOverride = SpeechVoiceType.CianThought
+            });
+        }
+
+        public void ShowSubtitle(string message, float duration, SpeechVoiceType voiceOverride)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                return;
+
+            EnqueueOrDisplaySubtitle(new SubtitleQueueEntry
+            {
+                message = message,
+                duration = duration,
+                instantFull = false,
+                textColor = DefaultSubtitleColor,
+                fontStyle = FontStyle.Normal,
+                hasVoiceOverride = true,
+                voiceOverride = voiceOverride
+            });
+        }
+
+        private void EnqueueOrDisplaySubtitle(SubtitleQueueEntry entry)
+        {
+            if (dissociationSubtitleCoroutine != null || isShowingSubtitle)
+            {
+                if (subtitleQueue.Count < MaxSubtitleQueueCount)
+                {
+                    subtitleQueue.Enqueue(entry);
+                }
+                return;
             }
 
-            ApplySubtitleImmediateOrTyped(message, duration, instantFull: false, DefaultSubtitleColor, FontStyle.Normal);
+            ApplySubtitleEntry(entry);
         }
 
         public void ShowDissociationGlitchSubtitle(string suppressedTruth, string denialLine, float duration = 5.6f, float truthFlashDuration = 0.48f, bool playAudioBurst = true)
@@ -691,18 +971,10 @@ namespace Canal420.Interaction
 
         private IEnumerator DissociationGlitchSubtitleRoutine(string suppressedTruth, string denialLine, float duration, float truthFlashDuration, bool playAudioBurst)
         {
-            while (IsSubtitleSuppressedByModal())
-            {
+            while (ObjectiveHUD.IsGameplayInputSuppressed)
                 yield return null;
-            }
 
-            // Guarantee at least one clean frame after modal dismissal before displaying the flash so it is never eaten by a transition hitch.
-            if (ObjectiveHUD.WasModalClosedRecently(1))
-            {
-                yield return null;
-            }
-
-            ApplySubtitleImmediateOrTyped(suppressedTruth.Trim().ToUpperInvariant(), 1.2f, instantFull: true, DissociationTruthColor, FontStyle.Bold);
+            ApplySubtitleImmediateOrTyped(suppressedTruth.Trim().ToUpperInvariant(), 1.2f, instantFull: true, DissociationTruthColor, FontStyle.Bold, false, SpeechVoiceType.None);
 
             if (playAudioBurst && Canal420AudioManager.Instance != null)
             {
@@ -727,28 +999,54 @@ namespace Canal420.Interaction
             }
 
             dissociationSubtitleCoroutine = null;
-            ApplySubtitleImmediateOrTyped(denialLine, duration, instantFull: false, DefaultSubtitleColor, FontStyle.Normal);
+            ApplySubtitleImmediateOrTyped(denialLine, duration, instantFull: false, DefaultSubtitleColor, FontStyle.Normal, false, SpeechVoiceType.CianThought);
         }
 
-        private void ApplySubtitleImmediateOrTyped(string message, float duration, bool instantFull, Color textColor, FontStyle fontStyle = FontStyle.Normal)
+        private void ApplySubtitleEntry(SubtitleQueueEntry entry)
+        {
+            ApplySubtitleImmediateOrTyped(
+                entry.message,
+                entry.duration,
+                entry.instantFull,
+                entry.textColor,
+                entry.fontStyle,
+                entry.hasVoiceOverride,
+                entry.voiceOverride
+            );
+        }
+
+        private void ApplySubtitleImmediateOrTyped(
+            string message,
+            float duration,
+            bool instantFull,
+            Color textColor,
+            FontStyle fontStyle,
+            bool hasVoiceOverride,
+            SpeechVoiceType voiceOverride)
         {
             if (string.IsNullOrWhiteSpace(message) || subtitleText == null)
                 return;
 
             fullSubtitleMessage = message.Trim();
-            currentSubtitleVoice = InferVoiceFromText(fullSubtitleMessage);
+            currentSubtitleVoice = hasVoiceOverride ? voiceOverride : InferVoiceFromText(fullSubtitleMessage);
+            ParseSpeakerTags(fullSubtitleMessage, out currentSpeakerRichPrefix, out currentSpeakerPlainPrefix, out currentPlainSubtitleBody);
+
             postRevealHoldTimer = Mathf.Max(3.4f, duration * 0.72f);
+            subtitleText.supportRichText = true;
+            subtitleText.fontSize = Mathf.RoundToInt(BaseSubtitleFontSize * subtitleScale);
             subtitleText.color = textColor;
             subtitleText.fontStyle = fontStyle;
             subtitleText.enabled = true;
             isShowingSubtitle = true;
 
-            if (instantFull)
+            bool revealImmediately = instantFull || instantSubtitles;
+            if (revealImmediately)
             {
-                revealedCharCount = fullSubtitleMessage.Length;
+                revealedCharCount = currentPlainSubtitleBody.Length;
                 charRevealAccumulator = revealedCharCount;
                 subtitleCurrentAlpha = 1f;
-                UpdateSubtitleBoxSizeForVisibleText(fullSubtitleMessage);
+                PreconfigureSubtitleBoxWidthForFullMessage(BuildPlainMeasureText());
+                subtitleText.text = BuildFormattedVisibleSubtitle(revealedCharCount);
                 if (subtitleCanvasGroup != null)
                 {
                     subtitleCanvasGroup.alpha = IsSubtitleSuppressedByModal() ? 0f : 1f;
@@ -759,30 +1057,113 @@ namespace Canal420.Interaction
                 revealedCharCount = 0;
                 charRevealAccumulator = 0f;
                 subtitleCurrentAlpha = 0f;
-                PreconfigureSubtitleBoxWidthForFullMessage(fullSubtitleMessage);
-                subtitleText.text = string.Empty;
+                PreconfigureSubtitleBoxWidthForFullMessage(BuildPlainMeasureText());
+                subtitleText.text = currentSpeakerRichPrefix;
                 if (subtitleCanvasGroup != null) subtitleCanvasGroup.alpha = 0f;
             }
         }
 
-        private void PreconfigureSubtitleBoxWidthForFullMessage(string fullMessage)
+        private string BuildPlainMeasureText()
+        {
+            return string.IsNullOrEmpty(currentSpeakerPlainPrefix)
+                ? currentPlainSubtitleBody
+                : currentSpeakerPlainPrefix + currentPlainSubtitleBody;
+        }
+
+        private string BuildFormattedVisibleSubtitle(int bodyCharCount)
+        {
+            int clamped = Mathf.Clamp(bodyCharCount, 0, currentPlainSubtitleBody.Length);
+            string bodyPart = clamped == currentPlainSubtitleBody.Length
+                ? currentPlainSubtitleBody
+                : currentPlainSubtitleBody.Substring(0, clamped);
+            return string.IsNullOrEmpty(currentSpeakerRichPrefix)
+                ? bodyPart
+                : currentSpeakerRichPrefix + bodyPart;
+        }
+
+        private static void ParseSpeakerTags(
+            string raw,
+            out string richPrefix,
+            out string plainPrefix,
+            out string plainBody)
+        {
+            richPrefix = string.Empty;
+            plainPrefix = string.Empty;
+            plainBody = raw ?? string.Empty;
+
+            if (string.IsNullOrEmpty(plainBody) || plainBody[0] != '[')
+                return;
+
+            int closeIdx = plainBody.IndexOf(']');
+            if (closeIdx <= 1 || closeIdx > 28)
+                return;
+
+            string primaryTag = plainBody.Substring(0, closeIdx + 1);
+            string innerLabel = primaryTag.Substring(1, primaryTag.Length - 2).Trim();
+            string rest = plainBody.Substring(closeIdx + 1).TrimStart();
+            if (rest.StartsWith(":", StringComparison.Ordinal))
+            {
+                rest = rest.Substring(1).TrimStart();
+            }
+
+            string badgeHex = ResolveTagColorHex(primaryTag);
+            richPrefix = $"<color={badgeHex}><b>{innerLabel}</b></color>   ";
+            plainPrefix = innerLabel + "   ";
+
+            // Handle nested [BIP] tag cleanly without bracket clutter
+            if (rest.StartsWith("[BIP]", StringComparison.OrdinalIgnoreCase))
+            {
+                rest = rest.Substring(5).TrimStart();
+                richPrefix += "<color=#9D9A91><i>(bip)</i></color>  ";
+                plainPrefix += "(bip)  ";
+            }
+
+            plainBody = rest;
+        }
+
+        private static string ResolveTagColorHex(string tag)
+        {
+            if (tag.StartsWith("[TAVARES", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[GRAVAÇÃO", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[SECRETÁRIA", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[BIP", StringComparison.OrdinalIgnoreCase))
+            {
+                return "#D1A86A";
+            }
+
+            if (tag.StartsWith("[PLANTÃO", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[CANAL", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[ARQUIVO", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[SINAL", StringComparison.OrdinalIgnoreCase) ||
+                tag.StartsWith("[TV", StringComparison.OrdinalIgnoreCase))
+            {
+                return "#B5BEB8";
+            }
+
+            return "#D1A86A";
+        }
+
+        private void PreconfigureSubtitleBoxWidthForFullMessage(string plainFullMessage)
         {
             if (subtitleText == null)
                 return;
 
-            if (string.IsNullOrEmpty(fullMessage))
+            if (string.IsNullOrEmpty(plainFullMessage))
             {
                 UpdateSubtitleBoxSizeForVisibleText(string.Empty);
                 return;
             }
 
+            bool prevRich = subtitleText.supportRichText;
+            subtitleText.supportRichText = false;
             subtitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            subtitleText.text = fullMessage;
+            subtitleText.text = plainFullMessage;
             float rawWidth = subtitleText.preferredWidth;
             subtitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
             subtitleText.text = string.Empty;
+            subtitleText.supportRichText = prevRich;
 
-            float innerWidth = Mathf.Clamp(rawWidth + 12f, 24f, 860f);
+            float innerWidth = Mathf.Clamp(rawWidth + 14f, 24f, 880f);
             float boxWidth = innerWidth + 36f;
 
             if (subtitleTextLayoutElement != null)
@@ -826,7 +1207,7 @@ namespace Canal420.Interaction
             float rawWidth = subtitleText.preferredWidth;
             subtitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
 
-            float innerWidth = Mathf.Clamp(rawWidth + 12f, 24f, 860f);
+            float innerWidth = Mathf.Clamp(rawWidth + 14f, 24f, 880f);
             float boxWidth = innerWidth + 36f;
 
             if (subtitleTextLayoutElement != null)
@@ -845,9 +1226,7 @@ namespace Canal420.Interaction
 
         private bool IsSubtitleSuppressedByModal()
         {
-            return isDocumentOpen ||
-                   ObjectiveHUD.IsBlockingModalOpen ||
-                   (GameSettingsUI.Instance != null && GameSettingsUI.Instance.IsOpen);
+            return ObjectiveHUD.IsGameplayInputSuppressed;
         }
 
         private static SpeechVoiceType InferVoiceFromText(string msg)
@@ -862,6 +1241,7 @@ namespace Canal420.Interaction
             }
 
             if (msg.StartsWith("[BIP]", StringComparison.OrdinalIgnoreCase) ||
+                msg.StartsWith("[TAVARES", StringComparison.OrdinalIgnoreCase) ||
                 msg.StartsWith("[GRAVAÇÃO", StringComparison.OrdinalIgnoreCase) ||
                 msg.StartsWith("[SECRETÁRIA", StringComparison.OrdinalIgnoreCase))
             {
@@ -889,21 +1269,28 @@ namespace Canal420.Interaction
 
             if (!isShowingSubtitle)
             {
-                subtitleCanvasGroup.alpha = 0f;
-                return;
+                if (subtitleQueue.Count > 0 && dissociationSubtitleCoroutine == null)
+                {
+                    ApplySubtitleEntry(subtitleQueue.Dequeue());
+                }
+                else
+                {
+                    subtitleCanvasGroup.alpha = 0f;
+                    return;
+                }
             }
 
-            if (revealedCharCount < fullSubtitleMessage.Length)
+            if (revealedCharCount < currentPlainSubtitleBody.Length)
             {
                 charRevealAccumulator += Time.deltaTime * Mathf.Max(22f, subtitleCharsPerSecond);
-                int targetCount = Mathf.Min(fullSubtitleMessage.Length, Mathf.FloorToInt(charRevealAccumulator));
+                int targetCount = Mathf.Min(currentPlainSubtitleBody.Length, Mathf.FloorToInt(charRevealAccumulator));
 
                 if (targetCount > revealedCharCount)
                 {
                     bool shouldBlip = false;
                     for (int c = revealedCharCount; c < targetCount; c++)
                     {
-                        char ch = fullSubtitleMessage[c];
+                        char ch = currentPlainSubtitleBody[c];
                         if (char.IsLetterOrDigit(ch) && (c % 3 == 0))
                         {
                             shouldBlip = true;
@@ -913,7 +1300,7 @@ namespace Canal420.Interaction
                     revealedCharCount = targetCount;
                     if (subtitleText != null)
                     {
-                        subtitleText.text = fullSubtitleMessage.Substring(0, revealedCharCount);
+                        subtitleText.text = BuildFormattedVisibleSubtitle(revealedCharCount);
                     }
 
                     if (shouldBlip && Canal420AudioManager.Instance != null)
@@ -922,7 +1309,7 @@ namespace Canal420.Interaction
                     }
                 }
 
-                if (revealedCharCount > 0)
+                if (revealedCharCount > 0 || !string.IsNullOrEmpty(currentSpeakerRichPrefix))
                 {
                     subtitleCurrentAlpha = Mathf.MoveTowards(subtitleCurrentAlpha, 1f, Time.deltaTime * 6.5f);
                     subtitleCanvasGroup.alpha = subtitleCurrentAlpha;
@@ -943,7 +1330,8 @@ namespace Canal420.Interaction
             }
             else
             {
-                subtitleCurrentAlpha = Mathf.MoveTowards(subtitleCurrentAlpha, 0f, Time.deltaTime * 1.4f);
+                float fadeSpeed = subtitleQueue.Count > 0 ? 3.2f : 1.4f;
+                subtitleCurrentAlpha = Mathf.MoveTowards(subtitleCurrentAlpha, 0f, Time.deltaTime * fadeSpeed);
                 subtitleCanvasGroup.alpha = subtitleCurrentAlpha;
 
                 if (subtitleCurrentAlpha <= 0.01f)
@@ -952,7 +1340,88 @@ namespace Canal420.Interaction
                     subtitleCanvasGroup.alpha = 0f;
                     UpdateSubtitleBoxSizeForVisibleText(string.Empty);
                     isShowingSubtitle = false;
+
+                    if (subtitleQueue.Count > 0 && dissociationSubtitleCoroutine == null)
+                    {
+                        ApplySubtitleEntry(subtitleQueue.Dequeue());
+                    }
                 }
+            }
+        }
+
+        private void HandleInventoryItemAdded(string itemId)
+        {
+            if (DayManager.Instance != null &&
+                (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
+            {
+                return;
+            }
+            if (MainMenuUI.IsAnyOpen)
+                return;
+
+            InventoryItemDef def = InventoryState.GetItemDefinition(itemId);
+            if (def == null || !def.isKeyItem)
+                return;
+
+            if (pickupToastQueue.Count < 6)
+            {
+                pickupToastQueue.Enqueue(def);
+            }
+        }
+
+        private void UpdatePickupToast()
+        {
+            if (toastCanvasGroup == null)
+                return;
+
+            bool suppressToast = HasAnyModalOpen ||
+                (DayManager.Instance != null &&
+                 (DayManager.Instance.IsTransitioning ||
+                  DayManager.Instance.IsDemoEnded ||
+                  DayManager.Instance.CurrentDay == GameDay.Day4_Prelude));
+
+            if (suppressToast)
+            {
+                toastCanvasGroup.alpha = 0f;
+                return;
+            }
+
+            if (!isShowingToast && pickupToastQueue.Count > 0)
+            {
+                InventoryItemDef next = pickupToastQueue.Dequeue();
+                if (toastTitleText != null) toastTitleText.text = next.displayName;
+                if (toastHintText != null) toastHintText.text = "I  Inspecionar";
+                isShowingToast = true;
+                toastTimer = 3.2f;
+                toastAlpha = 0f;
+            }
+
+            if (!isShowingToast)
+            {
+                toastCanvasGroup.alpha = 0f;
+                return;
+            }
+
+            if (toastTimer > 0f)
+            {
+                toastTimer -= Time.unscaledDeltaTime;
+                toastAlpha = Mathf.MoveTowards(toastAlpha, 1f, Time.unscaledDeltaTime * 7f);
+            }
+            else
+            {
+                toastAlpha = Mathf.MoveTowards(toastAlpha, 0f, Time.unscaledDeltaTime * 3.5f);
+                if (toastAlpha <= 0.01f)
+                {
+                    toastAlpha = 0f;
+                    isShowingToast = false;
+                }
+            }
+
+            toastCanvasGroup.alpha = toastAlpha;
+            if (toastRect != null)
+            {
+                float x = Mathf.Lerp(-18f, -RetroUIStyle.HudSafeMargin, toastAlpha);
+                toastRect.anchoredPosition = new Vector2(x, -RetroUIStyle.HudSafeMargin);
             }
         }
 
@@ -962,6 +1431,8 @@ namespace Canal420.Interaction
             Action onClosed = null,
             DocumentStyle style = DocumentStyle.HandwrittenNote)
         {
+            if (!isActiveAndEnabled || !ObjectiveHUD.CanOpenGameplayModal()) return;
+
             EnsureEventSystemExists();
             if (documentPanelObj == null)
             {
@@ -970,6 +1441,8 @@ namespace Canal420.Interaction
 
             if (documentPanelObj == null)
                 return;
+
+            DocumentJournalUI.EnsureExists()?.RecordDocument(title, body, style);
 
             isDocumentOpen = true;
             documentOpenedFrame = Time.frameCount;
@@ -1096,7 +1569,7 @@ namespace Canal420.Interaction
 
             Action cb = onDocumentClosedCallback;
             onDocumentClosedCallback = null;
-            cb?.Invoke();
+            if (restorePlayerControls) cb?.Invoke();
         }
 
         private bool CanCloseDocumentByUserInput()
@@ -1128,7 +1601,6 @@ namespace Canal420.Interaction
                  kb.qKey.wasPressedThisFrame ||
                  kb.spaceKey.wasPressedThisFrame ||
                  kb.enterKey.wasPressedThisFrame ||
-                 kb.tabKey.wasPressedThisFrame ||
                  kb.escapeKey.wasPressedThisFrame))
             {
                 closePressed = true;
@@ -1149,6 +1621,161 @@ namespace Canal420.Interaction
             }
         }
 
+        private void EnsureReticleSprites()
+        {
+            if (reticleSpritesBuilt)
+                return;
+
+            reticleSpritesBuilt = true;
+            BuildReticleSprite(ReticleState.Dot, DrawDotIcon);
+            BuildReticleSprite(ReticleState.Eye, DrawEyeIcon);
+            BuildReticleSprite(ReticleState.Hand, DrawHandIcon);
+            BuildReticleSprite(ReticleState.Page, DrawPageIcon);
+            BuildReticleSprite(ReticleState.KeyLock, DrawKeyLockIcon);
+
+            if (crosshairImage != null && reticleSprites[0] != null)
+            {
+                crosshairImage.sprite = reticleSprites[0];
+            }
+        }
+
+        private void BuildReticleSprite(ReticleState state, Action<Color32[], int> drawer)
+        {
+            const int size = 24;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = $"Reticle_{state}",
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            Color32[] pixels = new Color32[size * size];
+            drawer(pixels, size);
+            tex.SetPixels32(pixels);
+            tex.Apply(false, false);
+
+            Sprite spr = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            spr.name = $"ReticleSprite_{state}";
+
+            reticleTextures[(int)state] = tex;
+            reticleSprites[(int)state] = spr;
+        }
+
+        private static void Plot(Color32[] px, int size, int x, int y, byte a = 255)
+        {
+            if (x < 0 || y < 0 || x >= size || y >= size) return;
+            px[y * size + x] = new Color32(255, 255, 255, a);
+        }
+
+        private static void DrawDotIcon(Color32[] px, int size)
+        {
+            int c = size / 2;
+            for (int y = c - 3; y <= c + 3; y++)
+            {
+                for (int x = c - 3; x <= c + 3; x++)
+                {
+                    int d2 = (x - c) * (x - c) + (y - c) * (y - c);
+                    if (d2 <= 9) Plot(px, size, x, y, 255);
+                }
+            }
+        }
+
+        private static void DrawEyeIcon(Color32[] px, int size)
+        {
+            int cx = size / 2;
+            int cy = size / 2;
+            for (int x = 3; x <= size - 4; x++)
+            {
+                float nx = (x - cx) / 8.5f;
+                int dy = Mathf.RoundToInt((1f - nx * nx) * 5.2f);
+                if (dy >= 0)
+                {
+                    Plot(px, size, x, cy + dy);
+                    Plot(px, size, x, cy - dy);
+                    Plot(px, size, x, cy + Mathf.Max(0, dy - 1));
+                    Plot(px, size, x, cy - Mathf.Max(0, dy - 1));
+                }
+            }
+            for (int y = cy - 2; y <= cy + 2; y++)
+            {
+                for (int x = cx - 2; x <= cx + 2; x++)
+                {
+                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= 5)
+                    {
+                        Plot(px, size, x, y);
+                    }
+                }
+            }
+        }
+
+        private static void DrawHandIcon(Color32[] px, int size)
+        {
+            // Minimalist crisp glove/hand silhouette
+            for (int y = 4; y <= 11; y++)
+                for (int x = 8; x <= 15; x++)
+                    Plot(px, size, x, y);
+
+            // 4 fingers
+            for (int y = 12; y <= 18; y++) Plot(px, size, 8, y);
+            for (int y = 12; y <= 20; y++) Plot(px, size, 10, y);
+            for (int y = 12; y <= 20; y++) Plot(px, size, 12, y);
+            for (int y = 12; y <= 18; y++) Plot(px, size, 14, y);
+            for (int y = 12; y <= 19; y++) Plot(px, size, 11, y);
+            for (int y = 12; y <= 18; y++) Plot(px, size, 13, y);
+            for (int y = 12; y <= 17; y++) Plot(px, size, 9, y);
+            for (int y = 12; y <= 17; y++) Plot(px, size, 15, y);
+
+            // Thumb
+            Plot(px, size, 6, 9);
+            Plot(px, size, 6, 10);
+            Plot(px, size, 7, 10);
+            Plot(px, size, 7, 11);
+        }
+
+        private static void DrawPageIcon(Color32[] px, int size)
+        {
+            for (int y = 4; y <= 19; y++)
+            {
+                Plot(px, size, 6, y);
+                Plot(px, size, 17, y);
+            }
+            for (int x = 6; x <= 17; x++)
+            {
+                Plot(px, size, x, 4);
+                Plot(px, size, x, 19);
+            }
+            for (int x = 9; x <= 14; x++)
+            {
+                Plot(px, size, x, 15);
+                Plot(px, size, x, 12);
+                Plot(px, size, x, 9);
+            }
+        }
+
+        private static void DrawKeyLockIcon(Color32[] px, int size)
+        {
+            // Padlock body
+            for (int y = 4; y <= 12; y++)
+            {
+                for (int x = 7; x <= 16; x++)
+                {
+                    bool edge = x == 7 || x == 16 || y == 4 || y == 12;
+                    bool keyhole = (x == 11 || x == 12) && (y >= 7 && y <= 9);
+                    if (edge || !keyhole) Plot(px, size, x, y);
+                }
+            }
+            // Shackle arc
+            for (int y = 13; y <= 18; y++)
+            {
+                Plot(px, size, 9, y);
+                Plot(px, size, 14, y);
+            }
+            for (int x = 9; x <= 14; x++)
+            {
+                Plot(px, size, x, 19);
+                Plot(px, size, x, 18);
+            }
+        }
+
         private static void EnsureEventSystemExists()
         {
             if (EventSystem.current != null)
@@ -1161,19 +1788,10 @@ namespace Canal420.Interaction
 
         private void BuildRuntimeGreyboxHUD()
         {
-            Font builtinFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font builtinFont = RetroUIStyle.GetLegacyFont();
 
             runtimeCanvasObject = new GameObject("HUD_Interacao_Auto");
-            Canvas canvas = runtimeCanvasObject.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 25;
-
-            CanvasScaler scaler = runtimeCanvasObject.AddComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
-
-            runtimeCanvasObject.AddComponent<GraphicRaycaster>();
+            RetroUIStyle.ConfigureOverlayCanvas(runtimeCanvasObject, sortingOrder: 25, addRaycaster: true);
 
             if (crosshairImage == null)
             {
@@ -1181,17 +1799,17 @@ namespace Canal420.Interaction
                 dotObj.transform.SetParent(runtimeCanvasObject.transform, false);
                 crosshairImage = dotObj.AddComponent<Image>();
                 crosshairImage.raycastTarget = false;
-                crosshairImage.color = new Color(1f, 1f, 1f, 0.54f);
+                crosshairImage.color = new Color(1f, 1f, 1f, 0.56f);
 
                 Shadow dotShadow = dotObj.AddComponent<Shadow>();
-                dotShadow.effectColor = new Color(0f, 0f, 0f, 0.72f);
+                dotShadow.effectColor = new Color(0f, 0f, 0f, 0.78f);
                 dotShadow.effectDistance = new Vector2(1f, -1f);
 
                 RectTransform dotRect = crosshairImage.rectTransform;
                 dotRect.anchorMin = new Vector2(0.5f, 0.5f);
                 dotRect.anchorMax = new Vector2(0.5f, 0.5f);
                 dotRect.anchoredPosition = Vector2.zero;
-                dotRect.sizeDelta = new Vector2(4f, 4f);
+                dotRect.sizeDelta = new Vector2(6f, 6f);
             }
 
             if (promptText == null)
@@ -1208,12 +1826,12 @@ namespace Canal420.Interaction
                 promptText.alignment = TextAnchor.MiddleCenter;
                 promptText.horizontalOverflow = HorizontalWrapMode.Overflow;
                 promptText.verticalOverflow = VerticalWrapMode.Overflow;
-                promptText.color = Color.white;
+                promptText.color = RetroUIStyle.OffWhiteText;
                 promptText.raycastTarget = false;
                 promptText.enabled = false;
 
                 Outline promptOutline = promptObj.AddComponent<Outline>();
-                promptOutline.effectColor = new Color(0f, 0f, 0f, 0.72f);
+                promptOutline.effectColor = new Color(0f, 0f, 0f, 0.80f);
                 promptOutline.effectDistance = new Vector2(1f, -1f);
 
                 promptTextRect = promptText.rectTransform;
@@ -1233,11 +1851,11 @@ namespace Canal420.Interaction
                 subtitleCanvasGroup.blocksRaycasts = false;
 
                 subtitleBackdropImage = subContainer.AddComponent<Image>();
-                subtitleBackdropImage.color = new Color(0f, 0f, 0f, 0.66f);
+                subtitleBackdropImage.color = new Color(0.035f, 0.035f, 0.033f, 0.74f);
                 subtitleBackdropImage.raycastTarget = false;
 
                 VerticalLayoutGroup subLayout = subContainer.AddComponent<VerticalLayoutGroup>();
-                subLayout.padding = new RectOffset(18, 18, 9, 10);
+                subLayout.padding = new RectOffset(24, 24, 10, 12);
                 subLayout.spacing = 0f;
                 subLayout.childAlignment = TextAnchor.MiddleCenter;
                 subLayout.childControlWidth = true;
@@ -1250,8 +1868,8 @@ namespace Canal420.Interaction
                 subFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
                 subtitleContainerRect = subtitleBackdropImage.rectTransform;
-                subtitleContainerRect.anchorMin = new Vector2(0.5f, 0.058f);
-                subtitleContainerRect.anchorMax = new Vector2(0.5f, 0.058f);
+                subtitleContainerRect.anchorMin = new Vector2(0.5f, 0.062f);
+                subtitleContainerRect.anchorMax = new Vector2(0.5f, 0.062f);
                 subtitleContainerRect.pivot = new Vector2(0.5f, 0f);
                 subtitleContainerRect.anchoredPosition = Vector2.zero;
                 subtitleContainerRect.sizeDelta = Vector2.zero;
@@ -1260,8 +1878,9 @@ namespace Canal420.Interaction
                 subObj.transform.SetParent(subContainer.transform, false);
                 subtitleText = subObj.AddComponent<Text>();
                 subtitleText.font = builtinFont;
-                subtitleText.fontSize = 23;
-                subtitleText.lineSpacing = 1.22f;
+                subtitleText.fontSize = Mathf.RoundToInt(BaseSubtitleFontSize * subtitleScale);
+                subtitleText.supportRichText = true;
+                subtitleText.lineSpacing = 1.26f;
                 subtitleText.alignment = TextAnchor.MiddleCenter;
                 subtitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
                 subtitleText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -1272,10 +1891,73 @@ namespace Canal420.Interaction
                 subtitleTextLayoutElement.minHeight = 0f;
 
                 Shadow subShadow = subObj.AddComponent<Shadow>();
-                subShadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
-                subShadow.effectDistance = new Vector2(1f, -1f);
+                subShadow.effectColor = new Color(0f, 0f, 0f, 0.78f);
+                subShadow.effectDistance = new Vector2(0f, -1.5f);
             }
 
+            // Minimalist top-right pickup notification (no decorative REC / VHS slop)
+            GameObject toastObj = new GameObject("VHS_Pickup_Toast");
+            toastObj.transform.SetParent(runtimeCanvasObject.transform, false);
+            toastCanvasGroup = toastObj.AddComponent<CanvasGroup>();
+            toastCanvasGroup.alpha = 0f;
+            toastCanvasGroup.blocksRaycasts = false;
+            toastCanvasGroup.interactable = false;
+
+            Image toastBg = toastObj.AddComponent<Image>();
+            toastBg.color = new Color(0.055f, 0.055f, 0.052f, 0.86f);
+            toastBg.raycastTarget = false;
+            toastRect = toastBg.rectTransform;
+            toastRect.anchorMin = new Vector2(1f, 1f);
+            toastRect.anchorMax = new Vector2(1f, 1f);
+            toastRect.pivot = new Vector2(1f, 1f);
+            toastRect.anchoredPosition = new Vector2(-RetroUIStyle.HudSafeMargin, -RetroUIStyle.HudSafeMargin);
+            toastRect.sizeDelta = new Vector2(316f, 68f);
+
+            GameObject toastAccent = new GameObject("Toast_Accent");
+            toastAccent.transform.SetParent(toastObj.transform, false);
+            Image taImg = toastAccent.AddComponent<Image>();
+            taImg.color = RetroUIStyle.AmberHighlight;
+            taImg.raycastTarget = false;
+            RectTransform taRt = taImg.rectTransform;
+            taRt.anchorMin = new Vector2(1f, 0f);
+            taRt.anchorMax = new Vector2(1f, 1f);
+            taRt.pivot = new Vector2(1f, 0.5f);
+            taRt.offsetMin = new Vector2(-2f, 0f);
+            taRt.offsetMax = Vector2.zero;
+
+            GameObject tTitleObj = new GameObject("Toast_Title");
+            tTitleObj.transform.SetParent(toastObj.transform, false);
+            toastTitleText = tTitleObj.AddComponent<Text>();
+            toastTitleText.font = builtinFont;
+            toastTitleText.fontSize = RetroUIStyle.TypeBody;
+            toastTitleText.fontStyle = FontStyle.Bold;
+            toastTitleText.alignment = TextAnchor.MiddleRight;
+            toastTitleText.color = RetroUIStyle.OffWhiteText;
+            toastTitleText.raycastTarget = false;
+            RectTransform tTitleRt = toastTitleText.rectTransform;
+            tTitleRt.anchorMin = new Vector2(0f, 1f);
+            tTitleRt.anchorMax = new Vector2(1f, 1f);
+            tTitleRt.pivot = new Vector2(0.5f, 1f);
+            tTitleRt.offsetMin = new Vector2(16f, -36f);
+            tTitleRt.offsetMax = new Vector2(-18f, -12f);
+
+            GameObject tHintObj = new GameObject("Toast_Hint");
+            tHintObj.transform.SetParent(toastObj.transform, false);
+            toastHintText = tHintObj.AddComponent<Text>();
+            toastHintText.font = builtinFont;
+            toastHintText.fontSize = RetroUIStyle.TypeCaption;
+            toastHintText.alignment = TextAnchor.MiddleRight;
+            toastHintText.color = RetroUIStyle.MutedSlateText;
+            toastHintText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            toastHintText.verticalOverflow = VerticalWrapMode.Truncate;
+            toastHintText.raycastTarget = false;
+            RectTransform tHintRt = toastHintText.rectTransform;
+            tHintRt.anchorMin = new Vector2(0f, 0f);
+            tHintRt.anchorMax = new Vector2(1f, 1f);
+            tHintRt.offsetMin = new Vector2(16f, 10f);
+            tHintRt.offsetMax = new Vector2(-18f, -38f);
+
+            // Tactile Document Reader Modal
             documentPanelObj = new GameObject("Document_Overlay");
             documentPanelObj.transform.SetParent(runtimeCanvasObject.transform, false);
             documentCanvasGroup = documentPanelObj.AddComponent<CanvasGroup>();
@@ -1284,7 +1966,7 @@ namespace Canal420.Interaction
             documentCanvasGroup.interactable = true;
 
             Image dimImg = documentPanelObj.AddComponent<Image>();
-            dimImg.color = new Color(0.015f, 0.015f, 0.02f, 0.86f);
+            dimImg.color = new Color(0.025f, 0.025f, 0.024f, 0.86f);
             dimImg.raycastTarget = true;
 
             Button bgCloseBtn = documentPanelObj.AddComponent<Button>();
@@ -1310,42 +1992,42 @@ namespace Canal420.Interaction
             paperSheetImage.color = new Color(0.89f, 0.86f, 0.77f, 0.99f);
             paperSheetImage.raycastTarget = true;
 
-            // Absorb pointer clicks on the sheet itself so clicking text/paper does not bubble up to bgCloseBtn.
             Button swallowPaperClick = paperObj.AddComponent<Button>();
             swallowPaperClick.transition = Selectable.Transition.None;
             swallowPaperClick.navigation = new Navigation { mode = Navigation.Mode.None };
 
-            Outline paperBorder = paperObj.AddComponent<Outline>();
-            paperBorder.effectColor = new Color(0.14f, 0.13f, 0.12f, 0.92f);
-            paperBorder.effectDistance = new Vector2(3f, -3f);
+            Shadow paperShadow = paperObj.AddComponent<Shadow>();
+            paperShadow.effectColor = new Color(0f, 0f, 0f, 0.58f);
+            paperShadow.effectDistance = new Vector2(0f, -10f);
 
             RectTransform paperRect = paperSheetImage.rectTransform;
-            paperRect.anchorMin = new Vector2(0.24f, 0.09f);
-            paperRect.anchorMax = new Vector2(0.76f, 0.91f);
-            paperRect.offsetMin = Vector2.zero;
-            paperRect.offsetMax = Vector2.zero;
+            paperRect.anchorMin = new Vector2(0.5f, 0.5f);
+            paperRect.anchorMax = new Vector2(0.5f, 0.5f);
+            paperRect.pivot = new Vector2(0.5f, 0.5f);
+            paperRect.anchoredPosition = new Vector2(0f, 22f);
+            paperRect.sizeDelta = new Vector2(780f, 780f);
 
             GameObject stampObj = new GameObject("Doc_CategoryStamp");
             stampObj.transform.SetParent(paperObj.transform, false);
             documentHeaderStampText = stampObj.AddComponent<Text>();
             documentHeaderStampText.font = builtinFont;
-            documentHeaderStampText.fontSize = 13;
+            documentHeaderStampText.fontSize = RetroUIStyle.TypeCaption;
             documentHeaderStampText.fontStyle = FontStyle.Bold;
             documentHeaderStampText.alignment = TextAnchor.MiddleLeft;
-            documentHeaderStampText.color = new Color(0.36f, 0.34f, 0.30f, 0.85f);
+            documentHeaderStampText.color = new Color(0.36f, 0.34f, 0.30f, 0.88f);
             documentHeaderStampText.raycastTarget = false;
             RectTransform stRect = documentHeaderStampText.rectTransform;
             stRect.anchorMin = new Vector2(0f, 1f);
             stRect.anchorMax = new Vector2(1f, 1f);
             stRect.pivot = new Vector2(0.5f, 1f);
-            stRect.offsetMin = new Vector2(46f, -42f);
-            stRect.offsetMax = new Vector2(-46f, -18f);
+            stRect.offsetMin = new Vector2(56f, -54f);
+            stRect.offsetMax = new Vector2(-56f, -30f);
 
             GameObject docTitleObj = new GameObject("Doc_Title");
             docTitleObj.transform.SetParent(paperObj.transform, false);
             documentTitleText = docTitleObj.AddComponent<Text>();
             documentTitleText.font = builtinFont;
-            documentTitleText.fontSize = 22;
+            documentTitleText.fontSize = 26;
             documentTitleText.fontStyle = FontStyle.Bold;
             documentTitleText.alignment = TextAnchor.MiddleLeft;
             documentTitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -1356,40 +2038,39 @@ namespace Canal420.Interaction
             dtRect.anchorMin = new Vector2(0f, 1f);
             dtRect.anchorMax = new Vector2(1f, 1f);
             dtRect.pivot = new Vector2(0.5f, 1f);
-            dtRect.offsetMin = new Vector2(46f, -104f);
-            dtRect.offsetMax = new Vector2(-46f, -44f);
+            dtRect.offsetMin = new Vector2(56f, -120f);
+            dtRect.offsetMax = new Vector2(-56f, -58f);
 
             GameObject lineObj = new GameObject("Doc_Line");
             lineObj.transform.SetParent(paperObj.transform, false);
             paperRuleImage = lineObj.AddComponent<Image>();
-            paperRuleImage.color = new Color(0.25f, 0.22f, 0.20f, 0.45f);
+            paperRuleImage.color = new Color(0.25f, 0.22f, 0.20f, 0.40f);
             paperRuleImage.raycastTarget = false;
             RectTransform lnRect = paperRuleImage.rectTransform;
             lnRect.anchorMin = new Vector2(0f, 1f);
             lnRect.anchorMax = new Vector2(1f, 1f);
             lnRect.pivot = new Vector2(0.5f, 1f);
-            lnRect.offsetMin = new Vector2(46f, -114f);
-            lnRect.offsetMax = new Vector2(-46f, -112f);
+            lnRect.offsetMin = new Vector2(56f, -134f);
+            lnRect.offsetMax = new Vector2(-56f, -133f);
 
             GameObject scrollViewport = new GameObject("Body_Viewport");
             scrollViewport.transform.SetParent(paperObj.transform, false);
             Image vpImg = scrollViewport.AddComponent<Image>();
-            vpImg.color = new Color(1f, 1f, 1f, 0.004f);
-            Mask vpMask = scrollViewport.AddComponent<Mask>();
-            vpMask.showMaskGraphic = false;
+            vpImg.color = new Color(0f, 0f, 0f, 0f);
+            scrollViewport.AddComponent<RectMask2D>();
 
             RectTransform vpRect = scrollViewport.GetComponent<RectTransform>();
             vpRect.anchorMin = new Vector2(0f, 0f);
             vpRect.anchorMax = new Vector2(1f, 1f);
-            vpRect.offsetMin = new Vector2(46f, 76f);
-            vpRect.offsetMax = new Vector2(-46f, -128f);
+            vpRect.offsetMin = new Vector2(56f, 44f);
+            vpRect.offsetMax = new Vector2(-56f, -154f);
 
             GameObject contentObj = new GameObject("Doc_Body_Content");
             contentObj.transform.SetParent(scrollViewport.transform, false);
             documentBodyText = contentObj.AddComponent<Text>();
             documentBodyText.font = builtinFont;
             documentBodyText.fontSize = 20;
-            documentBodyText.lineSpacing = 1.38f;
+            documentBodyText.lineSpacing = 1.44f;
             documentBodyText.alignment = TextAnchor.UpperLeft;
             documentBodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             documentBodyText.verticalOverflow = VerticalWrapMode.Overflow;
@@ -1415,18 +2096,15 @@ namespace Canal420.Interaction
             documentScrollRect.scrollSensitivity = 28f;
             documentScrollRect.movementType = ScrollRect.MovementType.Clamped;
 
+            // Quiet close control cleanly beneath the paper sheet (keeps the document visually authentic)
             GameObject closeBtnObj = new GameObject("Btn_GuardarDocumento");
-            closeBtnObj.transform.SetParent(paperObj.transform, false);
-            Image closeBtnImg = closeBtnObj.AddComponent<Image>();
-            closeBtnImg.color = new Color(0.17f, 0.16f, 0.15f, 0.92f);
+            closeBtnObj.transform.SetParent(documentPanelObj.transform, false);
+            Image closeBtnImg = RetroUIStyle.ApplyPanelSurface(closeBtnObj, Color.white, RetroUIStyle.HairlineSlate);
 
             Button closeBtn = closeBtnObj.AddComponent<Button>();
             closeBtn.navigation = new Navigation { mode = Navigation.Mode.None };
-            ColorBlock cb = closeBtn.colors;
-            cb.normalColor = Color.white;
-            cb.highlightedColor = new Color(1.22f, 1.22f, 1.22f, 1f);
-            cb.pressedColor = new Color(0.80f, 0.80f, 0.80f, 1f);
-            closeBtn.colors = cb;
+            closeBtn.targetGraphic = closeBtnImg;
+            RetroUIStyle.SetSelectableStateColors(closeBtn, RetroUIStyle.ButtonIdleBg, RetroUIStyle.ButtonHoverBg, RetroUIStyle.ButtonPressedBg);
             closeBtn.onClick.AddListener(() =>
             {
                 if (CanCloseDocumentByUserInput())
@@ -1436,21 +2114,22 @@ namespace Canal420.Interaction
             });
 
             RectTransform cbRect = closeBtnImg.rectTransform;
-            cbRect.anchorMin = new Vector2(0.5f, 0f);
-            cbRect.anchorMax = new Vector2(0.5f, 0f);
-            cbRect.pivot = new Vector2(0.5f, 0f);
-            cbRect.anchoredPosition = new Vector2(0f, 18f);
-            cbRect.sizeDelta = new Vector2(360f, 42f);
+            cbRect.anchorMin = new Vector2(0.5f, 0.5f);
+            cbRect.anchorMax = new Vector2(0.5f, 0.5f);
+            cbRect.pivot = new Vector2(0.5f, 0.5f);
+            cbRect.anchoredPosition = new Vector2(0f, -402f);
+            cbRect.sizeDelta = new Vector2(236f, 40f);
 
             GameObject btnLblObj = new GameObject("Btn_Label");
             btnLblObj.transform.SetParent(closeBtnObj.transform, false);
             Text btnLbl = btnLblObj.AddComponent<Text>();
             btnLbl.font = builtinFont;
-            btnLbl.fontSize = 16;
-            btnLbl.fontStyle = FontStyle.Bold;
+            btnLbl.fontSize = RetroUIStyle.TypeCaption;
+            btnLbl.supportRichText = true;
+            btnLbl.fontStyle = FontStyle.Normal;
             btnLbl.alignment = TextAnchor.MiddleCenter;
-            btnLbl.color = new Color(0.92f, 0.91f, 0.88f, 1f);
-            btnLbl.text = "Guardar  [E / Botão Direito]";
+            btnLbl.color = RetroUIStyle.OffWhiteText;
+            btnLbl.text = "<color=#D1A86A><b>E / ESC</b></color>   Fechar";
             btnLbl.raycastTarget = false;
             RectTransform blRect = btnLbl.rectTransform;
             blRect.anchorMin = Vector2.zero;

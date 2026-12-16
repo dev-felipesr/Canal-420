@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using Canal420.Audio;
+using Canal420.Core;
 using Canal420.Interaction;
 using Canal420.UI;
 
@@ -46,6 +47,18 @@ namespace Canal420.Player
         [SerializeField] private float normalBobAmplitude = 0.021f;
         [SerializeField] private float depressantStepStride = 0.86f;
         [SerializeField] private float depressantBobAmplitude = 0.032f;
+
+        [Header("Agachamento, Foco e Corrida Sutil")]
+        [SerializeField] private float crouchHeight = 1.08f;
+        [SerializeField] private float crouchCameraHeight = 0.96f;
+        [SerializeField] private float crouchSpeedMultiplier = 0.58f;
+        [SerializeField] private float crouchTransitionSpeed = 9.0f;
+        [SerializeField] private float crouchStrideScale = 0.78f;
+        [SerializeField] private float zoomFovDelta = -16f;
+        [SerializeField] private float zoomSensitivityMultiplier = 0.55f;
+        [SerializeField] private float zoomTransitionSpeed = 7.5f;
+        [SerializeField] private float sprintSpeedMultiplier = 1.32f;
+        [SerializeField] private float sprintStrideScale = 1.12f;
 
         [Header("Estados de Controle (Debug / Runtime)")]
         [SerializeField] private bool canMove = true;
@@ -102,6 +115,38 @@ namespace Canal420.Player
         private float chemicalFovOffset = 0f;
         private Coroutine quickGlanceCoroutine;
 
+        public const string PrefKeySensitivity = "Canal420_Sensitivity";
+        public const string PrefKeyInvertY = "Canal420_InvertY";
+        public const string PrefKeyFov = "Canal420_FOV";
+        public const string PrefKeyHeadbobScale = "Canal420_HeadbobScale";
+
+        private float userSensitivityScale = 1.0f;
+        private bool invertLookY = false;
+        private float userHeadbobScale = 1.0f;
+
+        private float standingControllerHeight = 1.80f;
+        private Vector3 standingControllerCenter = new Vector3(0f, 0.90f, 0f);
+        private float currentCapsuleHeight = 1.80f;
+        private bool wantsCrouch = false;
+        private bool isCrouching = false;
+        private float crouchBlend01 = 0f;
+        private readonly RaycastHit[] crouchCheckHits = new RaycastHit[8];
+
+        private bool isZooming = false;
+        private float zoomBlend01 = 0f;
+        private float zoomFovOffset = 0f;
+
+        private bool isSprinting = false;
+        private float sprintBlend01 = 0f;
+        private float sprintExertionTimer = 0f;
+        private float exertionAudioCooldown = 0f;
+
+        private float chemicalVertigo01 = 0f;
+        private float vertigoPitchOffset = 0f;
+        private float vertigoRollOffset = 0f;
+        private float vertigoFovOffset = 0f;
+        private float vertigoLookDrag01 = 0f;
+
         private bool altFreeCursorHeld = false;
 
         private struct FloorSlabInfo
@@ -118,16 +163,26 @@ namespace Canal420.Player
         public bool IsDepressantActive => isDepressantActive;
         public bool IsActivatingDrugActive => isActivatingDrugActive;
         public float CurrentStimulantSpeedBlend => stimulantSpeedBlend;
+        public bool IsCrouching => isCrouching;
+        public bool IsZooming => isZooming;
+        public bool IsSprinting => isSprinting;
         public bool CanMove => canMove;
         public bool CanLook => canLook;
         public bool IsRestrictedLook => isRestrictedLook;
         public bool IsCursorLocked => Cursor.lockState == CursorLockMode.Locked;
+        public float BaseFOV => baseFieldOfView;
         public Transform CameraTransform => cameraTransform;
         public CharacterController Controller => characterController;
 
         private void Awake()
         {
             characterController = GetComponent<CharacterController>();
+            if (characterController != null)
+            {
+                standingControllerHeight = characterController.height;
+                standingControllerCenter = characterController.center;
+                currentCapsuleHeight = standingControllerHeight;
+            }
 
             if (transform.localScale != Vector3.one)
             {
@@ -185,23 +240,195 @@ namespace Canal420.Player
 
         private void Start()
         {
-            SetCursorLocked(true);
+            float savedSens = PlayerPrefs.GetFloat(PrefKeySensitivity, 1.0f);
+            bool savedInvert = PlayerPrefs.GetInt(PrefKeyInvertY, 0) == 1;
+            float savedFov = PlayerPrefs.GetFloat(PrefKeyFov, baseFieldOfView);
+            float savedBob = PlayerPrefs.GetFloat(PrefKeyHeadbobScale, 1.0f);
+            SetRuntimePreferences(savedSens, savedInvert, savedFov, savedBob);
+            if (MainMenuUI.IsAnyOpen || ObjectiveHUD.IsBlockingModalOpen)
+            {
+                SetCursorLocked(false);
+            }
+            else
+            {
+                SetCursorLocked(true);
+            }
         }
 
         private void Update()
         {
+            if (MainMenuUI.IsAnyOpen)
+            {
+                lastFrameHorizontalDist = 0f;
+                lastFrameActualHorizSpeed = 0f;
+                return;
+            }
+
             HandleEditorCursorRelock();
+            HandleActionVerbInputs();
+            UpdateChemicalVertigo();
             HandleCameraLook();
             HandleMovement();
             HandleHeadbobAndFootsteps();
             ApplyFinalCameraRotationAndFov();
         }
 
+        private void HandleActionVerbInputs()
+        {
+            if (Time.deltaTime <= 0f)
+                return;
+
+            bool modalBlocked = ObjectiveHUD.IsGameplayInputSuppressed
+                || (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded));
+            bool canUseVerbs = !modalBlocked && Cursor.lockState == CursorLockMode.Locked;
+
+            Keyboard kb = Keyboard.current;
+            Mouse mouse = Mouse.current;
+            Gamepad pad = Gamepad.current;
+
+            if (canUseVerbs && canMove && !isRestrictedLook)
+            {
+                bool crouchPressed = (kb != null && (kb.leftCtrlKey.wasPressedThisFrame || kb.rightCtrlKey.wasPressedThisFrame || kb.cKey.wasPressedThisFrame))
+                    || (pad != null && pad.buttonEast.wasPressedThisFrame);
+                if (crouchPressed)
+                {
+                    wantsCrouch = !wantsCrouch;
+                }
+            }
+
+            if (isRestrictedLook)
+            {
+                wantsCrouch = false;
+                isCrouching = false;
+            }
+            else if (wantsCrouch)
+            {
+                isCrouching = true;
+            }
+            else if (isCrouching)
+            {
+                isCrouching = !CanStandUp();
+            }
+
+            crouchBlend01 = Mathf.MoveTowards(crouchBlend01, isCrouching ? 1f : 0f, Time.deltaTime * crouchTransitionSpeed);
+            if (characterController != null && !isRestrictedLook)
+            {
+                float targetCapHeight = isCrouching ? crouchHeight : standingControllerHeight;
+                currentCapsuleHeight = Mathf.MoveTowards(currentCapsuleHeight, targetCapHeight, Time.deltaTime * crouchTransitionSpeed * 0.72f);
+                characterController.height = currentCapsuleHeight;
+                characterController.center = new Vector3(
+                    standingControllerCenter.x,
+                    currentCapsuleHeight * 0.5f,
+                    standingControllerCenter.z
+                );
+            }
+
+            bool zoomPressed = canUseVerbs && canLook && (
+                (mouse != null && mouse.rightButton.isPressed) ||
+                (kb != null && kb.zKey.isPressed) ||
+                (pad != null && pad.leftTrigger.ReadValue() > 0.45f)
+            );
+            isZooming = zoomPressed;
+            zoomBlend01 = Mathf.MoveTowards(zoomBlend01, isZooming ? 1f : 0f, Time.deltaTime * zoomTransitionSpeed);
+            zoomFovOffset = zoomFovDelta * zoomBlend01;
+
+            Vector2 rawMove = (canMove && !isRestrictedLook) ? ReadMoveInput() : Vector2.zero;
+            bool sprintHeld = canUseVerbs && canMove && !isRestrictedLook && !isDepressantActive && !isCrouching && !isZooming
+                && rawMove.y > 0.25f
+                && ((kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed))
+                    || (pad != null && pad.leftStickButton.isPressed));
+
+            bool wasSprinting = isSprinting;
+            float prevExertionTimer = sprintExertionTimer;
+            isSprinting = sprintHeld;
+            sprintBlend01 = Mathf.MoveTowards(sprintBlend01, isSprinting ? 1f : 0f, Time.deltaTime * 6.5f);
+
+            exertionAudioCooldown = Mathf.Max(0f, exertionAudioCooldown - Time.deltaTime);
+            bool stimulantContext = isActivatingDrugActive || (DayManager.Instance != null && DayManager.Instance.IsStimulantBoostOrReboundActive);
+            if (isSprinting && stimulantContext)
+            {
+                sprintExertionTimer += Time.deltaTime;
+                if (sprintExertionTimer >= 1.8f && exertionAudioCooldown <= 0f)
+                {
+                    TriggerStimulantExertionAudio();
+                }
+            }
+            else
+            {
+                if (wasSprinting && stimulantContext && prevExertionTimer >= 0.75f && exertionAudioCooldown <= 0f)
+                {
+                    TriggerStimulantExertionAudio();
+                }
+                sprintExertionTimer = 0f;
+            }
+        }
+
+        private void TriggerStimulantExertionAudio()
+        {
+            exertionAudioCooldown = 5.0f;
+            sprintExertionTimer = 0f;
+            if (Canal420AudioManager.Instance != null)
+            {
+                Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.HeavyHeartbeatThud, 0.45f, 1.06f);
+                Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.NeckBreath, 0.28f, 1.08f);
+            }
+        }
+
+        private bool CanStandUp()
+        {
+            if (characterController == null)
+                return true;
+
+            float radius = Mathf.Max(0.12f, characterController.radius * 0.90f);
+            Vector3 origin = transform.position + Vector3.up * Mathf.Max(radius + 0.02f, crouchHeight - radius);
+            float castDist = Mathf.Max(0.10f, (standingControllerHeight - crouchHeight) + 0.05f);
+            int hitCount = Physics.SphereCastNonAlloc(
+                origin,
+                radius,
+                Vector3.up,
+                crouchCheckHits,
+                castDist,
+                ~0,
+                QueryTriggerInteraction.Ignore
+            );
+            for (int i = 0; i < hitCount; i++)
+            {
+                Collider col = crouchCheckHits[i].collider;
+                if (col != null && col != characterController && !col.transform.IsChildOf(transform))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void UpdateChemicalVertigo()
+        {
+            if (Time.deltaTime <= 0f)
+                return;
+
+            if (chemicalVertigo01 > 0.001f && !isRestrictedLook && canLook)
+            {
+                float t = Time.time;
+                vertigoPitchOffset = Mathf.Sin(t * 1.4f) * 1.35f * chemicalVertigo01;
+                vertigoRollOffset = Mathf.Sin(t * 0.95f + 0.8f) * 2.10f * chemicalVertigo01;
+                vertigoFovOffset = -3.8f * chemicalVertigo01 + Mathf.Sin(t * 1.8f) * 0.9f * chemicalVertigo01;
+                vertigoLookDrag01 = chemicalVertigo01 * 0.65f;
+            }
+            else
+            {
+                vertigoPitchOffset = Mathf.MoveTowards(vertigoPitchOffset, 0f, Time.deltaTime * 6f);
+                vertigoRollOffset = Mathf.MoveTowards(vertigoRollOffset, 0f, Time.deltaTime * 6f);
+                vertigoFovOffset = Mathf.MoveTowards(vertigoFovOffset, 0f, Time.deltaTime * 12f);
+                vertigoLookDrag01 = Mathf.MoveTowards(vertigoLookDrag01, 0f, Time.deltaTime * 4f);
+            }
+        }
+
         private float shakeClock = 0f;
 
         private void HandleEditorCursorRelock()
         {
-            if (ObjectiveHUD.IsBlockingModalOpen || ObjectiveHUD.WasModalClosedRecently(2) || Time.timeScale <= 0.01f)
+            if (ObjectiveHUD.IsGameplayInputSuppressed)
             {
                 altFreeCursorHeld = false;
                 return;
@@ -252,7 +479,7 @@ namespace Canal420.Player
             Vector2 lookDelta = ReadLookInput();
 
             targetYaw += lookDelta.x;
-            targetPitch -= lookDelta.y;
+            targetPitch -= invertLookY ? -lookDelta.y : lookDelta.y;
 
             if (isRestrictedLook)
             {
@@ -270,7 +497,7 @@ namespace Canal420.Player
 
             float lookSmooth = isDepressantActive
                 ? depressantLookSmoothTime
-                : Mathf.Lerp(normalLookSmoothTime, 0.115f, chemicalLookDrag01);
+                : Mathf.Lerp(normalLookSmoothTime, 0.115f, Mathf.Max(chemicalLookDrag01, vertigoLookDrag01));
 
             currentYaw = Mathf.SmoothDamp(currentYaw, targetYaw, ref yawVelocity, lookSmooth);
             currentPitch = Mathf.SmoothDamp(currentPitch, targetPitch, ref pitchVelocity, lookSmooth);
@@ -335,14 +562,15 @@ namespace Canal420.Player
             }
             else
             {
-                desiredEyeY = activeBaseCameraHeight;
+                desiredEyeY = Mathf.Lerp(activeBaseCameraHeight, crouchCameraHeight, crouchBlend01);
+                float crouchDropScale = Mathf.Lerp(1f, 0.55f, crouchBlend01);
                 if (isDepressantActive && !isRestrictedLook)
                 {
-                    desiredEyeY -= depressantCameraDrop;
+                    desiredEyeY -= depressantCameraDrop * crouchDropScale;
                 }
                 else if (chemicalEyeDrop > 0.0001f && !isRestrictedLook)
                 {
-                    desiredEyeY -= chemicalEyeDrop;
+                    desiredEyeY -= chemicalEyeDrop * crouchDropScale;
                 }
             }
 
@@ -358,8 +586,10 @@ namespace Canal420.Player
 
             if (activelyStepping)
             {
-                float stride = isDepressantActive ? depressantStepStride : normalStepStride;
-                float amp = isDepressantActive ? depressantBobAmplitude : normalBobAmplitude;
+                float strideScale = Mathf.Lerp(1f, crouchStrideScale, crouchBlend01) * Mathf.Lerp(1f, sprintStrideScale, sprintBlend01);
+                float ampScale = userHeadbobScale * Mathf.Lerp(1f, 0.65f, crouchBlend01) * Mathf.Lerp(1f, 1.20f, sprintBlend01);
+                float stride = (isDepressantActive ? depressantStepStride : normalStepStride) * strideScale;
+                float amp = (isDepressantActive ? depressantBobAmplitude : normalBobAmplitude) * ampScale;
 
                 bobWeight = Mathf.MoveTowards(bobWeight, 1f, Time.deltaTime * 8.0f);
 
@@ -383,7 +613,7 @@ namespace Canal420.Player
                     float sinVertical = Mathf.Sin(stepCyclePhase);
                     float bobOffsetY = sinVertical * amp * bobWeight;
                     float bobOffsetX = Mathf.Sin(stepCyclePhase * 0.5f) * (amp * 0.52f) * bobWeight;
-                    float rollTarget = Mathf.Cos(stepCyclePhase * 0.5f) * (isDepressantActive ? 1.05f : 0.42f) * bobWeight;
+                    float rollTarget = Mathf.Cos(stepCyclePhase * 0.5f) * (isDepressantActive ? 1.05f : 0.42f) * userHeadbobScale * bobWeight;
                     currentStepRoll = Mathf.Lerp(currentStepRoll, rollTarget, Time.deltaTime * 14f);
 
                     cameraTransform.localPosition = new Vector3(
@@ -409,10 +639,10 @@ namespace Canal420.Player
                 }
 
                 float breathFreq = isDepressantActive ? 1.35f : 1.75f;
-                float breathAmp = isDepressantActive ? 0.0065f : 0.0038f;
+                float breathAmp = (isDepressantActive ? 0.0065f : 0.0038f) * userHeadbobScale;
                 float breathOffsetY = Mathf.Sin(Time.time * breathFreq) * breathAmp * (1f - bobWeight);
                 float residualBobY = enableHeadbob
-                    ? Mathf.Sin(stepCyclePhase) * (isDepressantActive ? depressantBobAmplitude : normalBobAmplitude) * bobWeight
+                    ? Mathf.Sin(stepCyclePhase) * (isDepressantActive ? depressantBobAmplitude : normalBobAmplitude) * userHeadbobScale * bobWeight
                     : 0f;
 
                 cameraTransform.localPosition = new Vector3(
@@ -444,14 +674,18 @@ namespace Canal420.Player
                 shakeRoll = (Mathf.PerlinNoise(t * 0.8f, t * 0.4f) - 0.5f) * 2f * shakeIntensity * 1.15f * damper;
             }
 
-            float finalPitch = Mathf.Clamp(currentPitch + externalPitchOffset + chemicalPitchOffset + shakePitch, -88f, 88f);
-            float finalRoll = currentStepRoll + externalRollOffset + ambientRollOffset + chemicalRollOffset + shakeRoll;
+            float finalPitch = Mathf.Clamp(currentPitch + externalPitchOffset + chemicalPitchOffset + vertigoPitchOffset + shakePitch, -88f, 88f);
+            float finalRoll = currentStepRoll + externalRollOffset + ambientRollOffset + chemicalRollOffset + vertigoRollOffset + shakeRoll;
 
             cameraTransform.localRotation = Quaternion.Euler(finalPitch, shakeYaw, finalRoll);
 
             if (playerCamera != null)
             {
-                float desiredFov = Mathf.Clamp(baseFieldOfView + externalFovOffset + ambientFovOffset + chemicalFovOffset + recoilFovOffset, 34f, 82f);
+                float desiredFov = Mathf.Clamp(
+                    baseFieldOfView + externalFovOffset + ambientFovOffset + chemicalFovOffset + recoilFovOffset + zoomFovOffset + vertigoFovOffset,
+                    30f,
+                    92f
+                );
                 playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, desiredFov, Time.deltaTime * 12f);
             }
         }
@@ -620,7 +854,8 @@ namespace Canal420.Player
                 delta += Gamepad.current.rightStick.ReadValue() * (gamepadSensitivity * Time.deltaTime);
             }
 
-            return delta;
+            float zoomSensMult = Mathf.Lerp(1f, zoomSensitivityMultiplier, zoomBlend01);
+            return delta * (userSensitivityScale * zoomSensMult);
         }
 
         /// <summary>
@@ -630,11 +865,33 @@ namespace Canal420.Player
         {
             if (isDepressantActive)
             {
-                return depressantMoveSpeed;
+                return depressantMoveSpeed * Mathf.Lerp(1f, crouchSpeedMultiplier, crouchBlend01);
             }
 
             float baseSpeed = Mathf.Lerp(normalMoveSpeed, activatingDrugMoveSpeed, stimulantSpeedBlend);
-            return baseSpeed * chemicalSpeedMultiplier;
+            float speed = baseSpeed * chemicalSpeedMultiplier;
+            if (isCrouching || crouchBlend01 > 0.001f)
+            {
+                speed *= Mathf.Lerp(1f, crouchSpeedMultiplier, crouchBlend01);
+            }
+            if (isSprinting || sprintBlend01 > 0.001f)
+            {
+                speed *= Mathf.Lerp(1f, sprintSpeedMultiplier, sprintBlend01);
+            }
+            return speed;
+        }
+
+        public void SetRuntimePreferences(float sensitivity, bool invertY, float fov, float headbobScale)
+        {
+            userSensitivityScale = Mathf.Clamp(sensitivity, 0.25f, 3.0f);
+            invertLookY = invertY;
+            baseFieldOfView = Mathf.Clamp(fov, 50f, 85f);
+            userHeadbobScale = Mathf.Clamp(headbobScale, 0f, 1.5f);
+        }
+
+        public void SetChemicalVertigo(float intensity01)
+        {
+            chemicalVertigo01 = Mathf.Clamp01(intensity01);
         }
 
         public void SetDepressantEffect(bool active)
@@ -701,6 +958,11 @@ namespace Canal420.Player
             chemicalPitchOffset = 0f;
             chemicalRollOffset = 0f;
             chemicalFovOffset = 0f;
+            chemicalVertigo01 = 0f;
+            vertigoPitchOffset = 0f;
+            vertigoRollOffset = 0f;
+            vertigoFovOffset = 0f;
+            vertigoLookDrag01 = 0f;
         }
 
         public void TriggerCameraShake(float intensityDegrees = 2.2f, float duration = 0.35f)
@@ -748,6 +1010,12 @@ namespace Canal420.Player
             shakeDuration = 0.05f;
             shakeIntensity = 0f;
             recoilFovOffset = 0f;
+            isZooming = false;
+            zoomBlend01 = 0f;
+            zoomFovOffset = 0f;
+            isSprinting = false;
+            sprintBlend01 = 0f;
+            sprintExertionTimer = 0f;
             bobWeight = 0f;
             currentStepRoll = 0f;
             yawVelocity = 0f;
@@ -758,6 +1026,33 @@ namespace Canal420.Player
             ambientFovOffset = 0f;
             ResetChemicalEffectsImmediate();
             ResetPostureAndFovOffsets(snap: true);
+        }
+
+        public void ResetCrouchImmediate()
+        {
+            wantsCrouch = false;
+            isCrouching = false;
+            crouchBlend01 = 0f;
+            currentCapsuleHeight = standingControllerHeight;
+            if (characterController != null)
+            {
+                characterController.height = standingControllerHeight;
+                characterController.center = standingControllerCenter;
+            }
+            if (!isRestrictedLook)
+            {
+                activeBaseCameraHeight = standingCameraLocalPos.y;
+                smoothedBaseEyeHeight = isDepressantActive
+                    ? (standingCameraLocalPos.y - depressantCameraDrop)
+                    : standingCameraLocalPos.y;
+                if (cameraTransform != null)
+                {
+                    cameraTransform.localPosition = new Vector3(
+                        standingCameraLocalPos.x,
+                        smoothedBaseEyeHeight,
+                        standingCameraLocalPos.z);
+                }
+            }
         }
 
         public void SetCharacterControllerEnabledForCutscene(bool enabled)
@@ -901,6 +1196,21 @@ namespace Canal420.Player
             canMove = false;
             canLook = false;
             isRestrictedLook = true;
+            wantsCrouch = false;
+            isCrouching = false;
+            crouchBlend01 = 0f;
+            isZooming = false;
+            zoomBlend01 = 0f;
+            zoomFovOffset = 0f;
+            isSprinting = false;
+            sprintBlend01 = 0f;
+            sprintExertionTimer = 0f;
+            currentCapsuleHeight = standingControllerHeight;
+            if (characterController != null)
+            {
+                characterController.height = standingControllerHeight;
+                characterController.center = standingControllerCenter;
+            }
             currentHorizontalVelocity = Vector2.zero;
             horizontalVelocityRef = Vector2.zero;
             verticalVelocity = 0f;
@@ -998,6 +1308,18 @@ namespace Canal420.Player
             canMove = false;
             canLook = true;
             isRestrictedLook = true;
+            wantsCrouch = false;
+            isCrouching = false;
+            crouchBlend01 = 0f;
+            isSprinting = false;
+            sprintBlend01 = 0f;
+            sprintExertionTimer = 0f;
+            currentCapsuleHeight = standingControllerHeight;
+            if (characterController != null)
+            {
+                characterController.height = standingControllerHeight;
+                characterController.center = standingControllerCenter;
+            }
 
             currentHorizontalVelocity = Vector2.zero;
             horizontalVelocityRef = Vector2.zero;
@@ -1153,6 +1475,18 @@ namespace Canal420.Player
             stepCyclePhase = Mathf.PI * 0.92f;
             bobWeight = 0f;
             currentStepRoll = 0f;
+            wantsCrouch = false;
+            isCrouching = false;
+            crouchBlend01 = 0f;
+            isZooming = false;
+            zoomBlend01 = 0f;
+            zoomFovOffset = 0f;
+            isSprinting = false;
+            sprintBlend01 = 0f;
+            sprintExertionTimer = 0f;
+            currentCapsuleHeight = standingControllerHeight;
+            characterController.height = standingControllerHeight;
+            characterController.center = standingControllerCenter;
 
             if (cameraTransform != null)
             {

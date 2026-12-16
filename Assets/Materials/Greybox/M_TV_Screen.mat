@@ -90,7 +90,7 @@ Material:
     - _BumpScale: 1
     - _CRTActive: 0
     - _CRTApertureStrength: 0.06
-    - _CRTBezelCurvature: 0.032
+    - _CRTBezelCurvature: 0.018
     - _CRTGlareStrength: 0.06
     - _CRTGrainAmount: 0.048
     - _CRTHumBarCenter: 0.5

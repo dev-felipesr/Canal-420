@@ -41,7 +41,11 @@ namespace Canal420.Events
         private bool hasUnrestoredFlashlightBlackout = false;
 
         public bool HasTriggered => hasTriggered;
+        public bool IsArmed => isArmed;
+        public bool IsRetreating => isRetreating;
         public float EyeHeightOffset => eyeHeightOffset;
+        public Vector3 PeekWorldPosition => peekPoint != null ? peekPoint.position : transform.position;
+        public Vector3 CurrentFigureWorldPosition => silhouetteObject != null ? silhouetteObject.transform.position : PeekWorldPosition;
 
         private void Awake()
         {
@@ -119,21 +123,14 @@ namespace Canal420.Events
 
         private void OnDisable()
         {
-            StopAllCoroutines();
-            RestorePulsedLightsIfNeeded();
-            SetCorridorSputterSuppressed(false);
-            isRetreating = false;
+            DisarmAndHide();
         }
 
         public void ArmWatcher()
         {
-            if (silhouetteObject == null || peekPoint == null) return;
+            if (hasTriggered || isArmed || isRetreating || !isActiveAndEnabled ||
+                silhouetteObject == null || peekPoint == null) return;
 
-            StopAllCoroutines();
-            RestorePulsedLightsIfNeeded();
-            SetCorridorSputterSuppressed(false);
-            hasTriggered = false;
-            isRetreating = false;
             isArmed = true;
             gazeTimer = 0f;
             armedElapsed = 0f;
@@ -146,6 +143,13 @@ namespace Canal420.Events
             if (spasmAnim != null) spasmAnim.SetMode(SpasmAnimMode.LurkPeek);
         }
 
+        public void ResetForDay()
+        {
+            DisarmAndHide();
+            hasTriggered = false;
+            armedElapsed = 0f;
+        }
+
         public void DisarmAndHide()
         {
             StopAllCoroutines();
@@ -154,7 +158,11 @@ namespace Canal420.Events
             isArmed = false;
             isRetreating = false;
             gazeTimer = 0f;
-            if (spasmAnim != null) spasmAnim.SetMode(SpasmAnimMode.Idle);
+            if (spasmAnim != null)
+            {
+                spasmAnim.ResetPose();
+                spasmAnim.SetMode(SpasmAnimMode.Idle);
+            }
             if (silhouetteObject != null) silhouetteObject.SetActive(false);
         }
 
@@ -163,7 +171,7 @@ namespace Canal420.Events
             if (!isArmed || isRetreating || hasTriggered || silhouetteObject == null)
                 return;
 
-            if (ObjectiveHUD.IsBlockingModalOpen ||
+            if (ObjectiveHUD.IsGameplayInputSuppressed ||
                 (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded)))
             {
                 gazeTimer = 0f;
@@ -299,6 +307,11 @@ namespace Canal420.Events
             bool triggeredDarkBlackout = false;
             while (elapsed < dur)
             {
+                if (ObjectiveHUD.IsGameplayInputSuppressed)
+                {
+                    yield return null;
+                    continue;
+                }
                 elapsed += Time.deltaTime;
                 float u = Mathf.Clamp01(elapsed / dur);
                 float eased = Mathf.SmoothStep(0f, 1f, u);
@@ -328,7 +341,7 @@ namespace Canal420.Events
 
             if (triggeredDarkBlackout)
             {
-                yield return new WaitForSeconds(0.22f);
+                yield return NarrativeTime.Wait(0.22f);
             }
 
             RestorePulsedLightsIfNeeded();

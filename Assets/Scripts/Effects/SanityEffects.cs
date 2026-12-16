@@ -28,35 +28,35 @@ namespace Canal420.Effects
         [SerializeField] private float stateTransitionSpeed = 2.0f;
 
         [Header("Dia 1: Burnout (Natural, Sombrio e Nítido)")]
-        [SerializeField] private float burnoutSaturation = -14f;
-        [SerializeField] private Color burnoutColorFilter = new Color(0.992f, 0.988f, 0.982f, 1f);
-        [SerializeField] private float burnoutExposure = 0.02f;
-        [SerializeField] private float burnoutVignette = 0.26f;
-        [SerializeField] private float burnoutContrast = 9f;
-        [SerializeField] private float burnoutFilmGrain = 0.17f;
-        [SerializeField] private float burnoutShadowLift = 0.0012f;
-        [SerializeField] private float burnoutBloom = 0.14f;
+        [SerializeField] private float burnoutSaturation = -9f;
+        [SerializeField] private Color burnoutColorFilter = new Color(1.0f, 0.983f, 0.955f, 1f);
+        [SerializeField] private float burnoutExposure = DuskExposure;
+        [SerializeField] private float burnoutVignette = 0.23f;
+        [SerializeField] private float burnoutContrast = DuskContrast;
+        [SerializeField] private float burnoutFilmGrain = 0.16f;
+        [SerializeField] private float burnoutShadowLift = 0.00135f;
+        [SerializeField] private float burnoutBloom = 0.140f;
 
         [Header("Dia 2: Substâncias Depressoras (Penumbra Opressiva Natural)")]
-        [SerializeField] private float depressantSaturation = -22f;
-        [SerializeField] private Color depressantColorFilter = new Color(0.972f, 0.974f, 0.978f, 1f);
+        [SerializeField] private float depressantSaturation = -21f;
+        [SerializeField] private Color depressantColorFilter = new Color(0.923f, 0.987f, 0.975f, 1f);
         [SerializeField] private float depressantExposure = -0.02f;
         [SerializeField] private float depressantVignette = 0.35f;
         [SerializeField] private float depressantBaseChromatic = 0.07f;
-        [SerializeField] private float depressantContrast = 11f;
-        [SerializeField] private float depressantFilmGrain = 0.24f;
-        [SerializeField] private float depressantShadowLift = 0.0016f;
-        [SerializeField] private float depressantBloom = 0.16f;
+        [SerializeField] private float depressantContrast = SedatedContrast;
+        [SerializeField] private float depressantFilmGrain = 0.17f;
+        [SerializeField] private float depressantShadowLift = 0.00175f;
+        [SerializeField] private float depressantBloom = 0.155f;
 
         [Header("Dia 3: Apagão e Substâncias Perturbadoras (Oscilação com Mathf.Sin)")]
-        [SerializeField] private float hallucinogenSaturation = -31f;
-        [SerializeField] private Color hallucinogenColorFilter = new Color(0.946f, 0.948f, 0.958f, 1f);
-        [SerializeField] private float hallucinogenExposure = -0.05f;
-        [SerializeField] private float hallucinogenVignette = 0.42f;
-        [SerializeField] private float hallucinogenContrast = 13.5f;
-        [SerializeField] private float hallucinogenFilmGrain = 0.30f;
-        [SerializeField] private float hallucinogenShadowLift = 0.0018f;
-        [SerializeField] private float hallucinogenBloom = 0.16f;
+        [SerializeField] private float hallucinogenSaturation = -26f;
+        [SerializeField] private Color hallucinogenColorFilter = new Color(0.913f, 0.952f, 0.965f, 1f);
+        [SerializeField] private float hallucinogenExposure = -0.02f;
+        [SerializeField] private float hallucinogenVignette = 0.36f;
+        [SerializeField] private float hallucinogenContrast = BlackoutContrast;
+        [SerializeField] private float hallucinogenFilmGrain = 0.19f;
+        [SerializeField] private float hallucinogenShadowLift = 0.00245f;
+        [SerializeField] private float hallucinogenBloom = 0.125f;
         [Tooltip("Frequência da onda senoidal de Chromatic Aberration.")]
         [SerializeField] private float chromaticWaveFrequency = 1.55f;
         [Tooltip("Intensidade mínima e máxima da Chromatic Aberration no Dia 3 (0 a 1).")]
@@ -67,14 +67,14 @@ namespace Canal420.Effects
         [SerializeField] private Vector2 lensDistortionMinMax = new Vector2(-0.30f, 0.12f);
 
         [Header("Dia 4: Prelúdio Melancólico (Quarto das Filhas)")]
-        [SerializeField] private float preludeSaturation = -28f;
-        [SerializeField] private Color preludeColorFilter = new Color(0.958f, 0.962f, 0.968f, 1f);
-        [SerializeField] private float preludeExposure = -0.01f;
-        [SerializeField] private float preludeVignette = 0.34f;
-        [SerializeField] private float preludeContrast = 11f;
-        [SerializeField] private float preludeFilmGrain = 0.20f;
-        [SerializeField] private float preludeShadowLift = 0.0014f;
-        [SerializeField] private float preludeBloom = 0.14f;
+        [SerializeField] private float preludeSaturation = -23f;
+        [SerializeField] private Color preludeColorFilter = new Color(0.902f, 0.975f, 0.987f, 1f);
+        [SerializeField] private float preludeExposure = 0.08f;
+        [SerializeField] private float preludeVignette = 0.21f;
+        [SerializeField] private float preludeContrast = DawnContrast;
+        [SerializeField] private float preludeFilmGrain = 0.095f;
+        [SerializeField] private float preludeShadowLift = 0.00185f;
+        [SerializeField] private float preludeBloom = 0.105f;
         private ChromaticAberration chromaticAberration;
         private LensDistortion lensDistortion;
         private Vignette vignette;
@@ -82,8 +82,24 @@ namespace Canal420.Effects
         private FilmGrain filmGrain;
         private LiftGammaGain liftGammaGain;
         private ShadowsMidtonesHighlights shadowsMidtonesHighlights;
+        // One neutral optical lens response for preview and runtime. Only genuine HDR emitter
+        // cores (filaments, opal hotspots, CRT phosphor peaks, LEDs) cross threshold 1.28;
+        // tint stays neutral white so cool fluorescents and warm tungsten keep their real spectrum.
+        public static void ConfigureOpticalBloom(Bloom lens)
+        {
+            lens.active = true;
+            lens.threshold.Override(1.28f);
+            lens.scatter.Override(0.58f);
+            lens.clamp.Override(5.2f);
+            lens.tint.Override(Color.white);
+            lens.highQualityFiltering.Override(true);
+        }
+
         private Bloom bloom;
         private Tonemapping tonemapping;
+        private MotionBlur motionBlur;
+        private SplitToning splitToning;
+        private WhiteBalance whiteBalance;
 
         private float currentSaturation;
         private Color currentColorFilter = Color.white;
@@ -95,9 +111,23 @@ namespace Canal420.Effects
         private float currentBloom = 0.14f;
         private float hallucinogenBlend;
         private float baselineChromatic;
+        private float currentMotionBlur;
+        private Color currentSplitShadows = new Color(0.5f, 0.5f, 0.5f, 1f);
+        private Color currentSplitHighlights = new Color(0.5f, 0.5f, 0.5f, 1f);
+        private float currentSplitBalance;
+        private float currentTemperature;
+        private float currentTint;
 
         private float userBrightnessNormalized = 0.5f;
-        private float userExposureOffsetEV = 0f;
+        // URP applies contrast around middle grey in LogC before LiftGammaGain.
+        // Keep a shallow toe so the first steps of indirect light survive the grade.
+        public const float DuskContrast = 2.25f;
+        public const float SedatedContrast = 2.75f;
+        public const float BlackoutContrast = 2.0f;
+        public const float DawnContrast = 1.5f;
+        public const float DuskExposure = 0.04f;
+        public const float ReferenceExposureEV = 1.25f;
+        private float userExposureOffsetEV = ReferenceExposureEV;
         private float qualityFilmGrainScale = 1f;
         private bool brightShadowsEnabled = false;
 
@@ -159,6 +189,7 @@ namespace Canal420.Effects
                 camData = cam.gameObject.AddComponent<UniversalAdditionalCameraData>();
             }
             camData.renderPostProcessing = true;
+            camData.requiresDepthOption = CameraOverrideOption.On;
             camData.volumeLayerMask = ~0;
         }
 
@@ -252,9 +283,7 @@ namespace Canal420.Effects
             {
                 bloom = runtimeProfile.Add<Bloom>(true);
             }
-            bloom.active = true;
-            bloom.threshold.Override(1.18f);
-            bloom.scatter.Override(0.42f);
+            ConfigureOpticalBloom(bloom);
 
             if (!runtimeProfile.TryGet(out tonemapping))
             {
@@ -262,6 +291,28 @@ namespace Canal420.Effects
             }
             tonemapping.active = true;
             tonemapping.mode.Override(TonemappingMode.Neutral);
+
+            if (!runtimeProfile.TryGet(out motionBlur))
+            {
+                motionBlur = runtimeProfile.Add<MotionBlur>(true);
+            }
+            motionBlur.active = false;
+            motionBlur.mode.Override(MotionBlurMode.CameraOnly);
+            motionBlur.quality.Override(MotionBlurQuality.Medium);
+            motionBlur.clamp.Override(0.045f);
+            motionBlur.intensity.Override(0f);
+
+            if (!runtimeProfile.TryGet(out splitToning))
+            {
+                splitToning = runtimeProfile.Add<SplitToning>(true);
+            }
+            splitToning.active = true;
+
+            if (!runtimeProfile.TryGet(out whiteBalance))
+            {
+                whiteBalance = runtimeProfile.Add<WhiteBalance>(true);
+            }
+            whiteBalance.active = true;
         }
 
         private void Update()
@@ -311,6 +362,15 @@ namespace Canal420.Effects
                 out float targetLift,
                 out float targetBloom
             );
+            GetExpandedPostTargets(
+                currentState,
+                out float targetMotionBlur,
+                out Color targetSplitShadows,
+                out Color targetSplitHighlights,
+                out float targetSplitBalance,
+                out float targetTemp,
+                out float targetTint
+            );
 
             float dt = Time.deltaTime * stateTransitionSpeed;
             currentSaturation = Mathf.Lerp(currentSaturation, targetSat, dt);
@@ -323,6 +383,12 @@ namespace Canal420.Effects
             currentBloom = Mathf.Lerp(currentBloom, targetBloom, dt);
             baselineChromatic = Mathf.Lerp(baselineChromatic, targetBaseChrom, dt);
             hallucinogenBlend = Mathf.Lerp(hallucinogenBlend, targetHallucinogenWeight, dt);
+            currentMotionBlur = Mathf.Lerp(currentMotionBlur, targetMotionBlur, dt);
+            currentSplitShadows = Color.Lerp(currentSplitShadows, targetSplitShadows, dt);
+            currentSplitHighlights = Color.Lerp(currentSplitHighlights, targetSplitHighlights, dt);
+            currentSplitBalance = Mathf.Lerp(currentSplitBalance, targetSplitBalance, dt);
+            currentTemperature = Mathf.Lerp(currentTemperature, targetTemp, dt);
+            currentTint = Mathf.Lerp(currentTint, targetTint, dt);
 
             bool transitionSettled =
                 Mathf.Abs(currentSaturation - targetSat) <= 0.01f &&
@@ -336,7 +402,11 @@ namespace Canal420.Effects
                 Mathf.Abs(currentShadowLift - targetLift) <= 0.0001f &&
                 Mathf.Abs(currentBloom - targetBloom) <= 0.0005f &&
                 Mathf.Abs(baselineChromatic - targetBaseChrom) <= 0.0005f &&
-                Mathf.Abs(hallucinogenBlend - targetHallucinogenWeight) <= 0.0005f;
+                Mathf.Abs(hallucinogenBlend - targetHallucinogenWeight) <= 0.0005f &&
+                Mathf.Abs(currentMotionBlur - targetMotionBlur) <= 0.0005f &&
+                Mathf.Abs(currentSplitBalance - targetSplitBalance) <= 0.05f &&
+                Mathf.Abs(currentTemperature - targetTemp) <= 0.05f &&
+                Mathf.Abs(currentTint - targetTint) <= 0.05f;
 
             if (transitionSettled)
             {
@@ -350,6 +420,12 @@ namespace Canal420.Effects
                 currentBloom = targetBloom;
                 baselineChromatic = targetBaseChrom;
                 hallucinogenBlend = targetHallucinogenWeight;
+                currentMotionBlur = targetMotionBlur;
+                currentSplitShadows = targetSplitShadows;
+                currentSplitHighlights = targetSplitHighlights;
+                currentSplitBalance = targetSplitBalance;
+                currentTemperature = targetTemp;
+                currentTint = targetTint;
             }
 
             ApplyEffectsToVolume();
@@ -442,9 +518,9 @@ namespace Canal420.Effects
                 float brightnessLiftRelief = (userBrightnessNormalized - 0.5f) * 0.0020f;
                 float brightShadowLift = brightShadowsEnabled ? 0.0038f : 0f;
                 float maxLift = brightShadowsEnabled ? 0.0085f : 0.0050f;
-                float safeLift = Mathf.Clamp(currentShadowLift + brightnessLiftRelief + brightShadowLift + (spikeWeight * 0.0008f), 0.0004f, maxLift);
+                float safeLift = Mathf.Clamp(currentShadowLift + brightnessLiftRelief + brightShadowLift + (spikeWeight * 0.0008f), 0.0008f, maxLift);
                 liftGammaGain.lift.Override(new Vector4(1f, 1f, 1f, safeLift));
-                liftGammaGain.gamma.Override(new Vector4(1f, 1f, 1f, -0.01f * spikeWeight));
+                liftGammaGain.gamma.Override(new Vector4(1f, 1f, 1f, -0.004f * spikeWeight));
                 liftGammaGain.gain.Override(new Vector4(1f, 1f, 1f, 0f));
             }
 
@@ -463,7 +539,8 @@ namespace Canal420.Effects
 
             if (bloom != null)
             {
-                bloom.intensity.Override(Mathf.Clamp(currentBloom + (spikeWeight * 0.10f), 0.08f, 0.38f));
+                float reboundHalation = reb * (0.014f + 0.014f * rebPulse);
+                bloom.intensity.Override(Mathf.Clamp(currentBloom + reboundHalation + (spikeWeight * 0.036f), 0.08f, 0.19f));
             }
 
             if (filmGrain != null)
@@ -472,6 +549,36 @@ namespace Canal420.Effects
                 float finalGrain = Mathf.Clamp01((currentFilmGrain + chemGrainDelta + (currentProximityDread * 0.15f) + (spikeWeight * 0.24f)) * qualityFilmGrainScale);
                 filmGrain.active = qualityFilmGrainScale > 0.01f;
                 filmGrain.intensity.Override(finalGrain);
+            }
+
+            if (motionBlur != null)
+            {
+                float finalMotionBlur = Mathf.Clamp(
+                    currentMotionBlur + (reb * (0.20f + 0.16f * rebPulse)) + (spikeWeight * 0.18f) - (stabCalm * 0.08f),
+                    0f, 0.40f);
+                motionBlur.active = finalMotionBlur > 0.005f;
+                motionBlur.mode.Override(MotionBlurMode.CameraOnly);
+                motionBlur.quality.Override(MotionBlurQuality.Medium);
+                motionBlur.clamp.Override(0.045f);
+                motionBlur.intensity.Override(finalMotionBlur);
+            }
+
+            if (splitToning != null)
+            {
+                Color finalSplitShadows = brightShadowsEnabled
+                    ? Color.Lerp(currentSplitShadows, Color.grey, 0.50f)
+                    : currentSplitShadows;
+                splitToning.active = true;
+                splitToning.shadows.Override(finalSplitShadows);
+                splitToning.highlights.Override(currentSplitHighlights);
+                splitToning.balance.Override(Mathf.Clamp(currentSplitBalance, -100f, 100f));
+            }
+
+            if (whiteBalance != null)
+            {
+                whiteBalance.active = true;
+                whiteBalance.temperature.Override(Mathf.Clamp(currentTemperature, -25f, 25f));
+                whiteBalance.tint.Override(Mathf.Clamp(currentTint + (spikeWeight * 9.0f), -20f, 20f));
             }
 
             if (cachedPlayer == null && !playerLookupAttempted)
@@ -580,6 +687,65 @@ namespace Canal420.Effects
             }
         }
 
+        private void GetExpandedPostTargets(
+            PsychologicalState state,
+            out float blurIntensity,
+            out Color splitShadows,
+            out Color splitHighlights,
+            out float splitBalance,
+            out float temperature,
+            out float tint)
+        {
+            switch (state)
+            {
+                case PsychologicalState.Day1_Burnout:
+                    blurIntensity = 0f;
+                    splitShadows = new Color(0.492f, 0.496f, 0.500f, 1f);
+                    splitHighlights = new Color(0.514f, 0.504f, 0.488f, 1f);
+                    splitBalance = -6f;
+                    temperature = 2.5f;
+                    tint = -1.2f;
+                    break;
+
+                case PsychologicalState.Day2_Depressant:
+                    blurIntensity = 0.24f;
+                    splitShadows = new Color(0.478f, 0.490f, 0.496f, 1f);
+                    splitHighlights = new Color(0.512f, 0.500f, 0.478f, 1f);
+                    splitBalance = -14f;
+                    temperature = -4.5f;
+                    tint = -5.0f;
+                    break;
+
+                case PsychologicalState.Day3_Hallucinogen:
+                    float esc = Mathf.Clamp01(day3TensionEscalation);
+                    blurIntensity = 0f;
+                    splitShadows = Color.Lerp(new Color(0.472f, 0.484f, 0.492f, 1f), new Color(0.478f, 0.470f, 0.484f, 1f), esc);
+                    splitHighlights = new Color(0.522f, 0.498f, 0.466f, 1f);
+                    splitBalance = -18f;
+                    temperature = -7.0f - (esc * 4.0f);
+                    tint = -4.0f;
+                    break;
+
+                case PsychologicalState.Day4_MelancholicPrelude:
+                    blurIntensity = 0f;
+                    splitShadows = new Color(0.485f, 0.492f, 0.502f, 1f);
+                    splitHighlights = new Color(0.506f, 0.504f, 0.498f, 1f);
+                    splitBalance = -8f;
+                    temperature = -5.0f;
+                    tint = -1.0f;
+                    break;
+
+                default:
+                    blurIntensity = 0f;
+                    splitShadows = Color.grey;
+                    splitHighlights = Color.grey;
+                    splitBalance = 0f;
+                    temperature = 0f;
+                    tint = 0f;
+                    break;
+            }
+        }
+
         private void ApplyTargetParametersImmediate(PsychologicalState state)
         {
             GetTargetValuesForState(
@@ -594,6 +760,15 @@ namespace Canal420.Effects
                 out hallucinogenBlend,
                 out currentShadowLift,
                 out currentBloom
+            );
+            GetExpandedPostTargets(
+                state,
+                out currentMotionBlur,
+                out currentSplitShadows,
+                out currentSplitHighlights,
+                out currentSplitBalance,
+                out currentTemperature,
+                out currentTint
             );
             ApplyEffectsToVolume();
         }
@@ -697,11 +872,11 @@ namespace Canal420.Effects
             userBrightnessNormalized = Mathf.Clamp(normalized01, 0f, 1.00f);
             if (userBrightnessNormalized < 0.5f)
             {
-                userExposureOffsetEV = Mathf.Lerp(-0.80f, 0f, userBrightnessNormalized / 0.5f);
+                userExposureOffsetEV = Mathf.Lerp(-0.80f, ReferenceExposureEV, userBrightnessNormalized / 0.5f);
             }
             else
             {
-                userExposureOffsetEV = Mathf.Lerp(0f, 1.85f, (userBrightnessNormalized - 0.5f) / 0.5f);
+                userExposureOffsetEV = Mathf.Lerp(ReferenceExposureEV, 1.85f, (userBrightnessNormalized - 0.5f) / 0.5f);
             }
 
             if (applyImmediately)

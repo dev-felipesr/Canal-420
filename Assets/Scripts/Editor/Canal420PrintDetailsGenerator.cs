@@ -41,6 +41,7 @@ namespace Canal420.EditorTools
         public Material fridgeBillNotice;
         public Material newspaper1994;
         public Material mailEnvelope;
+        public Material santosBay, santosPort;
         public Material childDrawingHouse;
         public Material childDrawingFamily;
         public Material frameFamily1;
@@ -49,6 +50,7 @@ namespace Canal420.EditorTools
         public Material frameCorrupted2;
         public Material frameMargaretNormal;
         public Material frameMargaretCorrupted;
+        public Material agedVanityMirror;
         public Material clearGlass;
         public Material frostedGlass;
         public Mesh labelCylinderSleeveMesh;
@@ -132,6 +134,8 @@ namespace Canal420.EditorTools
             Texture2D texBill = SavePng("Tex_Aviso_Conta", BuildFridgeBillTexture());
             Texture2D texNews = SavePng("Tex_Jornal_Baixada_1994", BuildNewspaperTexture());
             Texture2D texEnv = SavePng("Tex_Envelope_Carta", BuildEnvelopeTexture());
+            Texture2D bay = SavePng("Tex_Gravura_Baia", BuildSantosPrint(false));
+            Texture2D port = SavePng("Tex_Gravura_Porto", BuildSantosPrint(true));
             Texture2D texHouse = SavePng("Tex_Desenho_Casa", BuildChildHouseDrawing());
             Texture2D texFamilyDraw = SavePng("Tex_Desenho_Familia", BuildChildFamilyDrawing());
 
@@ -141,6 +145,7 @@ namespace Canal420.EditorTools
             Texture2D texDist2 = SavePng("Tex_Quadro_Distorcido_2", BuildBeachLandscapeArt(corrupted: true));
             Texture2D texMargNorm = SavePng("Tex_Quadro_Margaret_Normal", BuildMargaretPortraitArt(corrupted: false));
             Texture2D texMargCorr = SavePng("Tex_Quadro_Margaret_Corrupted", BuildMargaretPortraitArt(corrupted: true));
+            Texture2D texAgedMirror = SavePng("Tex_Espelho_Envelhecido", BuildAgedVanityMirrorBacking());
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
@@ -177,6 +182,8 @@ namespace Canal420.EditorTools
                 fridgeBillNotice = CreatePrintedMat(urpLit, "M_Print_Aviso_Conta", texBill, 0.12f),
                 newspaper1994 = CreatePrintedMat(urpLit, "M_Print_Jornal_Baixada", texNews, 0.08f),
                 mailEnvelope = CreatePrintedMat(urpLit, "M_Print_Envelope", texEnv, 0.12f),
+                santosBay = CreatePrintedMat(urpLit, "M_Print_Baia", bay, 0.09f),
+                santosPort = CreatePrintedMat(urpLit, "M_Print_Porto", port, 0.09f),
                 childDrawingHouse = CreatePrintedMat(urpLit, "M_Print_Desenho_Casa", texHouse, 0.08f),
                 childDrawingFamily = CreatePrintedMat(urpLit, "M_Print_Desenho_Familia", texFamilyDraw, 0.08f),
                 frameFamily1 = CreatePrintedMat(urpLit, "M_Art_Quadro_Familia_1", texFam1, 0.24f),
@@ -185,6 +192,7 @@ namespace Canal420.EditorTools
                 frameCorrupted2 = CreatePrintedMat(urpLit, "M_Art_Quadro_Distorcido_2", texDist2, 0.30f),
                 frameMargaretNormal = CreatePrintedMat(urpLit, "M_Art_Quadro_Margaret_Normal", texMargNorm, 0.24f),
                 frameMargaretCorrupted = CreatePrintedMat(urpLit, "M_Art_Quadro_Margaret_Corrupted", texMargCorr, 0.30f),
+                agedVanityMirror = CreatePrintedMat(urpLit, "M_Print_Espelho_Envelhecido", texAgedMirror, 0.78f, metallic: 0.38f),
                 clearGlass = CreateTransparentGlassMat(urpLit, "M_Clear_Glass", new Color(0.84f, 0.90f, 0.92f, 0.22f), smoothness: 0.90f, metallic: 0.05f),
                 frostedGlass = CreateTransparentGlassMat(urpLit, "M_Frosted_Glass", new Color(0.86f, 0.89f, 0.90f, 0.45f), smoothness: 0.55f, metallic: 0.0f),
                 labelCylinderSleeveMesh = GetOrCreateLabelCylinderSleeveMesh()
@@ -333,11 +341,13 @@ namespace Canal420.EditorTools
             mat.DisableKeyword("_OCCLUSIONMAP");
             mat.DisableKeyword("_EMISSION");
             mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            // Match URP Lit's Preserve Specular Lighting for both fresh and reimported glass.
+            mat.EnableKeyword("_ALPHAPREMULTIPLY_ON");
 
             if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
             if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
-            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            if (mat.HasProperty("_BlendModePreserveSpecular")) mat.SetFloat("_BlendModePreserveSpecular", 1f);
+            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)BlendMode.One);
             if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
             if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
             mat.SetOverrideTag("RenderType", "Transparent");
@@ -447,7 +457,8 @@ namespace Canal420.EditorTools
             Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
             if (existing != null)
             {
-                existing.Clear();
+                // Discard old vertex streams (notably tangents) before replacing a generated mesh.
+                existing.Clear(false);
                 existing.vertices = generated.vertices;
                 existing.triangles = generated.triangles;
                 existing.uv = generated.uv;
@@ -1186,6 +1197,67 @@ namespace Canal420.EditorTools
             c.DrawRectOutline(310, 174, 166, 46, 3, RedMuted90s);
             c.DrawCenteredText(393, 189, "VENCIDO", 2, RedMuted90s);
             c.ApplyDirtyPaperPatina(seed: 8306, grainAmount: 0.055f, edgeGrime: 0.20f, foldYNorm: -1f);
+            return c;
+        }
+
+        // Gravuras em duas tintas sobre papel envelhecido. Coordenadas em pixels a partir do topo.
+        private static PixelCanvas BuildSantosPrint(bool port)
+        {
+            var c = new PixelCanvas(512, 288, PaperAged);
+            var rng = new System.Random(port ? 9510 : 9410);
+            Color32 ink = ClampCol(42, 67, 73);
+            Color32 ochre = ClampCol(201, 126, 77);
+            int sun = port ? 134 : 341;
+            c.FillGradientRect(0, 0, 512, 160, port ? BlueMuted90s : TealMuted90s, PaperAged);
+            c.FillCircle(sun, 105, 42, ochre);
+            for (int i = 0; i < 42; ++i)
+                c.FillRect(rng.Next(512), rng.Next(20, 138), rng.Next(8, 89), 1, PaperCream);
+
+            for (int x = 0; x < 512; ++x)
+            {
+                float t = (port ? 512 - x : x) / 512f;
+                int h = (int)(61f * Mathf.Pow(1f - t, 2f) + 16f * Mathf.PerlinNoise(t * 14f, 4f)
+                    + 7f * Mathf.Sin(t * 31f) + 4f * Mathf.Sin(t * 57f));
+                c.FillRect(x, 157 - h, 1, h + 4, BlueMuted90s);
+                int edge = (int)(h * 0.65f + 5f * Mathf.Sin(t * 28f + 2f));
+                c.FillRect(x, 160 - edge, 1, edge + 1, ink);
+            }
+
+            c.FillGradientRect(0, 160, 512, 128, GreenMuted90s, ink);
+            for (int i = 0; i < 620; ++i)
+            {
+                int x = rng.Next(512), y = rng.Next(161, 286);
+                Color32 color = Mathf.Abs(x - sun) < rng.Next(50) ? ochre : (i % 3 == 0 ? PaperAged : TealMuted90s);
+                c.FillRect(x, y, rng.Next(3, 26), 1, color);
+            }
+            if (port)
+            {
+                for (int x = 305; x < 495; x += 68)
+                {
+                    c.DrawLine(x, 85, x, 160, ink, 4);
+                    c.DrawLine(x - 40, 117, x + 20, 100, ink, 3);
+                    c.DrawLine(x - 40, 117, x, 85, ink, 1);
+                    c.DrawLine(x - 40, 117, x - 40, 140, ink, 1);
+                }
+                c.FillRect(185, 149, 44, 18, PaperCream);
+                c.FillRect(190, 138, 10, 11, ochre);
+                c.FillRect(163, 165, 157, 19, ink);
+                c.DrawTriangleFilled(320, 184, 320, 165, 344, 158, ink);
+            }
+            else
+            {
+                // Canoas sob a serra.
+                for (int i = 0; i < 2; ++i)
+                {
+                    int x = 132 + 104 * i, y = 228 - 34 * i, h = 104 - 39 * i;
+                    c.DrawTriangleFilled(x - 5, y - h, x - h / 2, y - 12, x - 5, y - 12, PaperCream);
+                    c.DrawTriangleFilled(x, y - h + 19, x, y - 12, x + h / 3, y - 12, ochre);
+                    c.DrawLine(x - 3, y - h, x - 3, y, ink, 2);
+                    c.DrawLine(x - h / 2, y, x + h / 3, y, ink, 7);
+                    c.DrawLine(x - h / 2, y, x - h / 2 - 10, y - 6, ink, 4);
+                }
+            }
+            c.ApplyDirtyPhotoPatina(0, 0, 512, 288, port ? 415 : 416, false, 0.05f, 0.19f, 0.18f);
             return c;
         }
 
@@ -2228,6 +2300,58 @@ namespace Canal420.EditorTools
         // =====================================================================
         // PIXEL CANVAS + POLÍGONOS + GIZ DE CERA + PATINA SUJA + FONTE 5x7
         // =====================================================================
+
+        private static PixelCanvas BuildAgedVanityMirrorBacking()
+        {
+            const int w = 256;
+            const int h = 256;
+            var c = new PixelCanvas(w, h, ClampCol(46, 50, 52));
+
+            // Muted pewter-silver vertical reflection gradient simulating a dim bedroom across from the vanity
+            c.FillGradientRect(0, 0, w, h, ClampCol(78, 82, 84), ClampCol(34, 36, 38));
+
+            // Subtle diagonal specular haze band typical of aged 1990s coastal dressing mirrors
+            c.FillPolygon(new[]
+            {
+                new Vector2(22f, 0f),
+                new Vector2(104f, 0f),
+                new Vector2(214f, h),
+                new Vector2(138f, h)
+            }, ClampCol(118, 122, 120), 0.16f);
+            c.FillPolygon(new[]
+            {
+                new Vector2(126f, 0f),
+                new Vector2(154f, 0f),
+                new Vector2(246f, h),
+                new Vector2(222f, h)
+            }, ClampCol(132, 134, 130), 0.11f);
+
+            // Faint warm lower-right tint echoing Margaret's bedside lamp across the room
+            c.FillRadialBlob(w * 0.78f, h * 0.62f, w * 0.42f, h * 0.48f, ClampCol(124, 108, 92), 0.18f, 1.9f);
+
+            // Coastal Santos humidity silver-backing foxing (dark desilvered spots creeping from borders & lower corners)
+            var rng = new System.Random(19940910);
+            for (int i = 0; i < 42; i++)
+            {
+                int side = i % 4;
+                float fx, fy;
+                if (side == 0) { fx = rng.Next(4, w - 4); fy = rng.Next(h - 46, h - 2); }
+                else if (side == 1) { fx = rng.Next(2, 34); fy = rng.Next(8, h - 8); }
+                else if (side == 2) { fx = rng.Next(w - 34, w - 2); fy = rng.Next(8, h - 8); }
+                else { fx = rng.Next(8, w - 8); fy = rng.Next(2, 26); }
+                float rx = 6f + (float)rng.NextDouble() * 20f;
+                float ry = 6f + (float)rng.NextDouble() * 22f;
+                Color32 tarnish = (i % 3 == 0) ? ClampCol(26, 24, 22) : ClampCol(38, 36, 32);
+                c.FillRadialBlob(fx, fy, rx, ry, tarnish, 0.34f + (float)rng.NextDouble() * 0.28f, 1.5f);
+            }
+
+            // Delicate beveled glass inner highlight edge
+            c.DrawRectOutline(6, 6, w - 12, h - 12, 2, ClampCol(136, 140, 138));
+            c.DrawRectOutline(0, 0, w, h, 5, ClampCol(26, 26, 28));
+
+            c.ApplyDirtyPhotoPatina(4, 4, w - 8, h - 8, seed: 42050, corrupted: false, grainAmount: 0.020f, dampAmount: 0.46f, vignetteAmount: 0.32f);
+            return c;
+        }
 
         private sealed class PixelCanvas
         {

@@ -17,6 +17,17 @@ using Canal420.UI;
 
 namespace Canal420.EditorTools
 {
+    internal sealed class Canal420ProcessGameScene : UnityEditor.Build.IProcessSceneWithReport
+    {
+        public int callbackOrder => -100;
+
+        public void OnProcessScene(Scene scene, UnityEditor.Build.Reporting.BuildReport report)
+        {
+            if (scene.path == "Assets/Scenes/SampleScene.unity")
+                Canal420GreyboxBuilder.PrepareGameGeometry(scene);
+        }
+    }
+
     [InitializeOnLoad]
     public static partial class Canal420GreyboxBuilder
     {
@@ -66,9 +77,15 @@ namespace Canal420.EditorTools
             "Greybox_Arquitetura_v43",
             "Greybox_Arquitetura_v44",
             "Greybox_Arquitetura_v45",
-            "Greybox_Arquitetura_v46"
+            "Greybox_Arquitetura_v46",
+            "Greybox_Arquitetura_v47",
+            "Greybox_Arquitetura_v48",
+            "Greybox_Arquitetura_v49",
+            "Greybox_Arquitetura_v50",
+            "Greybox_Arquitetura_v51",
+            "Greybox_Arquitetura_v52"
         };
-        private const string VersionMarkerName = "Greybox_Arquitetura_v47";
+        private const string VersionMarkerName = "Greybox_Arquitetura_v53";
         private const string MaterialsFolder = "Assets/Materials/Greybox";
 
         private static Material activeBaseboardMaterial;
@@ -109,6 +126,28 @@ namespace Canal420.EditorTools
             public AnimatedContainerInteractable bedroomWardrobe;
             public FaucetWaterController bathroomFaucet;
             public MirrorHauntController bathroomMirrorHaunt;
+        }
+
+        private struct EnvironmentalLoreRefs
+        {
+            public InspectableObject stoveTop;
+            public InspectableObject ovenPlate;
+            public InspectableObject vcr;
+            public InspectableObject vhsNatal93;
+            public InspectableObject vhsAniv94;
+            public InspectableObject vhsNaoApagar94;
+            public InspectableObject fridgeNotes;
+            public InspectableObject mantleClock;
+        }
+
+        private struct DaughtersRoomLoreRefs
+        {
+            public InspectableObject bed1;
+            public InspectableObject bed2;
+            public InspectableObject doll;
+            public InspectableObject wallDrawing;
+            public InspectableObject musicBox;
+            public Transform boardedWindow;
         }
 
         static Canal420GreyboxBuilder()
@@ -188,7 +227,7 @@ namespace Canal420.EditorTools
                 if (stimBottleInsp != null)
                 {
                     string existingBottleDoc = new SerializedObject(stimBottleInsp).FindProperty("documentBody")?.stringValue ?? string.Empty;
-                    stimBottleDocUpdated = existingBottleDoc.Contains("rótulo borrado de suor")
+                    stimBottleDocUpdated = existingBottleDoc.Contains("DATA: --/--/--")
                         && !existingBottleDoc.Contains("Restam apenas duas");
                 }
                 bool hasPhase3Props = existingD3 != null
@@ -214,8 +253,15 @@ namespace Canal420.EditorTools
                     && AssetDatabase.LoadAssetAtPath<Mesh>($"{MeshesFolder}/Mesh_Frasco_Farmacia.asset") != null
                     && AssetDatabase.LoadAssetAtPath<Mesh>($"{MeshesFolder}/Mesh_Coberta_Infantil.asset") != null;
 
+                Transform ovenPlateTr = archTransform != null ? FindRecursive(archTransform, "Prato_Tampado_Forno", false) : null;
+                Transform rackSpotTr = archTransform != null ? FindRecursive(archTransform, "Compartimento_Rack_Interagir", false) : null;
+                BoxCollider ovenPlateCol = ovenPlateTr != null ? ovenPlateTr.GetComponent<BoxCollider>() : null;
+                BoxCollider rackSpotCol = rackSpotTr != null ? rackSpotTr.GetComponent<BoxCollider>() : null;
+                bool m4InteriorCollidersReady = ovenPlateCol != null && ovenPlateCol.enabled && !ovenPlateCol.isTrigger
+                    && rackSpotCol != null && rackSpotCol.enabled && !rackSpotCol.isTrigger;
+
                 DayManager existingDm = FindInScene(activeScene, "GameManager")?.GetComponent<DayManager>();
-                if (phase2AssetsReady && phase3SceneReady && phase4UpgradeReady && existingDm != null)
+                if (phase2AssetsReady && phase3SceneReady && phase4UpgradeReady && m4InteriorCollidersReady && existingDm != null)
                 {
                     SerializedObject dmSo = new SerializedObject(existingDm);
                     SerializedProperty tvProp = dmSo.FindProperty("tvController");
@@ -367,7 +413,13 @@ namespace Canal420.EditorTools
             if (StaticOcclusionCulling.Compute())
             {
                 EditorSceneManager.SaveOpenScenes();
-                Debug.Log($"[Canal 420] Occlusion Culling (Umbra) assado e salvo ({StaticOcclusionCulling.umbraDataSize} bytes).");
+                // The native counter can report zero before the next editor tick.
+                string path = System.IO.Path.ChangeExtension(scene.path, null) + "/OcclusionCullingData.asset";
+                var file = new System.IO.FileInfo(path);
+                if (file.Exists && file.Length > 0)
+                    Debug.Log($"[Canal 420] Occlusion Culling (Umbra) assado e salvo (arquivo de {file.Length} bytes).");
+                else
+                    Debug.LogError($"[Canal 420] Não foi possível confirmar a gravação de {path}.");
             }
             else
             {
@@ -381,8 +433,19 @@ namespace Canal420.EditorTools
             if (!scene.IsValid() || !scene.isLoaded)
                 return;
 
+            // Restos de previews de EditMode anteriores à v49. São Canvas
+            // gerados em runtime, sem referências de cena ou função no prefab.
+            foreach (GameObject preview in scene.GetRootGameObjects())
+            {
+                if ((preview.name == "HUD_Objetivos_Auto" || preview.name == "HUD_MainMenu_Auto" ||
+                    preview.name == "HUD_Configuracoes_Auto") && preview.TryGetComponent<Canvas>(out _) &&
+                    preview.TryGetComponent<UnityEngine.UI.CanvasScaler>(out _) && !PrefabUtility.IsPartOfAnyPrefab(preview))
+                    Object.DestroyImmediate(preview);
+            }
+            edgeProfiles.Clear();
             EnsureMaterialFolders();
             GreyboxPalette pal = CreateOrLoadPalette();
+            GeneratedLightCookies cookies = Canal420LightCookieGenerator.GenerateAllAndLoad();
             activeBaseboardMaterial = pal.baseboardWood;
 
             GameObject casaBase = GetOrCreateRoot(scene, "Casa_Base");
@@ -417,6 +480,16 @@ namespace Canal420.EditorTools
             DestroyAllChildren(propsDia1.transform);
             DestroyAllChildren(propsDia2.transform);
             DestroyAllChildren(propsDia3.transform);
+            // Quarto_Filhas itself survives rebuilds. Clear any standalone batches created
+            // before they were parented to the regenerated room, including disabled copies.
+            for (int i = quartoFilhas.transform.childCount - 1; i >= 0; --i)
+            {
+                Transform child = quartoFilhas.transform.GetChild(i);
+                if (child.name.StartsWith("Lote_Filhas_", System.StringComparison.Ordinal) &&
+                    child.TryGetComponent(out MeshFilter filter) && filter.sharedMesh != null &&
+                    filter.sharedMesh.name == "Mesh_" + child.name)
+                    Object.DestroyImmediate(child.gameObject);
+            }
             DestroyChildIfExists(quartoFilhas.transform, "Ambiente_QuartoFilhas_Greybox");
             DestroyChildIfExists(quartoFilhas.transform, "Luz_Fresta_Janela_Filhas");
             DestroyChildIfExists(quartoFilhas.transform, "Cube");
@@ -430,29 +503,48 @@ namespace Canal420.EditorTools
             DoorInteractable lockedCorridorDoor = SetupLockedCorridorDoor(casaBase.transform, pal);
 
             HouseContainers containers = default;
-            TVController tvController = BuildLivingRoom(archRoot.transform, casaBase.transform, pal);
-            BuildKitchen(archRoot.transform, pal, ref containers);
+            EnvironmentalLoreRefs loreRefs = default;
+            TVController tvController = BuildLivingRoom(archRoot.transform, casaBase.transform, pal, ref loreRefs, cookies.crtScreen);
+            BuildKitchen(archRoot.transform, pal, ref containers, ref loreRefs);
             BuildBathroom(archRoot.transform, pal, ref containers);
             BuildBedroom(archRoot.transform, pal, ref containers);
             BuildCorridorAndEntrance(archRoot.transform, pal);
             BuildOffice(archRoot.transform, pal);
+            CreateFramedPicture(archRoot.transform, "Gravura_Baia", new Vector3(-2.11f, 1.61f, -5.823f),
+                Quaternion.identity, pal.woodMahogany, pal.details.santosBay, landscape: true);
+            CreateFramedPicture(archRoot.transform, "Gravura_Porto", new Vector3(6.323f, 1.66f, -2.77f),
+                Quaternion.Euler(0f, -90f, 0f), pal.furnitureWood, pal.details.santosPort, landscape: true);
 
-            Light[] interiorLights = BuildInteriorLights(archRoot.transform, pal);
-            Light circuitDeskLight = BuildCircuitDeskLight(archRoot.transform);
+            Light[] interiorLights = BuildInteriorLights(archRoot.transform, pal, cookies.ceilingPlafon);
+            Light circuitDeskLight = BuildCircuitDeskLight(archRoot.transform, cookies.bankerHood);
 
             SetupDay1Props(propsDia1.transform, pal, containers);
             SetupDay2Props(propsDia2.transform, pal, containers);
             GameObject margaretJumpscareObj = SetupDay3Props(propsDia3.transform, pal, containers);
 
-            Light daughtersRoomLight = SetupQuartoFilhas(quartoFilhas.transform, pal);
+            Light daughtersRoomLight = SetupQuartoFilhas(quartoFilhas.transform, pal, cookies.ceilingPlafon, out DaughtersRoomLoreRefs daughtersRefs);
             List<Light> allManagedInteriorLights = new List<Light>(interiorLights);
             if (daughtersRoomLight != null) allManagedInteriorLights.Add(daughtersRoomLight);
 
-            Light[] secondaryLights = BuildSecondaryMotivatedLights(archRoot.transform, quartoFilhas.transform);
+            Light[] secondaryLights = BuildSecondaryMotivatedLights(archRoot.transform, cookies);
             Light[] fillLights = BuildArchitecturalFillLights(archRoot.transform, quartoFilhas.transform);
             ReflectionProbe[] interiorProbes = BuildInternalReflectionProbes(archRoot.transform, quartoFilhas.transform);
+            if (tvController != null && interiorProbes != null)
+            {
+                ProceduralCRTFeed crtFeed = tvController.GetComponentInChildren<ProceduralCRTFeed>(true);
+                if (crtFeed != null)
+                {
+                    ReflectionProbe salaProbe = System.Array.Find(interiorProbes, p => p != null && p.name == "Probe_Sala");
+                    if (salaProbe != null)
+                    {
+                        crtFeed.SetLivingRoomProbe(salaProbe);
+                        EditorUtility.SetDirty(crtFeed);
+                    }
+                }
+            }
 
             EnsureShadowContainmentAndLampShades(casaBase.transform, quartoFilhas.transform);
+            ConfigureInteriorRendering();
             ApplyEditModeDay1Preview(allManagedInteriorLights.ToArray(), circuitDeskLight, secondaryLights, fillLights);
 
             Transform spDia1 = EnsureSpawnPoint(spawnRoot.transform, "Spawn_Dia1",
@@ -473,7 +565,7 @@ namespace Canal420.EditorTools
             Transform spDia4Filhas = EnsureSpawnPoint(spawnRoot.transform, "Spawn_Dia4_QuartoFilhas",
                 new Vector3(3.18f, 0.02f, 3.29f), Quaternion.Euler(4f, 90f, 0f));
 
-            PlayerController player = SetupAndFixPlayer(scene, spDia1, pal);
+            PlayerController player = SetupAndFixPlayer(scene, spDia1, pal, cookies.flashlight);
 
             SanityEffects sanityEffects = SetupGlobalVolumeAndSanity(scene);
             Light mainDirectionalLight = SetupMainLightAndAmbient(scene);
@@ -484,6 +576,21 @@ namespace Canal420.EditorTools
             GameSettingsUI settingsUI = GetOrAdd<GameSettingsUI>(gmObj);
             Canal420AudioManager audioManager = GetOrAdd<Canal420AudioManager>(gmObj);
             GetOrAdd<PsychologicalHorrorDirector>(gmObj);
+            AtmosphericParticlesController atmoParticles = GetOrAdd<AtmosphericParticlesController>(gmObj);
+            Shader coneShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/VolumetricLightCone.shader")
+                ?? Shader.Find("Canal420/VolumetricLightCone");
+            atmoParticles.ConfigureSceneReferences(
+                dm: dayManager,
+                tv: tvController,
+                faucet: containers.bathroomFaucet,
+                deskLight: circuitDeskLight,
+                tvLight: tvController != null ? tvController.GetComponentInChildren<Light>(true) : null,
+                ashtray: archRoot.transform.Find("Cinzeiro_MesaCentro"),
+                roomLights: allManagedInteriorLights.ToArray(),
+                secLights: secondaryLights,
+                coneShader: coneShader
+            );
+            EditorUtility.SetDirty(atmoParticles);
 
             dayManager.ConfigureManagerReferences(
                 casa: casaBase,
@@ -516,6 +623,24 @@ namespace Canal420.EditorTools
             dayManager.ConfigureSofaReferences(archRoot.transform.Find("Sofa_Sala"), spSofaStand);
             dayManager.ConfigureStudioLogoTexture(
                 AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/UI/KENOMA.png"));
+            dayManager.ConfigureEnvironmentalLoreReferences(
+                stoveTop: loreRefs.stoveTop,
+                ovenPlate: loreRefs.ovenPlate,
+                vcr: loreRefs.vcr,
+                vhsNatal93: loreRefs.vhsNatal93,
+                vhsAniv94: loreRefs.vhsAniv94,
+                vhsNaoApagar94: loreRefs.vhsNaoApagar94,
+                fridgeNotes: loreRefs.fridgeNotes,
+                mantleClock: loreRefs.mantleClock
+            );
+            dayManager.ConfigureDaughtersRoomReferences(
+                bed1: daughtersRefs.bed1,
+                bed2: daughtersRefs.bed2,
+                doll: daughtersRefs.doll,
+                wallDrawing: daughtersRefs.wallDrawing,
+                musicBox: daughtersRefs.musicBox,
+                boardedWindow: daughtersRefs.boardedWindow
+            );
 
             casaBase.SetActive(true);
             propsDia1.SetActive(true);
@@ -546,6 +671,9 @@ namespace Canal420.EditorTools
                 propsDia2.transform,
                 propsDia3.transform,
                 quartoFilhas.transform);
+            // Save the editable geometry. The player receives a separate, optimized copy.
+            MarkPropSelectionRoots(archRoot.transform);
+            MarkPropSelectionRoots(quartoFilhas.transform.Find("Ambiente_QuartoFilhas_Greybox"));
             ConfigureOcclusionBakeSettings();
             archRoot.name = VersionMarkerName;
             EditorSceneManager.MarkSceneDirty(scene);
@@ -654,6 +782,7 @@ namespace Canal420.EditorTools
         private static bool IsDynamicSubtreeName(string objectName)
         {
             return objectName == "Visor_VCR"
+                || objectName == "Fita_VHS_2_Grp"
                 || objectName == "LED_Standby_TV"
                 || objectName == "LED_Mensagens"
                 || objectName == "DoisPontos_LED"
@@ -720,7 +849,7 @@ namespace Canal420.EditorTools
             for (int i = 0; i < behaviours.Length; i++)
             {
                 MonoBehaviour mb = behaviours[i];
-                if (mb == null || mb is SofaTVProxy)
+                if (mb == null || mb is SofaTVProxy || mb is PropSelectionRoot)
                     continue;
 
                 if (mb is InspectableObject insp && !IsDynamicInspectable(insp))
@@ -996,6 +1125,140 @@ namespace Canal420.EditorTools
             }
         }
 
+        private static void MarkPropSelectionRoots(Transform root)
+        {
+            if (root == null) return;
+            foreach (Transform group in root.GetComponentsInChildren<Transform>(true))
+            {
+                // Only assemblies with a local anchor and multiple physical parts.
+                // Never redirect a click to the architecture, a room or a shared origin.
+                if (group == root || group.childCount < 2 || group.localPosition == Vector3.zero ||
+                    group.TryGetComponent<Renderer>(out _) || group.TryGetComponent<PropSelectionRoot>(out _))
+                    continue;
+                int parts = 0;
+                foreach (Transform child in group)
+                {
+                    if (!child.TryGetComponent<MeshRenderer>(out _) || ++parts < 2) continue;
+                    group.gameObject.AddComponent<PropSelectionRoot>();
+                    break;
+                }
+            }
+        }
+
+        // Runs on Unity's scene copy, before native static batching. No generated
+        // mesh asset is overwritten when testing an unsaved change in Play Mode.
+        internal static void PrepareGameGeometry(Scene scene)
+        {
+            Transform arch = FindInScene(scene, "Casa_Base")?.transform.Find(VersionMarkerName);
+            if (arch == null) return;
+            Transform daughters = FindInScene(scene, "Quarto_Filhas")?.transform.Find("Ambiente_QuartoFilhas_Greybox");
+            foreach (Transform root in new[] { arch, daughters })
+            {
+                if (root == null) continue;
+                foreach (var marker in root.GetComponentsInChildren<PropSelectionRoot>(true))
+                    Object.DestroyImmediate(marker);
+                BatchRoomDetails(root);
+            }
+        }
+
+        // Each batch has one material, one shadow policy and one room. Reject a renderer
+        // crossing a doorway, even if its pivot and most of its triangles are in one room.
+        internal static string DecorationRoom(Vector3 p) => DayManager.InteriorRoom(p);
+
+        private static void BatchRoomDetails(Transform root)
+        {
+            const StaticEditorFlags detailFlags = StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccludeeStatic;
+            var groups = new Dictionary<(string room, Material mat, ShadowCastingMode cast, bool receive), List<MeshFilter>>();
+            foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                if (!r.enabled || r.gameObject.layer != 0 ||
+                    r.HasPropertyBlock() || r.shadowCastingMode == ShadowCastingMode.TwoSided ||
+                    r.shadowCastingMode == ShadowCastingMode.ShadowsOnly || r.GetComponent<Collider>() != null)
+                    continue;
+                var flags = GameObjectUtility.GetStaticEditorFlags(r.gameObject);
+                if ((flags & StaticEditorFlags.BatchingStatic) == 0 || (flags & StaticEditorFlags.OccluderStatic) != 0)
+                    continue;
+                if (!r.TryGetComponent(out MeshFilter mf) || mf.sharedMesh == null || !mf.sharedMesh.isReadable ||
+                    mf.sharedMesh.subMeshCount != 1 || mf.sharedMesh.name == "Quad" || r.sharedMaterials.Length != 1)
+                    continue;
+                Material mat = r.sharedMaterial;
+                if (mat == null || mat.renderQueue > 2500 || mat.shader.name != "Canal420/LowPolyDirtyLit" ||
+                    r.transform.localToWorldMatrix.determinant <= 0f || r.name == "Pano_Forno_Frente") continue;
+
+                // Some static inspectables deliberately keep BatchingStatic. Leave their entire
+                // subtree intact for visibility changes, the inventory preview and gameplay raycasts.
+                bool interactive = false;
+                for (Transform t = r.transform; t != null && t != root; t = t.parent)
+                {
+                    if (t.gameObject.activeSelf && !t.TryGetComponent<MonoBehaviour>(out _) && !t.name.StartsWith("Janela_Lacrada_")) continue;
+                    interactive = true;
+                    break;
+                }
+                if (interactive) continue;
+                Bounds bounds = r.bounds;
+                string room = DecorationRoom(bounds.min);
+                if (room == null || DecorationRoom(bounds.max) != room) continue;
+                Vector3 size = bounds.size;
+                if (size.sqrMagnitude > 2.6f * 2.6f) continue;
+                if (size.sqrMagnitude < 0.15f * 0.15f ||
+                    (size.sqrMagnitude < 0.55f * 0.55f && Mathf.Min(size.x, size.y, size.z) < 0.012f))
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                var key = (room, mat, r.shadowCastingMode, r.receiveShadows);
+                if (!groups.TryGetValue(key, out List<MeshFilter> filters))
+                    groups.Add(key, filters = new List<MeshFilter>());
+                filters.Add(mf);
+            }
+
+            foreach (var pair in groups)
+            {
+                var filters = pair.Value;
+                if (filters.Count < 3) continue;
+                var (room, mat, cast, receive) = pair.Key;
+                string id = $"Lote_{room}_{mat.name}_{cast}_{(receive ? 1 : 0)}";
+                var positions = new List<Vector3>();
+                var normals = new List<Vector3>();
+                var uv = new List<Vector2>();
+                var colors = new List<Color32>();
+                var triangles = new List<int>();
+                foreach (MeshFilter filter in filters)
+                {
+                    Mesh source = filter.sharedMesh;
+                    var matrix = root.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                    var normalMatrix = matrix.inverse.transpose;
+                    int start = positions.Count;
+                    Vector3[] v = source.vertices, n = source.normals;
+                    Vector2[] tex = source.uv;
+                    Color32[] ao = source.colors32;
+                    for (int i = 0; i < v.Length; ++i)
+                    {
+                        positions.Add(matrix.MultiplyPoint3x4(v[i]));
+                        normals.Add(normalMatrix.MultiplyVector(n[i]).normalized);
+                        uv.Add(i < tex.Length ? tex[i] : Vector2.zero);
+                        colors.Add(i < ao.Length ? ao[i] : new Color32(255, 255, 255, 255));
+                    }
+                    foreach (int index in source.triangles) triangles.Add(start + index);
+                }
+
+                // Keep 16-bit indices on the small room meshes.
+                if (positions.Count > 65534) continue;
+                var mesh = new Mesh { name = "Mesh_" + id };
+                mesh.SetVertices(positions);
+                mesh.SetNormals(normals);
+                mesh.SetUVs(0, uv);
+                mesh.SetColors(colors);
+                mesh.SetTriangles(triangles, 0);
+                GameObject batch = CreateContainer(root, id);
+                batch.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var output = batch.AddComponent<MeshRenderer>();
+                output.sharedMaterial = mat;
+                output.shadowCastingMode = cast;
+                output.receiveShadows = receive;
+                GameObjectUtility.SetStaticEditorFlags(batch, detailFlags);
+                // Original transforms, mesh filters and names remain available to the spatial audit.
+                foreach (MeshFilter filter in filters) filter.GetComponent<MeshRenderer>().enabled = false;
+            }
+        }
+
         private static void EnsureHouseOcclusionArea(Transform archRoot)
         {
             if (archRoot == null) return;
@@ -1102,24 +1365,24 @@ namespace Canal420.EditorTools
                 new Opening(-3.70f, -1.62f, ArchH));
             CreateWallZ(root, "Parede_Sala_Escritorio", 1.40f, -5.84f, 0.38f, H, T, wall);
 
-            // Batentes embutidos nos vãos com guarnição limpa acima do rodapé, rebaixo para folha e contra-testa metálica
-            BuildDoorFrameX(root, "Batente_Banheiro", -5.42f, -4.44f, 2.10f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: 1f, latchOnMaxSide: true);
-            BuildDoorFrameX(root, "Batente_Quarto", -2.26f, -1.24f, 2.10f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: 1f, latchOnMaxSide: true);
-            BuildDoorFrameX(root, "Batente_Escritorio", 1.50f, 2.50f, 0.46f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: -1f, latchOnMaxSide: true, minSideTrimWidth: 0.018f);
-            BuildDoorFrameX(root, "Batente_Copa", -5.40f, -4.40f, 0.46f, DoorH, pal.baseboardWood, pal.metalBrass, isArchway: true);
-            BuildDoorFrameX(root, "Batente_ArcoSala", -1.48f, 0.20f, 0.46f, ArchH, pal.baseboardWood, pal.metalBrass, isArchway: true);
-            BuildDoorFrameZ(root, "Batente_ArcoCozinha", -2.86f, -3.70f, -1.62f, ArchH, pal.baseboardWood, pal.metalBrass, isArchway: true);
-            BuildDoorFrameZ(root, "Batente_PortaTrancada", 2.60f, 4.10f, 5.10f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: 1f, latchOnMaxSide: true);
-            BuildFlushExteriorDoorFrameZ(root, "Batente_PortaRua", -6.700f, -6.530f, 0.78f, 1.78f, DoorH, pal.baseboardWood, pal.metalBrass);
+            // Batentes embutidos nos vãos com guarnição limpa acima do rodapé, plintos, cimalha, rebaixo e contra-testa detalhada
+            BuildDoorFrameX(root, "Batente_Banheiro", -5.42f, -4.44f, 2.10f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: 1f, latchOnMaxSide: true, darkMat: pal.shadowBlack);
+            BuildDoorFrameX(root, "Batente_Quarto", -2.26f, -1.24f, 2.10f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: 1f, latchOnMaxSide: true, darkMat: pal.shadowBlack);
+            BuildDoorFrameX(root, "Batente_Escritorio", 1.50f, 2.50f, 0.46f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: -1f, latchOnMaxSide: true, minSideTrimWidth: 0.018f, darkMat: pal.shadowBlack);
+            BuildDoorFrameX(root, "Batente_Copa", -5.40f, -4.40f, 0.46f, DoorH, pal.baseboardWood, pal.metalBrass, isArchway: true, darkMat: pal.shadowBlack);
+            BuildDoorFrameX(root, "Batente_ArcoSala", -1.48f, 0.20f, 0.46f, ArchH, pal.baseboardWood, pal.metalBrass, isArchway: true, darkMat: pal.shadowBlack);
+            BuildDoorFrameZ(root, "Batente_ArcoCozinha", -2.86f, -3.70f, -1.62f, ArchH, pal.baseboardWood, pal.metalBrass, isArchway: true, darkMat: pal.shadowBlack);
+            BuildDoorFrameZ(root, "Batente_PortaTrancada", 2.60f, 4.10f, 5.10f, DoorH, pal.baseboardWood, pal.metalBrass, swingDirSign: 1f, latchOnMaxSide: true, darkMat: pal.shadowBlack);
+            BuildFlushExteriorDoorFrameZ(root, "Batente_PortaRua", -6.700f, -6.530f, 0.78f, 1.78f, DoorH, pal.baseboardWood, pal.metalBrass, darkMat: pal.shadowBlack);
 
-            // Soleiras niveladas em 3mm (0.000..0.003m) sob todas as portas e passagens, mantendo 3mm livres sob as folhas (0.006m)
-            CreateBox(root, "Soleira_PortaRua", new Vector3(-6.62f, 0.0015f, 1.28f), new Vector3(0.160f, 0.003f, 0.920f), pal.baseboardWood, hasCollider: false);
-            CreateBox(root, "Soleira_Banheiro", new Vector3(-4.93f, 0.0015f, 2.10f), new Vector3(0.90f, 0.003f, 0.16f), pal.baseboardWood, hasCollider: false);
-            CreateBox(root, "Soleira_Quarto", new Vector3(-1.75f, 0.0015f, 2.10f), new Vector3(0.94f, 0.003f, 0.16f), pal.baseboardWood, hasCollider: false);
-            CreateBox(root, "Soleira_Copa", new Vector3(-4.90f, 0.0015f, 0.46f), new Vector3(0.92f, 0.003f, 0.16f), pal.baseboardWood, hasCollider: false);
-            CreateBox(root, "Soleira_Escritorio", new Vector3(2.00f, 0.0015f, 0.46f), new Vector3(0.92f, 0.003f, 0.16f), pal.baseboardWood, hasCollider: false);
-            CreateBox(root, "Soleira_PortaTrancada", new Vector3(2.60f, 0.0015f, 4.60f), new Vector3(0.16f, 0.003f, 0.92f), pal.baseboardWood, hasCollider: false);
-            CreateBox(root, "Soleira_ArcoCozinha", new Vector3(-2.86f, 0.0015f, -2.66f), new Vector3(0.16f, 0.003f, 2.00f), pal.baseboardWood, hasCollider: false);
+            // Soleiras chanfradas niveladas em 3.2mm (0.000..0.0032m) sob todas as portas e passagens, mantendo ~2.8mm livres sob as folhas (0.006m)
+            BuildInteriorThreshold(root, "Soleira_PortaRua", new Vector3(-6.62f, 0f, 1.28f), 0.160f, 0.920f, pal.baseboardWood);
+            BuildInteriorThreshold(root, "Soleira_Banheiro", new Vector3(-4.93f, 0f, 2.10f), 0.900f, 0.160f, pal.baseboardWood);
+            BuildInteriorThreshold(root, "Soleira_Quarto", new Vector3(-1.75f, 0f, 2.10f), 0.940f, 0.160f, pal.baseboardWood);
+            BuildInteriorThreshold(root, "Soleira_Copa", new Vector3(-4.90f, 0f, 0.46f), 0.920f, 0.160f, pal.baseboardWood);
+            BuildInteriorThreshold(root, "Soleira_Escritorio", new Vector3(2.00f, 0f, 0.46f), 0.920f, 0.160f, pal.baseboardWood);
+            BuildInteriorThreshold(root, "Soleira_PortaTrancada", new Vector3(2.60f, 0f, 4.60f), 0.160f, 0.920f, pal.baseboardWood);
+            BuildInteriorThreshold(root, "Soleira_ArcoCozinha", new Vector3(-2.86f, 0f, -2.66f), 0.160f, 2.000f, pal.baseboardWood);
 
             // Rodapés internos por cômodo (0 Z-fighting nas quinas, 0 vazamento na fachada externa)
             BuildRoomWallBaseboards(root, "Rodape_Sala", -2.78f, 1.32f, -5.84f, 0.38f, rodapeMat,
@@ -1349,7 +1612,7 @@ namespace Canal420.EditorTools
             return door;
         }
 
-        private static TVController BuildLivingRoom(Transform root, Transform casaBase, GreyboxPalette pal)
+        private static TVController BuildLivingRoom(Transform root, Transform casaBase, GreyboxPalette pal, ref EnvironmentalLoreRefs loreRefs, Texture2D screenCookie)
         {
             // Tapete centralizado sob a mesa de centro (Z=-4.61..-2.91), camadas contínuas sem Z-fighting até Y=0.0090m sob os pés da mesa
             GameObject rug = CreateContainer(root, "Tapete_Sala");
@@ -1360,7 +1623,6 @@ namespace Canal420.EditorTools
             CreateDetailBox(rug.transform, "Debrum_Sala_O", new Vector3(-0.93f, 0.0052f, 0f), new Vector3(0.08f, 0.0024f, 1.34f), pal.rugAccentOlive);
             CreateDetailBox(rug.transform, "Debrum_Sala_L", new Vector3( 0.93f, 0.0052f, 0f), new Vector3(0.08f, 0.0024f, 1.34f), pal.rugAccentOlive);
             CreateDetailBox(rug.transform, "Campo_Tecido", new Vector3(0f, 0.0077f, 0f), new Vector3(1.78f, 0.0026f, 1.34f), pal.rugFabric);
-            CreateDetailBox(rug.transform, "Medallao_Centro", new Vector3(0f, 0.0102f, 0f), new Vector3(0.86f, 0.0024f, 0.40f), pal.rugAccentOlive);
             for (int rf = -4; rf <= 4; rf++)
             {
                 float fz = rf * 0.19f;
@@ -1481,33 +1743,104 @@ namespace Canal420.EditorTools
                 new Vector3(-0.898f, 0.675f, -5.682f)
             }, pal.metalDark, 0.0038f);
 
+            (Vector3 pos, float yaw)[] vhsPlacements =
+            {
+                (new Vector3(-0.27f, 0.0925f,  0.09f), -5f),
+                (new Vector3(-0.26f, 0.0925f, -0.06f),  4f),
+                (new Vector3(-0.04f, 0.0925f,  0.07f), -2f)
+            };
             for (int v = 0; v < 3; v++)
             {
-                float vhsYaw = v * 4f - 3f;
+                float vhsYaw = vhsPlacements[v].yaw;
                 float vhsRad = vhsYaw * Mathf.Deg2Rad;
-                float vhsX = -0.16f + v * 0.01f;
-                float vhsY = 0.0925f + v * 0.025f;
-                float vhsZ = 0.05f;
-                CreateDetailBox(rack.transform, $"Fita_VHS_{v}", new Vector3(vhsX, vhsY, vhsZ),
-                    new Vector3(0.19f, 0.025f, 0.11f), pal.metalDark, new Vector3(0f, vhsYaw, 0f));
-                CreateDetailBox(rack.transform, $"Janela_Rolos_VHS_{v}", new Vector3(vhsX, vhsY + 0.013f, vhsZ),
-                    new Vector3(0.105f, 0.0012f, 0.048f), pal.shadowBlack, new Vector3(0f, vhsYaw, 0f));
-                CreateDetailBox(rack.transform, $"Lombada_VHS_{v}",
-                    new Vector3(vhsX + 0.0565f * Mathf.Sin(vhsRad), vhsY, vhsZ + 0.0565f * Mathf.Cos(vhsRad)),
-                    new Vector3(0.14f, 0.016f, 0.003f), pal.paperWhite, new Vector3(0f, vhsYaw, 0f));
+                Vector3 vhsPos = vhsPlacements[v].pos;
                 Material vhsMat = v == 0 ? pal.details.vhsSpine0 : (v == 1 ? pal.details.vhsSpine1 : pal.details.vhsSpine2);
-                CreatePrintedOverlayQuad(rack.transform, $"Impressao_Lombada_VHS_{v}",
-                    new Vector3(vhsX + 0.0585f * Mathf.Sin(vhsRad), vhsY, vhsZ + 0.0585f * Mathf.Cos(vhsRad)),
-                    new Vector2(0.138f, 0.015f), vhsMat, new Vector3(0f, 180f + vhsYaw, 0f));
+
+                if (v == 2)
+                {
+                    GameObject vhs2Grp = CreateContainer(rack.transform, "Fita_VHS_2_Grp");
+                    vhs2Grp.transform.localPosition = vhsPos;
+                    vhs2Grp.transform.localRotation = Quaternion.Euler(0f, vhsYaw, 0f);
+                    CreateDetailBox(vhs2Grp.transform, "Fita_VHS_2", Vector3.zero,
+                        new Vector3(0.19f, 0.025f, 0.11f), pal.metalDark);
+                    CreateDetailBox(vhs2Grp.transform, "Janela_Rolos_VHS_2", new Vector3(0f, 0.013f, 0f),
+                        new Vector3(0.105f, 0.0012f, 0.048f), pal.shadowBlack);
+                    CreateDetailBox(vhs2Grp.transform, "Lombada_VHS_2", new Vector3(0f, 0f, 0.0565f),
+                        new Vector3(0.14f, 0.016f, 0.003f), pal.paperWhite);
+                    CreatePrintedOverlayQuad(vhs2Grp.transform, "Impressao_Lombada_VHS_2", new Vector3(0f, 0f, 0.0585f),
+                        new Vector2(0.138f, 0.015f), vhsMat, new Vector3(0f, 180f, 0f));
+                }
+                else
+                {
+                    float vhsX = vhsPos.x;
+                    float vhsY = vhsPos.y;
+                    float vhsZ = vhsPos.z;
+                    CreateDetailBox(rack.transform, $"Fita_VHS_{v}", new Vector3(vhsX, vhsY, vhsZ),
+                        new Vector3(0.19f, 0.025f, 0.11f), pal.metalDark, new Vector3(0f, vhsYaw, 0f));
+                    CreateDetailBox(rack.transform, $"Janela_Rolos_VHS_{v}", new Vector3(vhsX, vhsY + 0.013f, vhsZ),
+                        new Vector3(0.105f, 0.0012f, 0.048f), pal.shadowBlack, new Vector3(0f, vhsYaw, 0f));
+                    CreateDetailBox(rack.transform, $"Lombada_VHS_{v}",
+                        new Vector3(vhsX + 0.0565f * Mathf.Sin(vhsRad), vhsY, vhsZ + 0.0565f * Mathf.Cos(vhsRad)),
+                        new Vector3(0.14f, 0.016f, 0.003f), pal.paperWhite, new Vector3(0f, vhsYaw, 0f));
+                    CreatePrintedOverlayQuad(rack.transform, $"Impressao_Lombada_VHS_{v}",
+                        new Vector3(vhsX + 0.0585f * Mathf.Sin(vhsRad), vhsY, vhsZ + 0.0585f * Mathf.Cos(vhsRad)),
+                        new Vector2(0.138f, 0.015f), vhsMat, new Vector3(0f, 180f + vhsYaw, 0f));
+                }
             }
+
+            InspectableObject vcrInsp = MakeSpot(rack.transform, "VCR_Interagir", new Vector3(-0.07f, 0.36f, 0.05f), new Vector3(0.44f, 0.11f, 0.34f));
+            vcrInsp.ConfigureTask(
+                id: "vcr_visor_opc",
+                prompt: "Olhar o videocassete",
+                subtitle: "O videocassete tá em standby. Faz tempo que não gravo nada.",
+                repeatSubtitle: "Só o visor verde em espera.",
+                linear: false,
+                sound: FoleySoundId.GenericTouch
+            );
+            loreRefs.vcr = vcrInsp;
+
+            InspectableObject vhs0Insp = MakeSpot(rack.transform, "VHS_Natal93_Interagir", new Vector3(-0.27f, 0.0925f, 0.09f), new Vector3(0.20f, 0.035f, 0.12f));
+            vhs0Insp.ConfigureTask(
+                id: "vhs_natal_93_opc",
+                prompt: "Olhar VHS: Natal 93 - Praia",
+                subtitle: "Dezembro de noventa e três... a gente passou o dia inteiro na Praia Grande.",
+                repeatSubtitle: "A caixa ainda tem areia seca.",
+                linear: false,
+                sound: FoleySoundId.GenericTouch
+            );
+            loreRefs.vhsNatal93 = vhs0Insp;
+
+            InspectableObject vhs1Insp = MakeSpot(rack.transform, "VHS_AnivMeninas94_Interagir", new Vector3(-0.26f, 0.0925f, -0.06f), new Vector3(0.20f, 0.035f, 0.12f));
+            vhs1Insp.ConfigureTask(
+                id: "vhs_aniv_94_opc",
+                prompt: "Olhar VHS: Aniv. Meninas 94",
+                subtitle: "Festa de seis e oito anos... a fita tá sem a tampa protetora.",
+                repeatSubtitle: "Não vou assistir isso agora.",
+                linear: false,
+                sound: FoleySoundId.GenericTouch
+            );
+            loreRefs.vhsAniv94 = vhs1Insp;
+
+            // Keep visualToHideOnPickup = null in builder so Day 1 inspection never hides Fita_VHS_2_Grp;
+            // DayManager.SyncRackVcrAndTapesForDay(GameDay.Day2) binds cachedVhsNaoApagarVisualRoot dynamically on Day 2.
+            InspectableObject vhs2Insp = MakeSpot(rack.transform, "VHS_NaoApagar94_Interagir", new Vector3(-0.04f, 0.0925f, 0.07f), new Vector3(0.20f, 0.035f, 0.12f));
+            vhs2Insp.ConfigureTask(
+                id: "vhs_nao_apagar_94_opc",
+                prompt: "Olhar VHS: Não Apagar / 94",
+                subtitle: "Tem uma etiqueta rabiscada: 'NÃO APAGAR / 94'. Nem lembro o que gravei aqui.",
+                repeatSubtitle: "Melhor deixar aí.",
+                linear: false,
+                sound: FoleySoundId.GenericTouch
+            );
+            loreRefs.vhsNaoApagar94 = vhs2Insp;
 
             Material[] magCovers = { pal.bookSlateBlue, pal.bookBurgundy, pal.folderKraft };
             for (int mg = 0; mg < 3; mg++)
             {
                 float mgY = 0.085f + mg * 0.011f;
                 float mgYaw = -12f + mg * 5f;
-                CreateDetailBox(rack.transform, $"Revista_Velha_{mg}", new Vector3(0.16f + mg * 0.006f, mgY, 0.04f - mg * 0.004f), new Vector3(0.22f, 0.010f, 0.28f), magCovers[mg], new Vector3(0f, mgYaw, 0f));
-                CreateDetailBox(rack.transform, $"Miolo_Revista_{mg}", new Vector3(0.165f + mg * 0.006f, mgY, 0.04f - mg * 0.004f), new Vector3(0.212f, 0.007f, 0.270f), pal.paperWhite, new Vector3(0f, mgYaw, 0f));
+                CreateDetailBox(rack.transform, $"Revista_Velha_{mg}", new Vector3(0.23f + mg * 0.006f, mgY, 0.04f - mg * 0.004f), new Vector3(0.22f, 0.010f, 0.28f), magCovers[mg], new Vector3(0f, mgYaw, 0f));
+                CreateDetailBox(rack.transform, $"Miolo_Revista_{mg}", new Vector3(0.235f + mg * 0.006f, mgY, 0.04f - mg * 0.004f), new Vector3(0.212f, 0.007f, 0.270f), pal.paperWhite, new Vector3(0f, mgYaw, 0f));
             }
 
             // TV_Sala com localScale unitário e âncora exata (-0.84, 0.560, -5.45) apoiada diretamente sobre Tampo_Rack
@@ -1537,16 +1870,13 @@ namespace Canal420.EditorTools
                 CreateDetailBox(tvObj.transform, $"Grade_Topo_TV_{tvTopV}", new Vector3(0f, 0.6015f, -0.145f - tvTopV * 0.016f), new Vector3(0.42f, 0.003f, 0.006f), pal.shadowBlack);
             }
 
-            GameObject screenObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            screenObj.name = "Tela_TV";
-            screenObj.transform.SetParent(tvObj.transform, false);
-            Object.DestroyImmediate(screenObj.GetComponent<Collider>());
-            screenObj.transform.localPosition = new Vector3(0f, 0.336f, 0.202f);
-            screenObj.transform.localScale = new Vector3(0.520f, 0.396f, 0.012f);
-            AssignMaterial(screenObj, pal.tvScreen);
+            Mesh curvedScreenMesh = CreateCurvedCRTScreenMesh(
+                "Mesh_Tela_TV_Curva", width: 0.520f, height: 0.396f, thickness: 0.012f, bulge: 0.015f, cols: 12, rows: 10);
+            GameObject screenObj = CreateMeshObject(
+                tvObj.transform, "Tela_TV", curvedScreenMesh, pal.tvScreen, new Vector3(0f, 0.336f, 0.202f), castShadows: false);
             GetOrAdd<ProceduralCRTFeed>(screenObj);
 
-            // Aro frontal escalonado/chanfrado recuando o tubo para dentro + vidro plano liso transparente na boca
+            // Aro frontal escalonado/chanfrado recuando o tubo para dentro + vidro curvo transparente na boca
             Mesh tvBezelMesh = CreateSteppedBezelFrameMesh(
                 "Mesh_TV_Bezel_Step",
                 innerHalfW: 0.258f, innerHalfH: 0.196f,
@@ -1555,10 +1885,10 @@ namespace Canal420.EditorTools
                 zBack: 0.194f, zScreenPlane: 0.204f, zStep: 0.232f, zFront: 0.244f);
             CreateMeshObject(tvObj.transform, "Aro_Frontal_TV", tvBezelMesh, pal.metalDark, new Vector3(0f, 0.336f, 0f), Vector3.zero, castShadows: true);
 
-            GameObject tvGlass = CreateBox(tvObj.transform, "Vidro_Frontal_TV",
-                new Vector3(0f, 0.336f, 0.228f), new Vector3(0.548f, 0.418f, 0.004f), pal.details.clearGlass, hasCollider: false);
-            if (tvGlass.TryGetComponent<MeshRenderer>(out MeshRenderer tvGlassMr))
-                tvGlassMr.shadowCastingMode = ShadowCastingMode.Off;
+            Mesh curvedGlassMesh = CreateCurvedCRTScreenMesh(
+                "Mesh_Vidro_Frontal_TV_Curvo", width: 0.548f, height: 0.418f, thickness: 0.004f, bulge: 0.013f, cols: 12, rows: 10);
+            CreateMeshObject(
+                tvObj.transform, "Vidro_Frontal_TV", curvedGlassMesh, pal.details.clearGlass, new Vector3(0f, 0.336f, 0.228f), castShadows: false);
 
             // Moldura superior, painel de controles inferior e grades laterais em tiras paralelas limpas
             CreateDetailBox(tvObj.transform, "Moldura_Sup_TV", new Vector3(0f, 0.577f, 0.219f), new Vector3(0.755f, 0.041f, 0.044f), pal.metalDark);
@@ -1587,7 +1917,7 @@ namespace Canal420.EditorTools
                 CreateDetailBox(tvObj.transform, $"Btn_Canal_TV_{b}", new Vector3(bx, 0.065f, 0.2490f), new Vector3(0.028f, 0.018f, 0.010f), pal.plasticBeige90s);
                 CreateDetailBox(tvObj.transform, $"Detalhe_Canal_TV_{b}", new Vector3(bx, 0.065f, 0.2555f), new Vector3(0.016f, 0.004f, 0.003f), pal.shadowBlack);
             }
-            CreateDetailBox(tvObj.transform, "Placa_Marca_TV", new Vector3(-0.048f, 0.118f, 0.2425f), new Vector3(0.105f, 0.012f, 0.003f), pal.stainlessSteel);
+            CreateDetailBox(tvObj.transform, "Placa_Marca_TV", new Vector3(-0.048f, 0.118f, 0.243f), new Vector3(0.105f, 0.012f, 0.003f), pal.stainlessSteel);
             CreateDetailCylinder(tvObj.transform, "Dial_Volume_TV", new Vector3(0.025f, 0.065f, 0.248f), new Vector3(0.024f, 0.008f, 0.024f), pal.metalDark, new Vector3(90f, 0f, 0f));
             CreateDetailCylinder(tvObj.transform, "Aro_Dial_Volume_TV", new Vector3(0.025f, 0.065f, 0.2545f), new Vector3(0.018f, 0.002f, 0.018f), pal.stainlessSteel, new Vector3(90f, 0f, 0f));
             CreateDetailCylinder(tvObj.transform, "Dial_Sintonia_TV", new Vector3(0.082f, 0.065f, 0.248f), new Vector3(0.024f, 0.008f, 0.024f), pal.metalDark, new Vector3(90f, 0f, 0f));
@@ -1645,15 +1975,16 @@ namespace Canal420.EditorTools
             tvLightObj.transform.localRotation = Quaternion.Euler(-4f, 0f, 0f);
             Light tvGlow = tvLightObj.AddComponent<Light>();
             tvGlow.type = LightType.Spot;
-            tvGlow.range = 5.8f;
-            tvGlow.spotAngle = 136f;
-            tvGlow.innerSpotAngle = 62f;
+            tvGlow.cookie = screenCookie;
+            tvGlow.range = 4.45f;
+            tvGlow.spotAngle = 122f;
+            tvGlow.innerSpotAngle = 46f;
             tvGlow.intensity = 0f;
             tvGlow.shadows = LightShadows.Soft;
             tvGlow.shadowNearPlane = 0.12f;
-            tvGlow.shadowBias = 0.02f;
-            tvGlow.shadowNormalBias = 0.25f;
-            ConfigureLightURPShadowTier(tvGlow, 1);
+            tvGlow.shadowBias = 0.015f;
+            tvGlow.shadowNormalBias = 0.14f;
+            ConfigureLightURPShadowTier(tvGlow, 2);
             tvGlow.enabled = false;
 
             TVController tvController = GetOrAdd<TVController>(tvObj);
@@ -1792,20 +2123,26 @@ namespace Canal420.EditorTools
             SnapToSupportWorldY(shelfBooks, 1.690f);
             GameObject shelfClock = BuildStoppedMantleClock(shelf.transform, "Relogio_Estante_Parado", new Vector3(0.28f, 1.690f, 0.02f), 16f, pal);
             SnapToSupportWorldY(shelfClock, 1.690f);
+            BoxCollider shelfClockCol = GetOrAdd<BoxCollider>(shelfClock);
+            shelfClockCol.isTrigger = false;
+            shelfClockCol.center = new Vector3(0f, 0.085f, 0f);
+            shelfClockCol.size = new Vector3(0.18f, 0.17f, 0.11f);
+            InspectableObject shelfClockInsp = GetOrAdd<InspectableObject>(shelfClock);
+            shelfClockInsp.ConfigureTask(
+                id: "relogio_estante_parado_opc",
+                prompt: "Olhar o relógio parado",
+                subtitle: "Parado em vinte e três e quarenta... faz tempo que eu não dou corda nisso.",
+                repeatSubtitle: "Os ponteiros não saem das onze e quarenta.",
+                linear: false,
+                sound: FoleySoundId.MetalInspect
+            );
+            EditorUtility.SetDirty(shelfClockInsp);
+            loreRefs.mantleClock = shelfClockInsp;
 
-            GameObject turnedFrame = CreateContainer(shelf.transform, "Porta_Retrato_Virado");
-            turnedFrame.transform.localPosition = new Vector3(0.18f, 1.294f, 0.02f);
-            turnedFrame.transform.localRotation = Quaternion.Euler(14f, 162f, 0f);
-            BuildOpenFrameTrimBars(turnedFrame.transform, "Moldura_Retrato", new Vector3(0f, 0.105f, 0.003f), 0.16f, 0.21f, 0.018f, 0.016f, pal.woodMahogany);
-            CreateDetailBox(turnedFrame.transform, "Fundo_Eucatex", new Vector3(0f, 0.105f, -0.002f), new Vector3(0.124f, 0.174f, 0.006f), pal.baseboardWood);
-            CreateDetailBox(turnedFrame.transform, "Foto_Oculta_Retrato", new Vector3(0f, 0.105f, 0.002f), new Vector3(0.120f, 0.170f, 0.002f), pal.paperWhite);
-            CreateDetailBox(turnedFrame.transform, "Trava_Retrato_E", new Vector3(-0.056f, 0.105f, -0.0065f), new Vector3(0.018f, 0.010f, 0.003f), pal.metalBrass);
-            CreateDetailBox(turnedFrame.transform, "Trava_Retrato_D", new Vector3( 0.056f, 0.105f, -0.0065f), new Vector3(0.018f, 0.010f, 0.003f), pal.metalBrass);
-            CreateDetailCylinder(turnedFrame.transform, "Dobradica_Gravata", new Vector3(0f, 0.118f, -0.006f), new Vector3(0.008f, 0.012f, 0.008f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateDetailBox(turnedFrame.transform, "Gravata_Apoio", new Vector3(0f, 0.064f, -0.032f), new Vector3(0.035f, 0.122f, 0.008f), pal.baseboardWood, new Vector3(-24f, 0f, 0f));
-            SnapToSupportWorldY(turnedFrame, 1.294f);
+            BuildBedsideEaselPhotoFrame(shelf.transform, "Porta_Retrato_Criado_Margaret (1)",
+                new Vector3(0f, 1.294f, 0f), 174.00021f, pal, snapToSurface: false);
 
-            InspectableObject shelfInsp = MakeSpot(root, "Estante_Sala_Interagir", new Vector3(1.10f, 0.96f, -0.68f), new Vector3(0.46f, 1.94f, 0.98f));
+            InspectableObject shelfInsp = MakeSpot(root, "Estante_Sala_Interagir", new Vector3(1.10f, 0.83f, -0.68f), new Vector3(0.46f, 1.66f, 0.98f));
             shelfInsp.ConfigureTask(
                 id: "estante_sala_opc",
                 prompt: "Olhar a estante",
@@ -1840,12 +2177,12 @@ namespace Canal420.EditorTools
             return tvController;
         }
 
-        private static void BuildKitchen(Transform root, GreyboxPalette pal, ref HouseContainers containers)
+        private static void BuildKitchen(Transform root, GreyboxPalette pal, ref HouseContainers containers, ref EnvironmentalLoreRefs loreRefs)
         {
             // Azulejos aparados nos cantos sem Z-fighting com o friso perpendicular
             BuildTileWainscotingZ(root, "Azulejo_Cozinha_Oeste_Sul", -6.535f, -5.84f, -3.875f, 1.52f, pal);
             BuildTileWainscotingZ(root, "Azulejo_Cozinha_Oeste_JanelaBase", -6.535f, -3.875f, -2.325f, 0.922f, pal);
-            BuildTileWainscotingZ(root, "Azulejo_Cozinha_Oeste_Norte", -6.535f, -2.325f, 0.38f, 1.52f, pal);
+            BuildTileWainscotingZ(root, "Azulejo_Cozinha_Oeste_Norte", -6.535f, -2.325f, 0.38f, 1.52f, pal, useProbes: false);
             BuildTileWainscotingX(root, "Azulejo_Cozinha_Sul", -6.525f, -2.94f, -5.835f, 1.52f, pal);
             BuildFloorDrain(root, "Ralo_Cozinha", new Vector3(-4.74f, 0f, -4.45f), pal);
 
@@ -1855,14 +2192,28 @@ namespace Canal420.EditorTools
             BuildKitchenFridgeDetails(fridge.transform, pal);
 
             InspectableObject fridgeInsp = MakeSpot(root, "Geladeira_Bilhetes_Interagir", new Vector3(-6.13f, 1.40f, -5.09f), new Vector3(0.66f, 0.48f, 0.22f));
-            fridgeInsp.ConfigureTask(
+            fridgeInsp.ConfigureDocument(
                 id: "geladeira_bilhetes_opc",
                 prompt: "Ler os papéis na geladeira",
-                subtitle: "Um monte de conta vencida... e a lista de mercado dela no ímã. Nunca tirei.",
-                repeatSubtitle: "A tinta já tá quase apagando.",
+                docTitle: "PAPÉIS NA PORTA DA GELADEIRA",
+                docBody:
+                    "LISTA DA SEMANA\n" +
+                    "- Leite\n" +
+                    "- Maçã\n" +
+                    "- Sabonete inf.\n" +
+                    "- Pão de forma\n" +
+                    "- Café\n\n" +
+                    "------------------------------\n" +
+                    "AVISO DE DÉBITO — CONTA LUZ / ÁGUA\n" +
+                    "SITUAÇÃO: VENCIDA\n" +
+                    "Rua das Acácias, 420 — Santos/SP",
+                afterReadThought: "Um monte de conta vencida... e a lista de mercado dela no ímã. Nunca tirei.",
+                repeatThought: "A tinta já tá quase apagando.",
                 linear: false,
-                sound: FoleySoundId.PaperRustle
+                style: DocumentStyle.HandwrittenNote,
+                extraSound: FoleySoundId.PaperRustle
             );
+            loreRefs.fridgeNotes = fridgeInsp;
 
             // Balcão sul da cozinha: X = [-5.74 .. -3.76] (largura 1.98m, profundidade Z = [-5.81 .. -5.23], tampo Y = 0.890m)
             GameObject counter = CreateContainer(root, "Balcao_Cozinha_Sul");
@@ -2081,7 +2432,115 @@ namespace Canal420.EditorTools
             stoveObj.transform.localPosition = new Vector3(-3.31f, 0f, -5.495f);
             BuildKitchenStoveDetails(stoveObj.transform, pal);
 
-            InspectableObject stove = MakeSpot(root, "Fogao_Interagir", new Vector3(-3.31f, 0.60f, -5.46f), new Vector3(0.60f, 1.05f, 0.64f));
+            // Substitui Corpo_Fogao sólido por cavidade aberta do forno mantendo exatamente X[-0.28..0.28], Y[0.036..0.860], Z[-0.29..0.29]
+            DestroyChildIfExists(stoveObj.transform, "Corpo_Fogao");
+            CreateBox(stoveObj.transform, "Corpo_Fogao_Base", new Vector3(0f, 0.078f, 0f), new Vector3(0.560f, 0.084f, 0.580f), pal.porcelainWhite);
+            CreateBox(stoveObj.transform, "Corpo_Fogao_Topo", new Vector3(0f, 0.760f, 0f), new Vector3(0.560f, 0.200f, 0.580f), pal.porcelainWhite);
+            CreateBox(stoveObj.transform, "Corpo_Fogao_Lat_Esq", new Vector3(-0.255f, 0.390f, 0f), new Vector3(0.050f, 0.540f, 0.580f), pal.porcelainWhite);
+            CreateBox(stoveObj.transform, "Corpo_Fogao_Lat_Dir", new Vector3( 0.255f, 0.390f, 0f), new Vector3(0.050f, 0.540f, 0.580f), pal.porcelainWhite);
+            CreateBox(stoveObj.transform, "Corpo_Fogao_Fundo", new Vector3(0f, 0.390f, -0.270f), new Vector3(0.460f, 0.540f, 0.040f), pal.porcelainWhite);
+
+            CreateDetailBox(stoveObj.transform, "Cavidade_Parede_Base", new Vector3(0f, 0.123f, 0.020f), new Vector3(0.448f, 0.006f, 0.528f), pal.shadowBlack);
+            CreateDetailBox(stoveObj.transform, "Cavidade_Parede_Topo", new Vector3(0f, 0.657f, 0.020f), new Vector3(0.448f, 0.006f, 0.528f), pal.shadowBlack);
+            CreateDetailBox(stoveObj.transform, "Cavidade_Parede_Esq", new Vector3(-0.227f, 0.390f, 0.020f), new Vector3(0.006f, 0.528f, 0.528f), pal.shadowBlack);
+            CreateDetailBox(stoveObj.transform, "Cavidade_Parede_Dir", new Vector3( 0.227f, 0.390f, 0.020f), new Vector3(0.006f, 0.528f, 0.528f), pal.shadowBlack);
+            CreateDetailBox(stoveObj.transform, "Cavidade_Parede_Fundo", new Vector3(0f, 0.390f, -0.247f), new Vector3(0.448f, 0.528f, 0.006f), pal.shadowBlack);
+
+            Transform rackInsideOven = stoveObj.transform.Find("Grade_Forno_Interna");
+            if (rackInsideOven != null)
+            {
+                rackInsideOven.localPosition = new Vector3(0f, 0.270f, 0.03f);
+                rackInsideOven.localScale = new Vector3(0.43f, 0.008f, 0.42f);
+            }
+
+            Vector3 ovenHingeOffset = new Vector3(0f, 0.11f, 0.296f);
+            GameObject ovenPivot = CreateContainer(stoveObj.transform, "Porta_Forno_Pivot");
+            ovenPivot.transform.localPosition = ovenHingeOffset;
+            string[] ovenDoorPartNames =
+            {
+                "Porta_Forno_Painel",
+                "Moldura_Visor_Forno_Sup",
+                "Moldura_Visor_Forno_Inf",
+                "Moldura_Visor_Forno_Esq",
+                "Moldura_Visor_Forno_Dir",
+                "Cavidade_Forno_Interna",
+                "Visor_Forno",
+                "Puxador_Forno",
+                "Suporte_Puxador_Forno_E",
+                "Suporte_Puxador_Forno_D"
+            };
+            for (int op = 0; op < ovenDoorPartNames.Length; op++)
+            {
+                Transform partTr = stoveObj.transform.Find(ovenDoorPartNames[op]);
+                if (partTr != null)
+                {
+                    Vector3 origLocal = partTr.localPosition;
+                    partTr.SetParent(ovenPivot.transform, false);
+                    partTr.localPosition = origLocal - ovenHingeOffset;
+                }
+            }
+            BoxCollider ovenDoorCol = GetOrAdd<BoxCollider>(ovenPivot);
+            ovenDoorCol.isTrigger = false;
+            ovenDoorCol.center = new Vector3(0f, 0.285f, 0.010f);
+            ovenDoorCol.size = new Vector3(0.532f, 0.575f, 0.044f);
+            AnimatedContainerInteractable ovenAnim = GetOrAdd<AnimatedContainerInteractable>(ovenPivot);
+            ovenAnim.ConfigureSwingCabinet(
+                id: "porta_forno_cozinha",
+                primaryDoorPivot: ovenPivot.transform,
+                primaryOpenEuler: new Vector3(68f, 0f, 0f),
+                promptOpen: "Abrir o forno",
+                promptClose: "Fechar o forno",
+                doorSfx: FoleySoundId.MetalInspect
+            );
+
+            // Mantém Pano_Forno_Frente como filho direto de Fogao (invariante de Canal420LightingTests) no flanco -X
+            Transform ovenTowel = stoveObj.transform.Find("Pano_Forno_Frente");
+            if (ovenTowel != null)
+            {
+                ovenTowel.localPosition = Vector3.zero;
+                ovenTowel.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            }
+            Transform stripe1 = stoveObj.transform.Find("Pano_Forno_Listra_1");
+            if (stripe1 != null)
+            {
+                stripe1.localPosition = new Vector3(-0.3575f, 0.474f, -0.095f);
+                stripe1.localScale = new Vector3(0.0022f, 0.011f, 0.170f);
+            }
+            Transform stripe2 = stoveObj.transform.Find("Pano_Forno_Listra_2");
+            if (stripe2 != null)
+            {
+                stripe2.localPosition = new Vector3(-0.3578f, 0.456f, -0.095f);
+                stripe2.localScale = new Vector3(0.0022f, 0.008f, 0.170f);
+            }
+            CreateDetailCylinder(stoveObj.transform, "Barra_Pano_Fogao", new Vector3(-0.332f, 0.625f, -0.095f), new Vector3(0.014f, 0.145f, 0.014f), pal.stainlessSteel, new Vector3(90f, 0f, 0f));
+            CreateDetailBox(stoveObj.transform, "Suporte_Pano_Fogao_1", new Vector3(-0.306f, 0.625f, -0.215f), new Vector3(0.052f, 0.016f, 0.016f), pal.metalDark);
+            CreateDetailBox(stoveObj.transform, "Suporte_Pano_Fogao_2", new Vector3(-0.306f, 0.625f,  0.025f), new Vector3(0.052f, 0.016f, 0.016f), pal.metalDark);
+
+            GameObject ovenPlate = CreateContainer(stoveObj.transform, "Prato_Tampado_Forno");
+            ovenPlate.transform.localPosition = new Vector3(0f, 0.274f, 0.03f);
+            CreateDetailCylinder(ovenPlate.transform, "Base_Prato_Forno", new Vector3(0f, 0.011f, 0f), new Vector3(0.24f, 0.011f, 0.24f), pal.porcelainWhite, castShadows: true);
+            CreateDetailCylinder(ovenPlate.transform, "Borda_Prato_Forno", new Vector3(0f, 0.023f, 0f), new Vector3(0.255f, 0.004f, 0.255f), pal.paperWhite, castShadows: false);
+            CreateDetailCylinder(ovenPlate.transform, "Tampa_Prato_Forno", new Vector3(0f, 0.044f, 0f), new Vector3(0.21f, 0.020f, 0.21f), pal.stainlessSteel, castShadows: true);
+            CreateDetailSphere(ovenPlate.transform, "Puxador_Tampa_Prato", new Vector3(0f, 0.072f, 0f), new Vector3(0.026f, 0.018f, 0.026f), pal.metalDark, castShadows: false);
+            BoxCollider ovenPlateCol = GetOrAdd<BoxCollider>(ovenPlate);
+            ovenPlateCol.isTrigger = false;
+            ovenPlateCol.center = new Vector3(0f, 0.045f, 0f);
+            ovenPlateCol.size = new Vector3(0.28f, 0.10f, 0.28f);
+            InspectableObject ovenPlateInsp = GetOrAdd<InspectableObject>(ovenPlate);
+            ovenPlateInsp.ConfigureTask(
+                id: "prato_forno_opc",
+                prompt: "Olhar o prato no forno",
+                subtitle: "Um prato fundo tampado... nem lembro quando guardei comida aqui.",
+                repeatSubtitle: "Tá gelado.",
+                linear: false,
+                sound: FoleySoundId.GlassInspect
+            );
+            EditorUtility.SetDirty(ovenPlateInsp);
+            ovenAnim.RegisterInteriorObject(ovenPlateInsp, followMovingPartPosition: false);
+            EditorUtility.SetDirty(ovenAnim);
+            loreRefs.ovenPlate = ovenPlateInsp;
+
+            InspectableObject stove = MakeSpot(root, "Fogao_Interagir", new Vector3(-3.31f, 0.98f, -5.46f), new Vector3(0.58f, 0.30f, 0.60f));
             stove.ConfigureTask(
                 id: "fogao_opc",
                 prompt: "Olhar o fogão",
@@ -2090,6 +2549,7 @@ namespace Canal420.EditorTools
                 linear: false,
                 sound: FoleySoundId.MetalInspect
             );
+            loreRefs.stoveTop = stove;
 
             // Aparador na parede leste da cozinha (entre arco -1.62 e corredor +0.38 -> voltado para -X)
             GameObject sideboard = CreateContainer(root, "Aparador_Copa");
@@ -2121,7 +2581,7 @@ namespace Canal420.EditorTools
             SnapToSupportWorldY(coin1, 0.8490f);
             GameObject coin2 = CreateDetailCylinder(root, "Moeda_2", new Vector3(-3.210f, 0.8505f, -0.850f), new Vector3(0.020f, 0.0015f, 0.020f), pal.metalBrass);
             SnapToSupportWorldY(coin2, 0.8490f);
-            GameObject sideboardMail = BuildUnopenedMailBundle(root, "Correspondencia_Aparador", new Vector3(-3.21f, 0.843f, -1.16f), 6f, pal, count: 3, envelopePrintMat: pal.details.mailEnvelope, printAngleY: 90f);
+            GameObject sideboardMail = BuildUnopenedMailBundle(root, "Correspondencia_Aparador", new Vector3(-3.21f, 0.843f, -1.16f), 6f, pal, count: 3, finish: MailFinish.Plain);
             SnapToSupportTop(sideboardMail, sideboardRunner);
 
             // Mesa de jantar com tampo chanfrado e pés quadrados afunilados com ponteiras de latão
@@ -2154,7 +2614,7 @@ namespace Canal420.EditorTools
             BuildDetailedDiningChair(dining.transform, "Cadeira_Jantar_Leste", new Vector3(0.52f, 0f, 0f), -90f, pal);
             BuildDetailedDiningChair(dining.transform, "Cadeira_Jantar_Cian", new Vector3(-0.60f, 0f, 0.08f), 76f, pal);
 
-            GameObject diningBills = BuildUnopenedMailBundle(dining.transform, "Contas_Fechadas_Mesa", new Vector3(-0.02f, 0.765f, -0.05f), 14f, pal, count: 4, envelopePrintMat: pal.details.mailEnvelope, printAngleY: 180f);
+            GameObject diningBills = BuildUnopenedMailBundle(dining.transform, "Contas_Fechadas_Mesa", new Vector3(-0.02f, 0.765f, -0.05f), 14f, pal, count: 3, finish: MailFinish.Plain);
             SnapToSupportTop(diningBills, diningTop);
             GameObject dirtyPlate = BuildDirtyDishAndCutlery(dining.transform, "Prato_Miojo_Cian", new Vector3(-0.24f, 0.765f, 0.24f), -18f, pal);
             SnapToSupportTop(dirtyPlate, diningTop);
@@ -2182,8 +2642,8 @@ namespace Canal420.EditorTools
             CreateBox(breaker.transform, "Corpo_Quadro_Fundo", new Vector3(-0.017f, 0f, 0f), new Vector3(0.030f, 0.58f, 0.44f), pal.metalDark, hasCollider: false);
             CreateDetailBox(breaker.transform, "Moldura_Embutida", new Vector3(0.002f, 0f, 0f), new Vector3(0.020f, 0.60f, 0.46f), pal.metalDark);
             CreateDetailBox(breaker.transform, "Cavidade_Escura", new Vector3(0.0075f, 0f, 0f), new Vector3(0.015f, 0.50f, 0.36f), pal.shadowBlack);
-            CreateDetailCylinder(breaker.transform, "Eletroduto_Superior", new Vector3(-0.01f, 0.56f, -0.08f), new Vector3(0.028f, 0.27f, 0.028f), pal.metalDark);
-            CreateDetailCylinder(breaker.transform, "Eletroduto_Superior_2", new Vector3(-0.01f, 0.56f, 0.08f), new Vector3(0.024f, 0.27f, 0.024f), pal.metalDark);
+            CreateDetailCylinder(breaker.transform, "Eletroduto_Superior", new Vector3(-0.019f, 0.56f, -0.08f), new Vector3(0.028f, 0.290574f, 0.028f), pal.metalDark);
+            CreateDetailCylinder(breaker.transform, "Eletroduto_Superior_2", new Vector3(-0.019f, 0.56f, 0.08f), new Vector3(0.024f, 0.290574f, 0.024f), pal.metalDark);
 
             CreateDetailBox(breaker.transform, "Placa_Barramento", new Vector3(0.021f, 0.09f, 0f), new Vector3(0.012f, 0.16f, 0.28f), pal.plasticBeige90s);
             for (int dj = -1; dj <= 1; dj++)
@@ -2233,7 +2693,6 @@ namespace Canal420.EditorTools
             bathRug.transform.localPosition = new Vector3(-4.02f, 0f, 5.06f);
             CreateDetailBox(bathRug.transform, "Tapete_Banheiro_Borda", new Vector3(0f, 0.0025f, 0f), new Vector3(0.74f, 0.005f, 0.46f), pal.porcelainWhite);
             CreateDetailBox(bathRug.transform, "Tapete_Banheiro_Centro", new Vector3(0f, 0.0068f, 0f), new Vector3(0.66f, 0.0036f, 0.38f), pal.bedPastelBlue);
-            CreateDetailBox(bathRug.transform, "Tapete_Banheiro_Listra", new Vector3(0f, 0.0098f, 0f), new Vector3(0.58f, 0.0024f, 0.08f), pal.paperWhite);
             for (int bf = -2; bf <= 2; bf++)
             {
                 float fz = bf * 0.085f;
@@ -2444,7 +2903,7 @@ namespace Canal420.EditorTools
             medDoorPivot.transform.localPosition = new Vector3(-0.22f, 0f, -0.082f);
             CreateBox(medDoorPivot.transform, "Folha_Porta_Remedios", new Vector3(0.22f, 0f, 0f), new Vector3(0.44f, 0.54f, 0.024f), pal.porcelainWhite, hasCollider: true);
             BuildOpenFrameTrimBars(medDoorPivot.transform, "Moldura_Espelho_Porta", new Vector3(0.22f, 0f, -0.015f), 0.39f, 0.49f, 0.020f, 0.006f, pal.stainlessSteel);
-            CreateDetailBox(medDoorPivot.transform, "Espelho_Porta", new Vector3(0.22f, 0f, -0.0135f), new Vector3(0.348f, 0.448f, 0.003f), pal.stainlessSteel);
+            CreateDetailBox(medDoorPivot.transform, "Espelho_Porta", new Vector3(0.22f, 0f, -0.0135f), new Vector3(0.348f, 0.448f, 0.003f), pal.decorativeMirror);
             CreateDetailBox(medDoorPivot.transform, "Base_Puxador_Sup", new Vector3(0.415f, 0.012f, -0.016f), new Vector3(0.012f, 0.010f, 0.010f), pal.stainlessSteel);
             CreateDetailBox(medDoorPivot.transform, "Base_Puxador_Inf", new Vector3(0.415f, -0.052f, -0.016f), new Vector3(0.012f, 0.010f, 0.010f), pal.stainlessSteel);
             CreateDetailBox(medDoorPivot.transform, "Puxador_Remedios", new Vector3(0.415f, -0.02f, -0.024f), new Vector3(0.014f, 0.078f, 0.008f), pal.stainlessSteel);
@@ -2538,34 +2997,55 @@ namespace Canal420.EditorTools
 
         private static void BuildBedroom(Transform root, GreyboxPalette pal, ref HouseContainers containers)
         {
-            // Tapete aos pés da cama com franjas laterais (base em Y=0.000m, livre da peseira e do desgaste)
+            // Tapete tecido em camadas aos pés da cama (base em Y=0.000m, sutil rotação orgânica, zero Z-fighting)
             GameObject rug = CreateContainer(root, "Tapete_Quarto");
             rug.transform.localPosition = new Vector3(-0.88f, 0f, 3.30f);
-            CreateDetailBox(rug.transform, "Borda_Tapete", new Vector3(0f, 0.0025f, 0f), new Vector3(1.68f, 0.005f, 0.88f), pal.woodMahogany);
-            CreateDetailBox(rug.transform, "Centro_Tapete", new Vector3(0f, 0.0070f, 0f), new Vector3(1.48f, 0.004f, 0.70f), pal.rugFabric);
-            for (int f = -3; f <= 3; f++)
+            rug.transform.localRotation = Quaternion.Euler(0f, -1.6f, 0f);
+            CreateDetailBox(rug.transform, "Borda_Tapete", new Vector3(0f, 0.0020f, 0f), new Vector3(1.68f, 0.0040f, 0.88f), pal.rugBorderNavy);
+            CreateDetailBox(rug.transform, "Debrum_Quarto_N", new Vector3(0f, 0.0052f,  0.375f), new Vector3(1.56f, 0.0024f, 0.055f), pal.rugBorderBurgundy);
+            CreateDetailBox(rug.transform, "Debrum_Quarto_S", new Vector3(0f, 0.0052f, -0.375f), new Vector3(1.56f, 0.0024f, 0.055f), pal.rugBorderBurgundy);
+            CreateDetailBox(rug.transform, "Debrum_Quarto_O", new Vector3(-0.7525f, 0.0052f, 0f), new Vector3(0.055f, 0.0024f, 0.695f), pal.rugBorderBurgundy);
+            CreateDetailBox(rug.transform, "Debrum_Quarto_L", new Vector3( 0.7525f, 0.0052f, 0f), new Vector3(0.055f, 0.0024f, 0.695f), pal.rugBorderBurgundy);
+            CreateDetailBox(rug.transform, "Centro_Tapete", new Vector3(0f, 0.0076f, 0f), new Vector3(1.44f, 0.0024f, 0.68f), pal.rugFabric);
+            for (int f = -4; f <= 4; f++)
             {
-                float fz = f * 0.115f;
-                CreateDetailBox(rug.transform, $"Franja_Oeste_{f + 3}", new Vector3(-0.865f, 0.0015f, fz), new Vector3(0.050f, 0.003f, 0.028f), pal.paperWhite);
-                CreateDetailBox(rug.transform, $"Franja_Leste_{f + 3}", new Vector3( 0.865f, 0.0015f, fz), new Vector3(0.050f, 0.003f, 0.028f), pal.paperWhite);
+                float fz = f * 0.092f;
+                float lenJitter = 0.044f + (Mathf.Abs(f) % 2) * 0.008f;
+                CreateDetailBox(rug.transform, $"Franja_Oeste_{f + 4}", new Vector3(-0.840f - lenJitter * 0.5f, 0.0014f, fz), new Vector3(lenJitter, 0.0028f, 0.022f), pal.paperWhite);
+                CreateDetailBox(rug.transform, $"Franja_Leste_{f + 4}", new Vector3( 0.840f + lenJitter * 0.5f, 0.0014f, fz), new Vector3(lenJitter, 0.0028f, 0.022f), pal.paperWhite);
             }
 
-            // Chinelos anatômicos apoiados diretamente no piso de madeira ao lado da cama (Y=0.000m)
-            BuildBedroomSlipper(root, "Chinelo_Cian_Esq", new Vector3(-1.91f, 0f, 4.44f), 18f, isRightFoot: false, pal);
-            BuildBedroomSlipper(root, "Chinelo_Cian_Dir", new Vector3(-1.76f, 0f, 4.35f), -9f, isRightFoot: true, pal);
+            // Divisão psicológica do quarto: chinelos chutados de Cian no lado oeste vs chinelos paralelos intocados de Margaret no leste
+            BuildBedroomSlipper(root, "Chinelo_Cian_Esq", new Vector3(-1.91f, 0f, 4.44f), 21f, isRightFoot: false, pal);
+            BuildBedroomSlipper(root, "Chinelo_Cian_Dir", new Vector3(-1.76f, 0f, 4.35f), -12f, isRightFoot: true, pal);
+            BuildBedroomSlipper(root, "Chinelo_Margaret_Esq", new Vector3(0.05f, 0f, 4.62f), 0f, isRightFoot: false, pal, scale: 0.84f, strapMat: pal.bookBurgundy, insoleMat: pal.cotton);
+            BuildBedroomSlipper(root, "Chinelo_Margaret_Dir", new Vector3(0.18f, 0f, 4.62f), 0f, isRightFoot: true, pal, scale: 0.84f, strapMat: pal.bookBurgundy, insoleMat: pal.cotton);
 
-            // Cama de casal com pés elevados, cabeceira almofadada com pináculos, colchão chanfrado, colcha e travesseiros moldados
+            // Cama de casal com pés torneados + ponteiras de latão, cabeceira almofadada com pináculos, colchão chanfrado, colcha, manta de peseira e travesseiros desalinhados
             GameObject bed = CreateContainer(root, "Cama_Casal_Cian");
             bed.transform.localPosition = new Vector3(-0.88f, 0f, 4.86f);
+            Mesh bedFootMesh = CreateFacetedLatheVesselMesh("Mesh_Pe_Cama_Torneado", 10, new[]
+            {
+                (0.000f, 0.000f),
+                (0.000f, 0.026f),
+                (0.014f, 0.028f),
+                (0.032f, 0.038f),
+                (0.054f, 0.032f),
+                (0.072f, 0.042f),
+                (0.080f, 0.042f),
+                (0.080f, 0.000f)
+            });
             float[] bedFootXs = { -0.73f, 0.73f };
             float[] bedFootZs = { -0.92f, 0.92f };
             for (int bx = 0; bx < 2; bx++)
             {
                 for (int bz = 0; bz < 2; bz++)
                 {
-                    CreateDetailBox(bed.transform, $"Pe_Cama_{bx}_{bz}",
-                        new Vector3(bedFootXs[bx], 0.040f, bedFootZs[bz]),
-                        new Vector3(0.080f, 0.080f, 0.080f), pal.woodMahogany, castShadows: true);
+                    CreateDetailCylinder(bed.transform, $"Ponteira_Pe_Cama_{bx}_{bz}",
+                        new Vector3(bedFootXs[bx], 0.006f, bedFootZs[bz]),
+                        new Vector3(0.056f, 0.006f, 0.056f), pal.metalBrass);
+                    CreateMeshObject(bed.transform, $"Pe_Cama_{bx}_{bz}", bedFootMesh, pal.woodMahogany,
+                        new Vector3(bedFootXs[bx], 0.000f, bedFootZs[bz]), Vector3.zero, castShadows: true);
                 }
             }
             CreateBox(bed.transform, "Base_Estrado", new Vector3(0f, 0.180f, 0f), new Vector3(1.56f, 0.200f, 1.96f), pal.furnitureWood);
@@ -2574,6 +3054,8 @@ namespace Canal420.EditorTools
 
             CreateDetailBox(bed.transform, "Coluna_Cab_E", new Vector3(-0.79f, 0.58f, 0.99f), new Vector3(0.072f, 1.16f, 0.072f), pal.woodMahogany, castShadows: true);
             CreateDetailBox(bed.transform, "Coluna_Cab_D", new Vector3( 0.79f, 0.58f, 0.99f), new Vector3(0.072f, 1.16f, 0.072f), pal.woodMahogany, castShadows: true);
+            CreateDetailBox(bed.transform, "Anel_Coluna_Cab_E", new Vector3(-0.79f, 1.115f, 0.99f), new Vector3(0.080f, 0.012f, 0.080f), pal.metalBrass);
+            CreateDetailBox(bed.transform, "Anel_Coluna_Cab_D", new Vector3( 0.79f, 1.115f, 0.99f), new Vector3(0.080f, 0.012f, 0.080f), pal.metalBrass);
             Mesh bedFinialMesh = CreateFacetedLatheVesselMesh("Mesh_Pinaculo_Cama", 10, new[]
             {
                 (0.000f, 0.000f),
@@ -2597,6 +3079,8 @@ namespace Canal420.EditorTools
 
             CreateDetailBox(bed.transform, "Coluna_Pes_E", new Vector3(-0.79f, 0.28f, -1.01f), new Vector3(0.068f, 0.56f, 0.068f), pal.woodMahogany, castShadows: true);
             CreateDetailBox(bed.transform, "Coluna_Pes_D", new Vector3( 0.79f, 0.28f, -1.01f), new Vector3(0.068f, 0.56f, 0.068f), pal.woodMahogany, castShadows: true);
+            CreateDetailBox(bed.transform, "Anel_Coluna_Pes_E", new Vector3(-0.79f, 0.525f, -1.01f), new Vector3(0.076f, 0.010f, 0.076f), pal.metalBrass);
+            CreateDetailBox(bed.transform, "Anel_Coluna_Pes_D", new Vector3( 0.79f, 0.525f, -1.01f), new Vector3(0.076f, 0.010f, 0.076f), pal.metalBrass);
             CreateMeshObject(bed.transform, "Pinaculo_Pes_E", bedFinialMesh, pal.metalBrass, new Vector3(-0.79f, 0.560f, -1.01f), Vector3.zero, castShadows: true);
             CreateMeshObject(bed.transform, "Pinaculo_Pes_D", bedFinialMesh, pal.metalBrass, new Vector3( 0.79f, 0.560f, -1.01f), Vector3.zero, castShadows: true);
             CreateBox(bed.transform, "Peseira_Baixa", new Vector3(0f, 0.290f, -1.01f), new Vector3(1.512f, 0.420f, 0.056f), pal.woodMahogany);
@@ -2607,13 +3091,17 @@ namespace Canal420.EditorTools
             Mesh mattressMesh = CreateChamferedRectLoftMesh("Mesh_Colchao_Casal", 1.50f, 0.180f, 1.92f, 0.055f, 0.96f, 0.026f);
             CreateMeshObject(bed.transform, "Colchao_Lencol", mattressMesh, pal.paperWhite, new Vector3(0f, 0.280f, -0.01f), castShadows: true);
 
-            // Coberta única contínua anatômica (lado do Cian mais baixo ligado por meia-parábola suave ao lado alto de Margaret)
+            // Coberta única contínua anatômica + manta dobrada na peseira acentuando o contraste oeste (usado) vs leste (intocado)
             BuildUnifiedBedBlanketAndSheet(bed.transform, pal);
+            BuildBedroomFootThrowBlanket(bed.transform, pal);
 
-            // Travesseiros macios e chanfrados apoiados diretamente em Y=0.460m
+            // Mesmo volume nos dois lados. A assimetria vem da posição e do giro de Cian.
             Mesh pillowMesh = CreateChamferedRectLoftMesh("Mesh_Travesseiro_Macio", 0.54f, 0.102f, 0.34f, 0.055f, 0.72f, 0.036f);
-            CreateMeshObject(bed.transform, "Travesseiro_Cian", pillowMesh, pal.porcelainWhite, new Vector3(-0.41f, 0.456f, 0.67f), new Vector3(2f, 9f, -2f), castShadows: true);
-            CreateMeshObject(bed.transform, "Travesseiro_Intocado_Margaret", pillowMesh, pal.porcelainWhite, new Vector3(0.41f, 0.460f, 0.71f), Vector3.zero, castShadows: true);
+            CreateMeshObject(bed.transform, "Travesseiro_Intocado_Margaret (1)", pillowMesh, pal.cotton, new Vector3(-0.314f, 0.460f, 0.71f), new Vector3(0f, 15f, 0f), castShadows: true);
+            CreateMeshObject(bed.transform, "Travesseiro_Intocado_Margaret", pillowMesh, pal.cotton, new Vector3(0.41f, 0.460f, 0.71f), Vector3.zero, castShadows: true);
+
+            // Cruz discreta na parede norte centrada acima da cabeceira
+            BuildBedroomHeadboardCrucifix(root, "Crucifixo_Cabeceira", new Vector3(-0.88f, 1.66f, 6.038f), 180f, pal);
 
             InspectableObject bedSide = MakeSpot(root, "Lado_Cama_Margaret_Interagir", new Vector3(-0.51f, 0.60f, 4.65f), new Vector3(0.74f, 0.42f, 1.36f));
             bedSide.ConfigureTask(
@@ -2629,7 +3117,10 @@ namespace Canal420.EditorTools
             GameObject cianStand = CreateContainer(root, "Criado_Mudo_Cian");
             cianStand.transform.localPosition = new Vector3(-2.10f, 0f, 5.78f);
             BuildNightstandFrame(cianStand.transform, pal);
-            BuildDetailedClosedBook(cianStand.transform, "Livro_Criado_Cian", new Vector3(-0.06f, 0.144f, 0.02f), -12f, new Vector3(0.18f, 0.038f, 0.24f), pal.bookSlateBlue, pal.calendarRed, pal);
+            GameObject cianBook1 = BuildDetailedClosedBook(cianStand.transform, "Livro_Criado_Cian", new Vector3(-0.06f, 0.144f, 0.02f), -12f, new Vector3(0.18f, 0.038f, 0.24f), pal.bookSlateBlue, pal.calendarRed, pal);
+            GameObject cianBook2 = BuildDetailedClosedBook(cianStand.transform, "Livro_Criado_Cian_2", new Vector3(-0.05f, 0.182f, 0.01f), 7f, new Vector3(0.16f, 0.028f, 0.21f), pal.bookSage, null, pal);
+            SnapToSupportTop(cianBook2, cianBook1);
+            BuildDetailedPaperSheet(cianStand.transform, "Recibo_Prateleira_Cian", new Vector3(0.11f, 0.144f, -0.02f), -24f, new Vector2(0.09f, 0.13f), pal);
 
             GameObject cianDrawer = CreateContainer(cianStand.transform, "Gaveta_Criado_Cian");
             cianDrawer.transform.localPosition = new Vector3(0f, 0.448f, -0.01f);
@@ -2674,8 +3165,10 @@ namespace Canal420.EditorTools
             EditorUtility.SetDirty(cianDrawerAnim);
 
             BuildDetailedAlarmClock(root, "Despertador_CriadoMudo", new Vector3(-2.10f, 0.560f, 5.80f), -14f, pal);
-            BuildDrinkingGlass(root, "Copo_Cabeceira_Cian", new Vector3(-2.28f, 0.560f, 5.68f), pal, upsideDown: false, hasWaterLeft: true);
+            CreateDetailCylinder(root, "Porta_Copos_Cian", new Vector3(-2.28f, 0.562f, 5.68f), new Vector3(0.088f, 0.002f, 0.088f), pal.folderKraft);
+            BuildDrinkingGlass(root, "Copo_Cabeceira_Cian", new Vector3(-2.28f, 0.564f, 5.68f), pal, upsideDown: false, hasWaterLeft: true);
             BuildReadingGlasses(root, "Oculos_Leitura_Cian", new Vector3(-1.95f, 0.560f, 5.68f), 22f, pal);
+            CreateDetailedPillBottle(root, "Frasco_Cabeceira_Cian", new Vector3(-2.29f, 0.560f, 5.89f), -32f, pal);
 
             InspectableObject alarmInsp = MakeSpot(root, "Despertador_Interagir", new Vector3(-2.10f, 0.63f, 5.79f), new Vector3(0.24f, 0.16f, 0.18f));
             alarmInsp.ConfigureTask(
@@ -2687,7 +3180,7 @@ namespace Canal420.EditorTools
                 sound: FoleySoundId.MetalInspect
             );
 
-            // Criado-mudo de Margaret (âncora fixa em +0.32, 0, +5.78; topo = 0.560f)
+            // Criado-mudo de Margaret (âncora fixa em +0.32, 0, +5.78; topo = 0.560f; frente livre para Agenda_Margaret_D3 em +0.24, 0.560, +5.68)
             GameObject margStand = CreateContainer(root, "Criado_Mudo_Margaret");
             margStand.transform.localPosition = new Vector3(0.32f, 0f, 5.78f);
             BuildNightstandFrame(margStand.transform, pal);
@@ -2696,7 +3189,8 @@ namespace Canal420.EditorTools
             SnapToSupportTop(bookM2, bookM1);
 
             BuildBedroomTableLamp(margStand.transform, new Vector3(0.14f, 0.560f, 0.09f), pal);
-            BuildPorcelainRingDishAndRing(margStand.transform, new Vector3(-0.14f, 0.560f, 0.11f), pal);
+            BuildPorcelainRingDishAndRing(margStand.transform, new Vector3(-0.02f, 0.560f, 0.12f), pal);
+            BuildBedsideEaselPhotoFrame(margStand.transform, "Porta_Retrato_Criado_Margaret", new Vector3(-0.165f, 0.560f, 0.115f), 204f, pal);
 
             GameObject margDrawer = CreateContainer(margStand.transform, "Gaveta_Criado_Margaret");
             margDrawer.transform.localPosition = new Vector3(0f, 0.448f, -0.01f);
@@ -2769,11 +3263,11 @@ namespace Canal420.EditorTools
             GameObject wardrobeSouthHost = CreateContainer(wardrobe.transform, "Portas_GuardaRoupa_Sul_Interagir");
             GameObject wdSouthExtPivot = CreateContainer(wardrobeSouthHost.transform, "Porta_Sul_Esq_Pivot");
             wdSouthExtPivot.transform.localPosition = new Vector3(0.28f, 1.130f, -0.888f);
-            BuildWardrobeDoorLeaf(wdSouthExtPivot.transform, "Sul_Esq", +0.217f, +0.375f, 0.008f, pal);
+            BuildWardrobeDoorLeaf(wdSouthExtPivot.transform, "Sul_Esq", +0.217f, +0.375f, 0.0017f, pal);
 
             GameObject wdSouthIntPivot = CreateContainer(wardrobeSouthHost.transform, "Porta_Sul_Dir_Pivot");
             wdSouthIntPivot.transform.localPosition = new Vector3(0.28f, 1.130f, -0.012f);
-            BuildWardrobeDoorLeaf(wdSouthIntPivot.transform, "Sul_Dir", -0.217f, -0.375f, -0.008f, pal);
+            BuildWardrobeDoorLeaf(wdSouthIntPivot.transform, "Sul_Dir", -0.217f, -0.375f, -0.002f, pal);
 
             AnimatedContainerInteractable wardrobeSouthContainer = wardrobeSouthHost.AddComponent<AnimatedContainerInteractable>();
             wardrobeSouthContainer.ConfigureSwingCabinet(
@@ -2793,11 +3287,11 @@ namespace Canal420.EditorTools
             GameObject wardrobeDoorsHost = CreateContainer(wardrobe.transform, "Portas_GuardaRoupa_Interagir");
             GameObject wdNorthIntPivot = CreateContainer(wardrobeDoorsHost.transform, "Porta_Norte_Sul_Pivot");
             wdNorthIntPivot.transform.localPosition = new Vector3(0.28f, 1.130f, 0.012f);
-            BuildWardrobeDoorLeaf(wdNorthIntPivot.transform, "Norte_Sul", +0.217f, +0.375f, +0.008f, pal);
+            BuildWardrobeDoorLeaf(wdNorthIntPivot.transform, "Norte_Sul", +0.217f, +0.375f, 0.0027f, pal);
 
             GameObject wdNorthExtPivot = CreateContainer(wardrobeDoorsHost.transform, "Porta_Norte_Pivot");
             wdNorthExtPivot.transform.localPosition = new Vector3(0.28f, 1.130f, 0.888f);
-            BuildWardrobeDoorLeaf(wdNorthExtPivot.transform, "Norte", -0.217f, -0.375f, -0.008f, pal);
+            BuildWardrobeDoorLeaf(wdNorthExtPivot.transform, "Norte", -0.217f, -0.375f, -0.001f, pal);
 
             AnimatedContainerInteractable wardrobeContainer = wardrobeDoorsHost.AddComponent<AnimatedContainerInteractable>();
             wardrobeContainer.ConfigureSwingCabinet(
@@ -2891,8 +3385,16 @@ namespace Canal420.EditorTools
             CreateBox(drFixedLow.transform, "Frente_Gaveta_3", new Vector3(0f, 0f, -0.23f), new Vector3(1.03f, 0.236f, 0.024f), pal.furnitureWood);
             BuildOpenFrameTrimBars(drFixedLow.transform, "Moldura_Gav_3", new Vector3(0f, 0f, -0.245f), 0.94f, 0.170f, 0.018f, 0.006f, pal.baseboardWood);
             CreateDetailBox(drFixedLow.transform, "Almofada_Gav_3", new Vector3(0f, 0f, -0.245f), new Vector3(0.896f, 0.126f, 0.005f), pal.woodMahogany);
+            CreateDetailBox(drFixedLow.transform, "Espelho_Chave_Gav_3", new Vector3(0f, 0.044f, -0.2495f), new Vector3(0.018f, 0.028f, 0.0040f), pal.metalBrass);
+            CreateDetailCylinder(drFixedLow.transform, "Miolo_Chave_Gav_3", new Vector3(0f, 0.044f, -0.2524f), new Vector3(0.007f, 0.0012f, 0.011f), pal.shadowBlack, new Vector3(90f, 0f, 0f));
             BuildCabinetBarHandle(drFixedLow.transform, "Puxador_Esq_3", new Vector3(-0.26f, 0f, -0.258f), 0.11f, horizontal: true, pal);
             BuildCabinetBarHandle(drFixedLow.transform, "Puxador_Dir_3", new Vector3( 0.26f, 0f, -0.258f), 0.11f, horizontal: true, pal);
+
+            // Narrativa ambiental da parede leste (v50) — zero obstrução de portas, gavetas ou raios acústicos
+            // (Espelho_Penteadeira_Comoda, Quadro_Parede_Leste_Quarto, Lixeira_Quarto, Cesto_Roupas_Quarto e Quadro_Virado_Quarto foram removidos a pedido.)
+            // Parede leste (X=+0.88): cadeira valet com camisa amarrotada de Cian e cabideiro vazio
+            BuildBedroomValetChair(root, "Cadeira_Valet_Quarto", new Vector3(0.670f, 0f, 3.22f), -85f, pal);
+            BuildBedroomWallPegRail(root, "Porta_Casacos_Quarto", new Vector3(0.879f, 1.58f, 3.22f), -90f, pal);
         }
 
         private static void BuildWardrobeDoorLeaf(
@@ -2904,13 +3406,13 @@ namespace Canal420.EditorTools
             BuildOpenFrameTrimBarsRotatedZ(pivot, $"Moldura_Baixa_{tag}", new Vector3(0.0165f, -0.52f, centerZ), 0.34f, 0.72f, 0.022f, 0.009f, pal.baseboardWood);
             CreateDetailBox(pivot, $"Painel_Baixo_{tag}", new Vector3(0.016f, -0.52f, centerZ), new Vector3(0.004f, 0.66f, 0.28f), pal.woodMahogany);
             BuildCabinetBarHandle(pivot, $"Puxador_{tag}", new Vector3(0.026f, -0.04f, handleZ), 0.14f, horizontal: false, pal);
-            CreateDetailBox(pivot, $"Espelho_Chave_GuardaRoupa_{tag}", new Vector3(0.016f, -0.14f, handleZ), new Vector3(0.004f, 0.036f, 0.018f), pal.metalBrass);
-            CreateDetailBox(pivot, $"Furo_Chave_GuardaRoupa_{tag}", new Vector3(0.0188f, -0.14f, handleZ), new Vector3(0.002f, 0.014f, 0.004f), pal.shadowBlack);
+            CreateDetailBox(pivot, $"Espelho_Chave_GuardaRoupa_{tag}", new Vector3(0.016f, -0.14f, handleZ), new Vector3(0.0040f, 0.036f, 0.018f), pal.metalBrass);
+            CreateDetailCylinder(pivot, $"Furo_Chave_GuardaRoupa_{tag}", new Vector3(0.0190f, -0.14f, handleZ), new Vector3(0.011f, 0.0012f, 0.006f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
 
-            float[] hingeYs = { 0.76f, 0f, -0.76f };
+            float[] hingeYs = { 0.76f, -0.1003f, -0.819f };
             for (int i = 0; i < hingeYs.Length; i++)
             {
-                CreateDetailCylinder(pivot, $"Dobradica_{tag}_{i}", new Vector3(0.014f, hingeYs[i], hingeZOffset), new Vector3(0.012f, 0.026f, 0.012f), pal.metalBrass);
+                CreateDetailCylinder(pivot, $"Dobradica_{tag}_{i}", new Vector3(0.0102f, hingeYs[i], hingeZOffset), new Vector3(0.012f, 0.026f, 0.012f), pal.metalBrass);
             }
         }
 
@@ -2921,15 +3423,19 @@ namespace Canal420.EditorTools
             h.transform.localPosition = pos;
             if (horizontal)
             {
-                CreateDetailBox(h.transform, "Barra", new Vector3(0f, 0f, -0.008f), new Vector3(spanLen, 0.012f, 0.010f), pal.metalBrass);
-                CreateDetailCylinder(h.transform, "Pino_E", new Vector3(-spanLen * 0.38f, 0f, 0f), new Vector3(0.010f, 0.007f, 0.010f), pal.metalBrass, new Vector3(90f, 0f, 0f));
-                CreateDetailCylinder(h.transform, "Pino_D", new Vector3( spanLen * 0.38f, 0f, 0f), new Vector3(0.010f, 0.007f, 0.010f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+                CreateDetailBox(h.transform, "Barra", new Vector3(0f, 0f, -0.009f), new Vector3(spanLen, 0.011f, 0.009f), pal.metalBrass);
+                CreateDetailCylinder(h.transform, "Pino_E", new Vector3(-spanLen * 0.38f, 0f, -0.001f), new Vector3(0.009f, 0.007f, 0.009f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+                CreateDetailCylinder(h.transform, "Pino_D", new Vector3( spanLen * 0.38f, 0f, -0.001f), new Vector3(0.009f, 0.007f, 0.009f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+                CreateDetailCylinder(h.transform, "Roseta_E", new Vector3(-spanLen * 0.38f, 0f, 0.0065f), new Vector3(0.018f, 0.0018f, 0.018f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+                CreateDetailCylinder(h.transform, "Roseta_D", new Vector3( spanLen * 0.38f, 0f, 0.0065f), new Vector3(0.018f, 0.0018f, 0.018f), pal.metalBrass, new Vector3(90f, 0f, 0f));
             }
             else
             {
-                CreateDetailBox(h.transform, "Barra", new Vector3(0.008f, 0f, 0f), new Vector3(0.010f, spanLen, 0.012f), pal.metalBrass);
-                CreateDetailCylinder(h.transform, "Pino_Sup", new Vector3(0f,  spanLen * 0.38f, 0f), new Vector3(0.010f, 0.007f, 0.010f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-                CreateDetailCylinder(h.transform, "Pino_Inf", new Vector3(0f, -spanLen * 0.38f, 0f), new Vector3(0.010f, 0.007f, 0.010f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+                CreateDetailBox(h.transform, "Barra", new Vector3(0.009f, 0f, 0f), new Vector3(0.009f, spanLen, 0.011f), pal.metalBrass);
+                CreateDetailCylinder(h.transform, "Pino_Sup", new Vector3(0.001f,  spanLen * 0.38f, 0f), new Vector3(0.009f, 0.007f, 0.009f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+                CreateDetailCylinder(h.transform, "Pino_Inf", new Vector3(0.001f, -spanLen * 0.38f, 0f), new Vector3(0.009f, 0.007f, 0.009f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+                CreateDetailCylinder(h.transform, "Roseta_Sup", new Vector3(-0.0065f,  spanLen * 0.38f, 0f), new Vector3(0.018f, 0.0018f, 0.018f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+                CreateDetailCylinder(h.transform, "Roseta_Inf", new Vector3(-0.0065f, -spanLen * 0.38f, 0f), new Vector3(0.018f, 0.0018f, 0.018f), pal.metalBrass, new Vector3(0f, 0f, 90f));
             }
         }
 
@@ -2974,77 +3480,173 @@ namespace Canal420.EditorTools
             CreateBox(dr, "Frente_Gaveta", new Vector3(0f, 0f, -0.23f), new Vector3(1.03f, frontHeight, 0.024f), pal.furnitureWood, hasCollider: true);
             BuildOpenFrameTrimBars(dr, "Moldura_Gaveta", new Vector3(0f, 0f, -0.245f), 0.94f, frontHeight - 0.060f, 0.018f, 0.006f, pal.baseboardWood);
             CreateDetailBox(dr, "Almofada_Gaveta", new Vector3(0f, 0f, -0.245f), new Vector3(0.896f, frontHeight - 0.104f, 0.005f), pal.woodMahogany);
+            CreateDetailBox(dr, "Espelho_Chave_Gaveta", new Vector3(0f, 0.042f, -0.2495f), new Vector3(0.018f, 0.028f, 0.0040f), pal.metalBrass);
+            CreateDetailCylinder(dr, "Miolo_Chave_Gaveta", new Vector3(0f, 0.042f, -0.2524f), new Vector3(0.007f, 0.0012f, 0.011f), pal.shadowBlack, new Vector3(90f, 0f, 0f));
             BuildCabinetBarHandle(dr, "Puxador_Esq", new Vector3(-0.26f, 0f, -0.258f), 0.11f, horizontal: true, pal);
             BuildCabinetBarHandle(dr, "Puxador_Dir", new Vector3( 0.26f, 0f, -0.258f), 0.11f, horizontal: true, pal);
         }
 
         private static void BuildCorridorAndEntrance(Transform root, GreyboxPalette pal)
         {
-            // Passadeira encorpada com base antiderrapante, bordas duplas, filetes e franjas, mantendo folga de 13cm das lascas de gesso no Dia 3
+            // Passadeira encorpada com base antiderrapante, bordas duplas, filetes, medalhões sutis e franjas finas (borda leste <= 2.003m, >= 13.9cm livre das lascas de gesso no Dia 3)
             GameObject runner = CreateContainer(root, "Passadeira_Corredor");
-            runner.transform.localPosition = new Vector3(-1.56f, 0f, 1.28f);
-            CreateDetailBox(runner.transform, "Base_Antiderrapante", new Vector3(0f, 0.001f, 0f), new Vector3(7.14f, 0.002f, 0.74f), pal.shadowBlack);
-            CreateDetailBox(runner.transform, "Borda_Passadeira", new Vector3(0f, 0.0035f, 0f), new Vector3(7.18f, 0.003f, 0.78f), pal.rugBorderBurgundy);
-            CreateDetailBox(runner.transform, "Campo_Passadeira", new Vector3(0f, 0.0065f, 0f), new Vector3(6.96f, 0.003f, 0.66f), pal.rugFabric);
-            CreateDetailBox(runner.transform, "Filete_Interno_S", new Vector3(0f, 0.0092f, -0.275f), new Vector3(6.78f, 0.0024f, 0.024f), pal.rugBorderNavy);
-            CreateDetailBox(runner.transform, "Filete_Interno_N", new Vector3(0f, 0.0092f,  0.275f), new Vector3(6.78f, 0.0024f, 0.024f), pal.rugBorderNavy);
-            CreateDetailBox(runner.transform, "Filete_Interno_O", new Vector3(-3.38f, 0.0092f, 0f), new Vector3(0.024f, 0.0024f, 0.526f), pal.rugBorderNavy);
-            CreateDetailBox(runner.transform, "Filete_Interno_L", new Vector3( 3.38f, 0.0092f, 0f), new Vector3(0.024f, 0.0024f, 0.526f), pal.rugBorderNavy);
-            CreateDetailBox(runner.transform, "Listra_Central", new Vector3(0f, 0.0093f, 0f), new Vector3(6.68f, 0.0026f, 0.12f), pal.rugAccentOlive);
-            for (int f = -3; f <= 3; f++)
+            runner.transform.localPosition = new Vector3(-1.60f, 0f, 1.28f);
+            CreateDetailBox(runner.transform, "Base_Antiderrapante", new Vector3(0f, 0.001f, 0f), new Vector3(7.08f, 0.002f, 0.74f), pal.shadowBlack);
+            CreateDetailBox(runner.transform, "Borda_Passadeira", new Vector3(0f, 0.0035f, 0f), new Vector3(7.12f, 0.003f, 0.78f), pal.rugBorderBurgundy);
+            CreateDetailBox(runner.transform, "Campo_Passadeira", new Vector3(0f, 0.0065f, 0f), new Vector3(6.90f, 0.003f, 0.66f), pal.rugFabric);
+            CreateDetailBox(runner.transform, "Filete_Interno_S", new Vector3(0f, 0.0092f, -0.275f), new Vector3(6.72f, 0.0024f, 0.024f), pal.rugBorderNavy);
+            CreateDetailBox(runner.transform, "Filete_Interno_N", new Vector3(0f, 0.0092f,  0.275f), new Vector3(6.72f, 0.0024f, 0.024f), pal.rugBorderNavy);
+            CreateDetailBox(runner.transform, "Filete_Interno_O", new Vector3(-3.35f, 0.0092f, 0f), new Vector3(0.024f, 0.0024f, 0.526f), pal.rugBorderNavy);
+            CreateDetailBox(runner.transform, "Filete_Interno_L", new Vector3( 3.35f, 0.0092f, 0f), new Vector3(0.024f, 0.0024f, 0.526f), pal.rugBorderNavy);
+            for (int f = -6; f <= 6; f++)
             {
-                float fz = f * 0.105f;
-                CreateDetailBox(runner.transform, $"Franja_Oeste_{f + 3}", new Vector3(-3.612f, 0.0015f, fz), new Vector3(0.044f, 0.003f, 0.028f), pal.paperWhite);
-                CreateDetailBox(runner.transform, $"Franja_Leste_{f + 3}", new Vector3( 3.612f, 0.0015f, fz), new Vector3(0.044f, 0.003f, 0.028f), pal.paperWhite);
+                float fz = f * 0.056f;
+                CreateDetailBox(runner.transform, $"Franja_Oeste_{f + 6}", new Vector3(-3.582f, 0.0012f, fz), new Vector3(0.042f, 0.0024f, 0.014f), pal.paperWhite);
+                CreateDetailBox(runner.transform, $"Franja_Leste_{f + 6}", new Vector3( 3.582f, 0.0012f, fz), new Vector3(0.042f, 0.0024f, 0.014f), pal.paperWhite);
             }
 
-            // Capacho emoldurado com miolo fibroso texturizado e correspondência apoiada exatamente sobre o topo
+            // Capacho emoldurado com borda chanfrada contínua em esquadria, nervuras fibrosas finas e correspondência vencida apoiada sobre o topo
             GameObject doormat = CreateContainer(root, "Capacho_Entrada");
             doormat.transform.localPosition = new Vector3(-6.16f, 0f, 1.28f);
-            GameObject doormatCore = CreateDetailBox(doormat.transform, "Base_Capacho", new Vector3(0f, 0.005f, 0f), new Vector3(0.58f, 0.010f, 0.72f), pal.woodLight);
-            CreateDetailBox(doormat.transform, "Moldura_Capacho_O", new Vector3(-0.315f, 0.0065f, 0f), new Vector3(0.050f, 0.013f, 0.82f), pal.baseboardWood);
-            CreateDetailBox(doormat.transform, "Moldura_Capacho_L", new Vector3( 0.315f, 0.0065f, 0f), new Vector3(0.050f, 0.013f, 0.82f), pal.baseboardWood);
-            CreateDetailBox(doormat.transform, "Moldura_Capacho_S", new Vector3(0f, 0.0065f, -0.385f), new Vector3(0.58f, 0.013f, 0.050f), pal.baseboardWood);
-            CreateDetailBox(doormat.transform, "Moldura_Capacho_N", new Vector3(0f, 0.0065f,  0.385f), new Vector3(0.58f, 0.013f, 0.050f), pal.baseboardWood);
+            Mesh doormatFrameMesh = CreateSteppedBezelFrameMesh(
+                "Mesh_Moldura_Capacho_Entrada",
+                innerHalfW: 0.285f, innerHalfH: 0.355f,
+                stepHalfW: 0.304f, stepHalfH: 0.374f,
+                outerHalfW: 0.340f, outerHalfH: 0.410f,
+                zBack: 0.0000f, zScreenPlane: 0.0060f, zStep: 0.0102f, zFront: 0.0132f);
+            CreateMeshObject(doormat.transform, "Moldura_Capacho", doormatFrameMesh, pal.baseboardWood, Vector3.zero, new Vector3(-90f, 0f, 0f), castShadows: false);
+            GameObject doormatCore = CreateDetailBox(doormat.transform, "Base_Capacho", new Vector3(0f, 0.005f, 0f), new Vector3(0.568f, 0.010f, 0.708f), pal.woodLight);
             GameObject doormatCenterRib = doormatCore;
-            for (int r = -2; r <= 2; r++)
+            for (int r = -3; r <= 3; r++)
             {
-                GameObject rib = CreateDetailBox(doormat.transform, $"Nervura_Capacho_{r + 2}", new Vector3(0f, 0.011f, r * 0.12f), new Vector3(0.54f, 0.002f, 0.072f), pal.furnitureWood);
+                GameObject rib = CreateDetailBox(doormat.transform, $"Nervura_Capacho_{r + 3}", new Vector3(0f, 0.0110f, r * 0.092f), new Vector3(0.536f, 0.0020f, 0.052f), pal.furnitureWood);
                 if (r == 0) doormatCenterRib = rib;
             }
-            GameObject doormatMail = BuildUnopenedMailBundle(root, "Contas_Debaixo_Porta", new Vector3(-6.32f, 0.012f, 1.26f), 84f, pal, count: 3, envelopePrintMat: pal.details.mailEnvelope, printAngleY: -90f);
+            GameObject doormatMail = BuildUnopenedMailBundle(root, "Contas_Debaixo_Porta", new Vector3(-6.32f, 0.012f, 1.26f), 84f, pal, count: 3, finish: MailFinish.Folded);
             SnapToSupportTop(doormatMail, doormatCenterRib);
 
-            // Folha da porta da rua encaixada no vão Z=[+0.82..+1.74] de Parede_Oeste (X=-6.62), folga limpa de 3mm sobre soleira e nas laterais
+            // Folha maciça da porta da rua encaixada no vão Z=[+0.82..+1.74] de Parede_Oeste (X=-6.62), mantendo X >= -6.700 e 3mm livres sobre soleira
             CreateBox(root, "Porta_Rua_Folha", new Vector3(-6.614f, 1.051f, 1.28f), new Vector3(0.048f, 2.090f, 0.914f), pal.doorWood, hasCollider: false);
-            BuildOpenFrameTrimBarsRotatedZ(root, "Moldura_Rua_Sup", new Vector3(-6.586f, 1.48f, 1.28f), 0.54f, 0.80f, 0.024f, 0.010f, pal.baseboardWood);
-            CreateDetailBox(root, "Painel_Rua_Sup", new Vector3(-6.5865f, 1.48f, 1.28f), new Vector3(0.007f, 0.72f, 0.46f), pal.doorWood);
-            BuildOpenFrameTrimBarsRotatedZ(root, "Moldura_Rua_Inf", new Vector3(-6.586f, 0.57f, 1.28f), 0.54f, 0.78f, 0.024f, 0.010f, pal.baseboardWood);
-            CreateDetailBox(root, "Painel_Rua_Inf", new Vector3(-6.5865f, 0.57f, 1.28f), new Vector3(0.007f, 0.70f, 0.46f), pal.doorWood);
-            CreateDetailBox(root, "Travessa_Rua_Reforco", new Vector3(-6.585f, 1.03f, 1.28f), new Vector3(0.010f, 0.055f, 0.58f), pal.baseboardWood);
-            CreateDetailBox(root, "Barra_Rua_Base", new Vector3(-6.585f, 0.068f, 1.28f), new Vector3(0.008f, 0.110f, 0.86f), pal.metalDark);
-            BuildOpenFrameTrimBarsZ(root, "Moldura_Fenda_Correio", new Vector3(-6.580f, 0.32f, 1.28f), 0.24f, 0.064f, 0.010f, 0.006f, pal.metalBrass);
-            CreateDetailBox(root, "Aba_Correio_Porta", new Vector3(-6.579f, 0.32f, 1.28f), new Vector3(0.005f, 0.042f, 0.216f), pal.metalBrass, new Vector3(0f, 0f, -8f));
-            CreateDetailCylinder(root, "Olho_Magico", new Vector3(-6.585f, 1.60f, 1.28f), new Vector3(0.028f, 0.0085f, 0.028f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Vidro_Olho_Magico", new Vector3(-6.575f, 1.60f, 1.28f), new Vector3(0.014f, 0.0015f, 0.014f), pal.details.clearGlass, new Vector3(0f, 0f, 90f));
-            CreateDetailBox(root, "Espelho_Trinco", new Vector3(-6.584f, 1.03f, 1.66f), new Vector3(0.012f, 0.21f, 0.068f), pal.metalBrass);
-            CreateDetailBox(root, "Miolo_Espelho_Trinco", new Vector3(-6.578f, 1.03f, 1.66f), new Vector3(0.004f, 0.185f, 0.052f), pal.woodMahogany);
-            CreateDetailCylinder(root, "Cilindro_Tranca", new Vector3(-6.574f, 1.17f, 1.66f), new Vector3(0.032f, 0.014f, 0.032f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateDetailBox(root, "Trava_Interna_Borboleta", new Vector3(-6.556f, 1.17f, 1.66f), new Vector3(0.014f, 0.030f, 0.007f), pal.metalBrass);
-            CreateDetailBox(root, "Trilho_Corrente", new Vector3(-6.582f, 1.50f, 1.63f), new Vector3(0.016f, 0.028f, 0.12f), pal.metalBrass);
-            CreateDetailBox(root, "Base_Corrente_Batente", new Vector3(-6.535f, 1.50f, 1.755f), new Vector3(0.018f, 0.030f, 0.024f), pal.metalBrass);
-            CreateBox(root, "Porta_Rua_Corrente", new Vector3(-6.562f, 1.482f, 1.64f), new Vector3(0.008f, 0.008f, 0.016f), pal.metalBrass, hasCollider: false);
-            for (int c = 0; c < 5; c++)
+
+            // Almofadas chanfradas em relevo profundo + filetes internos de sombra + travessa escalonada (linguagem SH-01 reforçada para porta externa)
+            BuildOpenFrameTrimBarsRotatedZ(root, "Moldura_Rua_Sup", new Vector3(-6.5845f, 1.50f, 1.28f), 0.56f, 0.80f, 0.026f, 0.011f, pal.baseboardWood);
+            BuildOpenFrameTrimBarsRotatedZ(root, "Filete_Int_Rua_Sup", new Vector3(-6.5865f, 1.50f, 1.28f), 0.506f, 0.746f, 0.009f, 0.006f, pal.woodMahogany);
+            Mesh frontPanelSupMesh = CreateChamferedRectLoftMesh("Mesh_Painel_Rua_Sup", 0.716f, 0.012f, 0.476f, 0.014f, 0.78f, 0.0052f);
+            CreateMeshObject(root, "Painel_Rua_Sup", frontPanelSupMesh, pal.doorWood, new Vector3(-6.5895f, 1.50f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
+
+            BuildOpenFrameTrimBarsRotatedZ(root, "Moldura_Rua_Inf", new Vector3(-6.5845f, 0.64f, 1.28f), 0.56f, 0.56f, 0.026f, 0.011f, pal.baseboardWood);
+            BuildOpenFrameTrimBarsRotatedZ(root, "Filete_Int_Rua_Inf", new Vector3(-6.5865f, 0.64f, 1.28f), 0.506f, 0.506f, 0.009f, 0.006f, pal.woodMahogany);
+            Mesh frontPanelInfMesh = CreateChamferedRectLoftMesh("Mesh_Painel_Rua_Inf", 0.476f, 0.012f, 0.476f, 0.014f, 0.78f, 0.0052f);
+            CreateMeshObject(root, "Painel_Rua_Inf", frontPanelInfMesh, pal.doorWood, new Vector3(-6.5895f, 0.64f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
+
+            CreateDetailBox(root, "Travessa_Rua_Reforco", new Vector3(-6.5855f, 1.00f, 1.28f), new Vector3(0.008f, 0.056f, 0.58f), pal.baseboardWood);
+            CreateDetailBox(root, "Friso_Travessa_Rua_Sup", new Vector3(-6.5870f, 1.034f, 1.28f), new Vector3(0.005f, 0.006f, 0.596f), pal.woodMahogany);
+            CreateDetailBox(root, "Friso_Travessa_Rua_Inf", new Vector3(-6.5870f, 0.966f, 1.28f), new Vector3(0.005f, 0.006f, 0.596f), pal.woodMahogany);
+
+            // Vedação discreta, sem chapa metálica inferior.
+            CreateDetailBox(root, "Vedacao_Base_Porta_Rua", new Vector3(-6.586f, 0.0065f, 1.28f), new Vector3(0.006f, 0.0040f, 0.896f), pal.shadowBlack);
+
+            // Fenda de correio em latão na travessa inferior sólida (Y=0.245, abaixo da almofada inferior) com garganta recuada, dobradiça e aba com mola
+            CreateDetailBox(root, "Fenda_Escura_Correio", new Vector3(-6.5882f, 0.245f, 1.28f), new Vector3(0.0030f, 0.042f, 0.218f), pal.shadowBlack);
+            BuildOpenFrameTrimBarsZ(root, "Moldura_Fenda_Correio", new Vector3(-6.5845f, 0.245f, 1.28f), 0.248f, 0.068f, 0.012f, 0.010f, pal.metalBrass);
+            CreateDetailCylinder(root, "Dobradica_Correio", new Vector3(-6.5785f, 0.269f, 1.28f), new Vector3(0.0065f, 0.114f, 0.0065f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+            CreateDetailBox(root, "Aba_Correio_Porta", new Vector3(-6.5762f, 0.245f, 1.28f), new Vector3(0.0045f, 0.044f, 0.218f), pal.metalBrass, new Vector3(0f, 0f, 8f));
+            CreateDetailCylinder(root, "Parafuso_Correio_N", new Vector3(-6.5788f, 0.245f, 1.397f), new Vector3(0.006f, 0.0012f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
+
+            // Olho mágico óptico torneado em latão com lente transparente e tampinha de privacidade entreaberta
+            Mesh peepholeMesh = CreateFacetedLatheVesselMesh("Mesh_Olho_Magico_90s", 12, new[]
             {
-                float frac = (c + 0.5f) / 5f;
-                float ez = Mathf.Lerp(1.59f, 1.75f, frac);
-                float sagY = 1.495f - Mathf.Sin(frac * Mathf.PI) * 0.032f;
-                CreateDetailCylinder(root, $"Corrente_Elo_{c}", new Vector3(-6.558f, sagY, ez), new Vector3(0.014f, 0.004f, 0.014f), pal.metalBrass, new Vector3(0f, 0f, (c % 2 == 0) ? 90f : 0f));
+                (0.0000f, 0.0000f),
+                (0.0000f, 0.0165f),
+                (0.0035f, 0.0165f),
+                (0.0075f, 0.0125f),
+                (0.0125f, 0.0110f),
+                (0.0125f, 0.0000f)
+            });
+            CreateMeshObject(root, "Olho_Magico", peepholeMesh, pal.metalBrass, new Vector3(-6.5782f, 1.60f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateDetailCylinder(root, "Tubo_Olho_Magico", new Vector3(-6.5668f, 1.60f, 1.28f), new Vector3(0.015f, 0.0018f, 0.015f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(root, "Vidro_Olho_Magico", new Vector3(-6.5646f, 1.60f, 1.28f), new Vector3(0.013f, 0.0012f, 0.013f), pal.details.clearGlass, new Vector3(0f, 0f, 90f));
+
+            // Conjunto de fechadura externa pesada: espelho chanfrado proporcionado à SH-01, tranca tetra/borboleta acima, maçaneta curva alinhada à contratesta e miolo
+            Mesh frontEscutcheonMesh = CreateChamferedRectLoftMesh("Mesh_DoorEscutcheon_Rua_90s", 0.212f, 0.0085f, 0.062f, 0.009f, 0.88f, 0.0028f);
+            CreateMeshObject(root, "Espelho_Trinco", frontEscutcheonMesh, pal.metalBrass, new Vector3(-6.590f, 0.975f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateDetailBox(root, "Miolo_Espelho_Trinco", new Vector3(-6.5810f, 0.975f, 1.66f), new Vector3(0.0024f, 0.174f, 0.044f), pal.woodMahogany);
+            CreateDetailCylinder(root, "Parafuso_Rua_Sup", new Vector3(-6.5790f, 1.068f, 1.66f), new Vector3(0.0068f, 0.0014f, 0.0068f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(root, "Parafuso_Rua_Inf", new Vector3(-6.5790f, 0.882f, 1.66f), new Vector3(0.0068f, 0.0014f, 0.0068f), pal.metalDark, new Vector3(0f, 0f, 90f));
+
+            Mesh deadboltMesh = CreateFacetedLatheVesselMesh("Mesh_Tambor_Tranca_Rua", 12, new[]
+            {
+                (0.000f, 0.000f),
+                (0.000f, 0.020f),
+                (0.005f, 0.020f),
+                (0.016f, 0.017f),
+                (0.020f, 0.014f),
+                (0.020f, 0.000f)
+            });
+            CreateMeshObject(root, "Cilindro_Tranca", deadboltMesh, pal.metalBrass, new Vector3(-6.588f, 1.215f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
+            Mesh thumbturnMesh = CreateChamferedRectLoftMesh("Mesh_Borboleta_Tranca_Rua", 0.038f, 0.015f, 0.009f, 0.003f, 0.82f, 0.003f);
+            CreateMeshObject(root, "Trava_Interna_Borboleta", thumbturnMesh, pal.metalBrass, new Vector3(-6.568f, 1.215f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
+
+            CreateDetailCylinder(root, "Roseta_Rua_Macaneta", new Vector3(-6.5775f, 1.005f, 1.66f), new Vector3(0.042f, 0.0038f, 0.042f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(root, "Anel_Eixo_Rua", new Vector3(-6.5728f, 1.005f, 1.66f), new Vector3(0.026f, 0.0026f, 0.026f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateCylinder(root, "Porta_Rua_Macaneta", new Vector3(-6.561f, 1.005f, 1.66f), new Vector3(0.019f, 0.015f, 0.019f), pal.metalBrass, localEuler: new Vector3(0f, 0f, 90f));
+            Mesh frontLeverMesh = CreateFacetedCShapeHandleMesh(
+                "Mesh_Alavanca_Porta_Rua",
+                new[]
+                {
+                    new Vector3( 0.000f, 0f,  0.008f),
+                    new Vector3( 0.000f, 0f, -0.024f),
+                    new Vector3( 0.002f, 0f, -0.080f),
+                    new Vector3(-0.005f, 0f, -0.112f),
+                    new Vector3(-0.018f, 0f, -0.118f)
+                },
+                halfThicknessY: 0.0070f,
+                halfThicknessZ: 0.0080f,
+                sideAxis: Vector3.up);
+            CreateMeshObject(root, "Alavanca_Porta_Rua", frontLeverMesh, pal.metalBrass, new Vector3(-6.547f, 1.005f, 1.66f), Vector3.zero, castShadows: false);
+            CreateDetailCylinder(root, "Cubo_Alavanca_Rua", new Vector3(-6.547f, 1.005f, 1.66f), new Vector3(0.023f, 0.009f, 0.023f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(root, "Miolo_Chave_Rua", new Vector3(-6.5786f, 0.935f, 1.66f), new Vector3(0.021f, 0.0024f, 0.021f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(root, "Furo_Chave_Rua", new Vector3(-6.5758f, 0.938f, 1.66f), new Vector3(0.0078f, 0.0012f, 0.0078f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
+            CreateDetailBox(root, "Fenda_Chave_Rua", new Vector3(-6.5754f, 0.931f, 1.66f), new Vector3(0.0018f, 0.011f, 0.0038f), pal.shadowBlack);
+
+            // Corrente de segurança em latão passada no trilho com 12 elos toroidais genuinamente entrelaçados tangentes à catenária até o batente
+            CreateDetailBox(root, "Trilho_Corrente_Base", new Vector3(-6.5865f, 1.500f, 1.630f), new Vector3(0.007f, 0.032f, 0.128f), pal.metalBrass);
+            CreateDetailBox(root, "Trilho_Corrente_Sup", new Vector3(-6.5785f, 1.5105f, 1.630f), new Vector3(0.009f, 0.009f, 0.124f), pal.metalBrass);
+            CreateDetailBox(root, "Trilho_Corrente_Inf", new Vector3(-6.5785f, 1.4895f, 1.630f), new Vector3(0.009f, 0.009f, 0.124f), pal.metalBrass);
+            CreateDetailBox(root, "Fenda_Trilho_Corrente", new Vector3(-6.5820f, 1.500f, 1.630f), new Vector3(0.004f, 0.010f, 0.104f), pal.shadowBlack);
+            CreateDetailCylinder(root, "Parafuso_Trilho_S", new Vector3(-6.5824f, 1.500f, 1.572f), new Vector3(0.006f, 0.0014f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(root, "Parafuso_Trilho_N", new Vector3(-6.5824f, 1.500f, 1.688f), new Vector3(0.006f, 0.0014f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateBox(root, "Porta_Rua_Corrente", new Vector3(-6.570f, 1.500f, 1.652f), new Vector3(0.012f, 0.012f, 0.014f), pal.metalBrass, hasCollider: false);
+            CreateDetailBox(root, "Base_Corrente_Batente", new Vector3(-6.523f, 1.500f, 1.760f), new Vector3(0.014f, 0.034f, 0.024f), pal.metalBrass);
+            CreateDetailCylinder(root, "Argola_Batente_Corrente", new Vector3(-6.517f, 1.500f, 1.756f), new Vector3(0.014f, 0.005f, 0.014f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+
+            Mesh chainLinkMesh = CreateClosedRingTubeMesh("Mesh_Elo_Corrente_Porta", 10, 6, 0.0086f, 0.0020f, 0.0020f);
+            Vector3 chainStart = new Vector3(-6.566f, 1.498f, 1.656f);
+            Vector3 chainEnd = new Vector3(-6.519f, 1.498f, 1.753f);
+            const int chainLinkCount = 12;
+            for (int c = 0; c < chainLinkCount; c++)
+            {
+                float frac = (c + 0.5f) / chainLinkCount;
+                float ex = Mathf.Lerp(chainStart.x, chainEnd.x, frac);
+                float ez = Mathf.Lerp(chainStart.z, chainEnd.z, frac);
+                float sagY = 1.498f - Mathf.Sin(frac * Mathf.PI) * 0.028f;
+                Vector3 tangent = new Vector3(
+                    chainEnd.x - chainStart.x,
+                    -Mathf.Cos(frac * Mathf.PI) * Mathf.PI * 0.028f,
+                    chainEnd.z - chainStart.z).normalized;
+                Quaternion linkRot = Quaternion.LookRotation(tangent, Vector3.up) * Quaternion.Euler(0f, 0f, (c % 2 == 0) ? 0f : 90f);
+                GameObject linkObj = CreateMeshObject(root, $"Corrente_Elo_{c}", chainLinkMesh, pal.metalBrass, new Vector3(ex, sagY, ez), Vector3.zero, castShadows: false);
+                linkObj.transform.localRotation = linkRot;
             }
-            CreateDetailCylinder(root, "Roseta_Rua_Macaneta", new Vector3(-6.577f, 0.99f, 1.66f), new Vector3(0.038f, 0.004f, 0.038f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateCylinder(root, "Porta_Rua_Macaneta", new Vector3(-6.564f, 0.99f, 1.66f), new Vector3(0.020f, 0.016f, 0.020f), pal.metalBrass, localEuler: new Vector3(0f, 0f, 90f));
-            CreateDetailBox(root, "Alavanca_Porta_Rua", new Vector3(-6.548f, 0.99f, 1.608f), new Vector3(0.015f, 0.016f, 0.118f), pal.metalBrass);
-            CreateDetailBox(root, "Ponta_Alavanca_Rua", new Vector3(-6.562f, 0.99f, 1.557f), new Vector3(0.013f, 0.012f, 0.012f), pal.metalBrass);
+
+            // 3 dobradiças pesadas de latão na borda sul da folha
+            float[] frontHingeYs = { 1.80f, 1.05f, 0.30f };
+            for (int fh = 0; fh < frontHingeYs.Length; fh++)
+            {
+                CreateDetailCylinder(root, $"Dobradica_Rua_{fh}", new Vector3(-6.587f, frontHingeYs[fh], 0.826f), new Vector3(0.016f, 0.048f, 0.016f), pal.metalBrass);
+                CreateDetailCylinder(root, $"Pino_Dobradica_Rua_Sup_{fh}", new Vector3(-6.587f, frontHingeYs[fh] + 0.052f, 0.826f), new Vector3(0.020f, 0.005f, 0.020f), pal.metalBrass);
+                CreateDetailCylinder(root, $"Pino_Dobradica_Rua_Inf_{fh}", new Vector3(-6.587f, frontHingeYs[fh] - 0.052f, 0.826f), new Vector3(0.020f, 0.005f, 0.020f), pal.metalBrass);
+            }
 
             InspectableObject frontDoor = MakeSpot(root, "Porta_Rua_Interagir", new Vector3(-6.48f, 1.08f, 1.28f), new Vector3(0.24f, 2.08f, 0.92f));
             frontDoor.ConfigureTask(
@@ -3056,7 +3658,7 @@ namespace Canal420.EditorTools
                 sound: FoleySoundId.DoorLocked
             );
 
-            // Cabideiro posicionado livre do capacho, da passadeira (início em X=-5.15, borda N em Z=1.67), do rodapé (Z=2.006) e da parede norte
+            // Cabideiro posicionado livre do capacho, da passadeira (início em X=-5.19, borda N em Z=1.67), do rodapé (Z=2.006) e da parede norte
             GameObject rack = CreateContainer(root, "Cabideiro_Entrada");
             rack.transform.localPosition = new Vector3(-5.60f, 0f, 1.835f);
             rack.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
@@ -3100,22 +3702,38 @@ namespace Canal420.EditorTools
             CreateDetailBox(phoneStand.transform, "Avental_Dir", new Vector3(apLx, 0.637f, 0f), new Vector3(0.024f, 0.14f, 0.190f), pal.furnitureWood);
             BuildOpenFrameTrimBars(phoneStand.transform, "Moldura_Frente_Aparador", new Vector3(0f, 0.637f, -0.132f), 0.62f, 0.104f, 0.014f, 0.006f, pal.baseboardWood);
             CreateDetailBox(phoneStand.transform, "Almofada_Frente_Aparador", new Vector3(0f, 0.637f, -0.131f), new Vector3(0.58f, 0.068f, 0.004f), pal.woodMahogany);
-            CreateDetailCylinder(phoneStand.transform, "Puxador_Aparador_Esq", new Vector3(-0.20f, 0.637f, -0.139f), new Vector3(0.018f, 0.006f, 0.018f), pal.metalBrass, new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(phoneStand.transform, "Puxador_Aparador_Dir", new Vector3(0.20f, 0.637f, -0.139f), new Vector3(0.018f, 0.006f, 0.018f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+            Mesh standKnobMesh = CreateFacetedLatheVesselMesh("Mesh_Puxador_Botao_Aparador", 10, new[]
+            {
+                (0.000f, 0.000f),
+                (0.000f, 0.0115f),
+                (0.0025f, 0.0115f),
+                (0.005f, 0.0055f),
+                (0.012f, 0.0065f),
+                (0.018f, 0.0130f),
+                (0.023f, 0.0110f),
+                (0.025f, 0.000f)
+            });
+            CreateMeshObject(phoneStand.transform, "Puxador_Aparador_Esq", standKnobMesh, pal.metalBrass, new Vector3(-0.20f, 0.637f, -0.133f), new Vector3(-90f, 0f, 0f), castShadows: false);
+            CreateMeshObject(phoneStand.transform, "Puxador_Aparador_Dir", standKnobMesh, pal.metalBrass, new Vector3( 0.20f, 0.637f, -0.133f), new Vector3(-90f, 0f, 0f), castShadows: false);
 
             CreateDetailBox(phoneStand.transform, "Travessa_Inf_Esq", new Vector3(-apLx, 0.190f, 0f), new Vector3(0.024f, 0.022f, 0.190f), pal.furnitureWood);
             CreateDetailBox(phoneStand.transform, "Travessa_Inf_Dir", new Vector3(apLx, 0.190f, 0f), new Vector3(0.024f, 0.022f, 0.190f), pal.furnitureWood);
             GameObject phoneLowShelf = CreateBox(phoneStand.transform, "Prateleira_Inferior", new Vector3(0f, 0.190f, 0f), new Vector3(0.698f, 0.022f, 0.256f), pal.furnitureWood, hasCollider: false);
 
             GameObject phoneBook = CreateContainer(phoneStand.transform, "Lista_Telefonica");
-            phoneBook.transform.localPosition = new Vector3(-0.10f, 0.201f, 0f);
+            phoneBook.transform.localPosition = new Vector3(-0.1296f, 0.201f, 0.001f);
             phoneBook.transform.localRotation = Quaternion.Euler(0f, 6f, 0f);
-            CreateDetailBox(phoneBook.transform, "Capa_Inf_Lista", new Vector3(0f, 0.0025f, 0f), new Vector3(0.204f, 0.005f, 0.264f), pal.bookMustard);
-            CreateDetailBox(phoneBook.transform, "Paginas_Lista", new Vector3(0.004f, 0.039f, 0f), new Vector3(0.192f, 0.068f, 0.252f), pal.paperWhite);
-            CreateDetailBox(phoneBook.transform, "Capa_Sup_Lista", new Vector3(0f, 0.0755f, 0f), new Vector3(0.204f, 0.005f, 0.264f), pal.bookMustard);
-            CreateDetailBox(phoneBook.transform, "Lombada_Lista", new Vector3(-0.098f, 0.039f, 0f), new Vector3(0.008f, 0.078f, 0.264f), pal.bookBurgundy);
-            CreateDetailBox(phoneBook.transform, "Etiqueta_Lombada_Lista", new Vector3(-0.103f, 0.042f, 0f), new Vector3(0.002f, 0.044f, 0.092f), pal.paperWhite);
+            CreateDetailBox(phoneBook.transform, "Capa_Inf_Lista", new Vector3(0f, 0.0025f, 0f), new Vector3(0.206f, 0.005f, 0.266f), pal.bookMustard);
+            CreateDetailBox(phoneBook.transform, "Paginas_Lista", new Vector3(-0.002f, 0.039f, 0f), new Vector3(0.2018084f, 0.068f, 0.255f), pal.formicaCream);
+            CreateDetailBox(phoneBook.transform, "Capa_Sup_Lista", new Vector3(0f, 0.0755f, 0f), new Vector3(0.206f, 0.005f, 0.266f), pal.bookMustard);
+            CreateDetailBox(phoneBook.transform, "Lombada_Lista", new Vector3(-0.1036f, 0.0391f, -0.0001f), new Vector3(0.008f, 0.078f, 0.266f), pal.bookBurgundy);
+            CreateDetailBox(phoneBook.transform, "Nervura_Lista_0", new Vector3(-0.104f, 0.039f, -0.082f), new Vector3(0.002f, 0.072f, 0.006f), pal.metalBrass);
+            CreateDetailBox(phoneBook.transform, "Nervura_Lista_1", new Vector3(-0.104f, 0.039f,  0.082f), new Vector3(0.002f, 0.072f, 0.006f), pal.metalBrass);
+            CreateDetailBox(phoneBook.transform, "Etiqueta_Lombada_Lista", new Vector3(-0.104f, 0.042f, 0f), new Vector3(0.002f, 0.044f, 0.092f), pal.paperWhite);
             SnapToSupportTop(phoneBook, phoneLowShelf);
+
+            GameObject phoneIndex = BuildDetailedClosedBook(phoneStand.transform, "Caderno_Telefones", new Vector3(0.17f, 0.201f, 0.01f), -9f, new Vector3(0.145f, 0.022f, 0.200f), pal.bookSlateBlue, pal.bookBurgundy, pal);
+            SnapToSupportTop(phoneIndex, phoneLowShelf);
 
             GameObject landline = BuildDetailedLandlinePhone(phoneStand.transform, "Telefone_Fixo", new Vector3(-0.26f, 0.765f, 0f), 0f, pal);
             SnapToSupportTop(landline, phoneStandTop);
@@ -3123,18 +3741,18 @@ namespace Canal420.EditorTools
             GameObject notePad = CreateContainer(phoneStand.transform, "Bloco_Recados");
             notePad.transform.localPosition = new Vector3(-0.02f, 0.765f, -0.03f);
             notePad.transform.localRotation = Quaternion.Euler(0f, -10f, 0f);
-            GameObject padBody = CreateDetailBox(notePad.transform, "Folhas_Bloco", new Vector3(0f, 0.004f, 0f), new Vector3(0.11f, 0.008f, 0.15f), pal.paperWhite);
-            CreateDetailBox(notePad.transform, "Cola_Topo_Bloco", new Vector3(0f, 0.004f, 0.076f), new Vector3(0.11f, 0.008f, 0.006f), pal.folderKraft);
-            CreateDetailBox(notePad.transform, "Folha_Solta_Bloco", new Vector3(0.004f, 0.009f, -0.006f), new Vector3(0.104f, 0.0015f, 0.138f), pal.porcelainWhite, new Vector3(0f, 5f, 0f));
+            CreateDetailBox(notePad.transform, "Folhas_Bloco", new Vector3(0f, 0.004f, 0f), new Vector3(0.11f, 0.008f, 0.15f), pal.paperWhite);
+            CreateDetailBox(notePad.transform, "Cola_Topo_Bloco", new Vector3(0f, 0.0045f, 0.076f), new Vector3(0.11f, 0.009f, 0.006f), pal.folderKraft);
+            CreateDetailBox(notePad.transform, "Grampo_Bloco_0", new Vector3(-0.028f, 0.0095f, 0.075f), new Vector3(0.012f, 0.0014f, 0.003f), pal.stainlessSteel);
+            CreateDetailBox(notePad.transform, "Grampo_Bloco_1", new Vector3( 0.028f, 0.0095f, 0.075f), new Vector3(0.012f, 0.0014f, 0.003f), pal.stainlessSteel);
+            GameObject topSheet = CreateDetailBox(notePad.transform, "Folha_Solta_Bloco", new Vector3(0.004f, 0.009f, -0.006f), new Vector3(0.104f, 0.0015f, 0.138f), pal.porcelainWhite, new Vector3(0f, 5f, 0f));
+            CreateDetailBox(notePad.transform, "Linha_Recado_0", new Vector3(0.002f, 0.0103f,  0.030f), new Vector3(0.074f, 0.0008f, 0.0030f), pal.metalDark, new Vector3(0f, 5f, 0f));
+            CreateDetailBox(notePad.transform, "Linha_Recado_1", new Vector3(-0.004f, 0.0103f, 0.012f), new Vector3(0.062f, 0.0008f, 0.0028f), pal.metalDark, new Vector3(0f, 5f, 0f));
+            CreateDetailBox(notePad.transform, "Linha_Recado_2", new Vector3(-0.010f, 0.0103f, -0.006f), new Vector3(0.044f, 0.0008f, 0.0028f), pal.bookSlateBlue, new Vector3(0f, 5f, 0f));
             SnapToSupportTop(notePad, phoneStandTop);
 
-            GameObject padPen = CreateContainer(phoneStand.transform, "Caneta_Bloco");
-            padPen.transform.localPosition = new Vector3(-0.02f, 0.775f, -0.03f);
-            padPen.transform.localRotation = Quaternion.Euler(0f, 24f, 0f);
-            CreateDetailCylinder(padPen.transform, "Corpo_Caneta", Vector3.zero, new Vector3(0.009f, 0.056f, 0.009f), pal.plasticSlate, new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(padPen.transform, "Ponta_Caneta", new Vector3(0f, 0f, -0.064f), new Vector3(0.006f, 0.008f, 0.006f), pal.metalBrass, new Vector3(90f, 0f, 0f));
-            CreateDetailBox(padPen.transform, "Clipe_Caneta", new Vector3(0f, 0.004f, 0.034f), new Vector3(0.002f, 0.004f, 0.032f), pal.metalBrass);
-            SnapToSupportTop(padPen, padBody);
+            GameObject padPen = BuildDetailedBallpointPen(phoneStand.transform, "Caneta_Bloco", new Vector3(-0.012f, 0.776f, -0.036f), 26f, pal.plasticSlate, pal);
+            SnapToSupportTop(padPen, topSheet);
 
             BuildRoutedWallCable(phoneStand.transform, "Cabo_Linha_Telefone", "Mesh_Cabo_Linha_Telefone", new[]
             {
@@ -3241,8 +3859,6 @@ namespace Canal420.EditorTools
             SnapToSupportWorldY(ball2, 0.008f);
             GameObject ball4 = CreateMeshObject(bin.transform, "Papel_Amassado_4", CreateCrumpledPaperMesh("Mesh_TrashPaper_4", 0.036f, 51), pal.paperWhite, new Vector3(0.004f, 0.044f, -0.004f), new Vector3(16f, 74f, -12f), castShadows: true);
             SnapToSupportWorldY(ball4, 0.044f);
-            GameObject ball3 = CreateMeshObject(bin.transform, "Papel_Amassado_3", CreateCrumpledPaperMesh("Mesh_TrashPaper_3", 0.036f, 37), pal.paperWhite, new Vector3(0.18f, 0f, 0.17f), new Vector3(0f, 64f, 0f), castShadows: true);
-            SnapToSupportWorldY(ball3, 0f);
 
             // Estante na parede Sul do Escritório (Z = -5.84f; livre do rodapé em -5.824f) com painéis disjuntos
             GameObject shelf = CreateContainer(root, "Estante_Escritorio");
@@ -3308,12 +3924,14 @@ namespace Canal420.EditorTools
             {
                 CreateDetailCylinder(calendar.transform, $"Espiral_{sp + 5}", new Vector3(-0.015f, 0.235f, sp * 0.036f), new Vector3(0.014f, 0.010f, 0.014f), pal.stainlessSteel, new Vector3(0f, 0f, 90f));
             }
-            BuildRoutedWallCable(calendar.transform, "Arame_Pendurar_Calendario", "Mesh_Arame_Calendario", new[]
+            GameObject calendarWire = BuildRoutedWallCable(calendar.transform, "Arame_Pendurar_Calendario", "Mesh_Arame_Calendario", new[]
             {
                 new Vector3(-0.015f, 0.236f, -0.085f),
                 new Vector3(-0.004f, 0.266f,  0.000f),
                 new Vector3(-0.015f, 0.236f,  0.085f)
             }, pal.stainlessSteel, radius: 0.0022f);
+            calendarWire.transform.localPosition = new Vector3(-0.015f, 0.236f, -0.0741f);
+            calendarWire.transform.localScale = new Vector3(1f, 1.2066f, 0.87502f);
             CreateDetailCylinder(calendar.transform, "Prego_Calendario", new Vector3(0.004f, 0.266f, 0f), new Vector3(0.010f, 0.014f, 0.010f), pal.stainlessSteel, new Vector3(0f, 0f, 90f));
             CreateDetailCylinder(calendar.transform, "Arruela_Prego_Calendario", new Vector3(0.010f, 0.266f, 0f), new Vector3(0.018f, 0.002f, 0.018f), pal.metalDark, new Vector3(0f, 0f, 90f));
 
@@ -3321,25 +3939,25 @@ namespace Canal420.EditorTools
             BuildOfficeFilingCabinet(root, pal);
         }
 
-        private static Light[] BuildInteriorLights(Transform root, GreyboxPalette pal)
+        private static Light[] BuildInteriorLights(Transform root, GreyboxPalette pal, Texture2D ceilingCookie = null)
         {
             GameObject lightsRoot = CreateContainer(root, "Iluminacao_Interna");
             float lampY = H - 0.125f; // Canopla topo encostada no teto (2.742f) sem frestas
             List<Light> list = new List<Light>
             {
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Quarto_Cian", new Vector3(-1.24f, lampY, 4.11f), 5.0f, pal, castShadows: true, spotAngle: 134f, innerSpotAngle: 64f, shadowTier: 2),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Banheiro", new Vector3(-5.03f, lampY, 4.11f), 4.8f, pal, castShadows: true, spotAngle: 132f, innerSpotAngle: 62f, shadowTier: 1),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Oeste", new Vector3(-4.00f, lampY, 1.28f), 4.8f, pal, castShadows: true, spotAngle: 132f, innerSpotAngle: 60f, shadowTier: 1),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Centro", new Vector3(-0.42f, lampY, 1.28f), 5.2f, pal, castShadows: true, spotAngle: 138f, innerSpotAngle: 66f, shadowTier: 2),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Leste", new Vector3(1.78f, lampY, 4.03f), 5.0f, pal, castShadows: true, spotAngle: 136f, innerSpotAngle: 64f, shadowTier: 1),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Cozinha", new Vector3(-4.74f, lampY, -2.73f), 5.6f, pal, castShadows: true, spotAngle: 136f, innerSpotAngle: 66f, shadowTier: 2),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Sala_Estar", new Vector3(-0.73f, lampY, -2.73f), 5.8f, pal, castShadows: true, spotAngle: 136f, innerSpotAngle: 66f, shadowTier: 2),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Escritorio", new Vector3(3.91f, lampY, -2.73f), 5.8f, pal, castShadows: true, spotAngle: 138f, innerSpotAngle: 68f, shadowTier: 2)
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Quarto_Cian", new Vector3(-1.24f, lampY, 4.11f), 3.80f, pal, castShadows: true, spotAngle: 118f, innerSpotAngle: 54f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Banheiro", new Vector3(-5.03f, lampY, 4.11f), 3.65f, pal, castShadows: true, spotAngle: 124f, innerSpotAngle: 68f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Oeste", new Vector3(-4.00f, lampY, 1.28f), 3.35f, pal, castShadows: true, spotAngle: 122f, innerSpotAngle: 48f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Centro", new Vector3(-0.42f, lampY, 1.28f), 4.25f, pal, castShadows: true, spotAngle: 140f, innerSpotAngle: 48f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Leste", new Vector3(1.78f, lampY, 4.03f), 3.70f, pal, castShadows: true, spotAngle: 114f, innerSpotAngle: 44f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Cozinha", new Vector3(-4.74f, lampY, -2.73f), 4.75f, pal, castShadows: true, spotAngle: 132f, innerSpotAngle: 82f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Sala_Estar", new Vector3(-0.73f, lampY, -2.73f), 4.75f, pal, castShadows: true, spotAngle: 130f, innerSpotAngle: 78f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Escritorio", new Vector3(3.91f, lampY, -2.73f), 4.75f, pal, castShadows: true, spotAngle: 134f, innerSpotAngle: 80f, shadowTier: 2, spotCookie: ceilingCookie)
             };
             return list.ToArray();
         }
 
-        private static Light BuildCircuitDeskLight(Transform archRoot)
+        private static Light BuildCircuitDeskLight(Transform archRoot, Texture2D bankerCookie = null)
         {
             Transform desk = archRoot.Find("Mesa_Escritorio");
             GameObject go = new GameObject("Luz_Mesa_Escritorio_Circuito");
@@ -3353,25 +3971,28 @@ namespace Canal420.EditorTools
                 go.transform.SetParent(archRoot, false);
                 go.transform.localPosition = new Vector3(5.915f, 0.948f, -3.19f);
             }
-            go.transform.rotation = Quaternion.LookRotation(new Vector3(-0.46f, -0.82f, 0.34f).normalized);
+            Vector3 deskDir = new Vector3(-0.81f, -0.65f, 0.23f).normalized;
+            Vector3 deskUp = Vector3.Cross(deskDir, Vector3.forward).normalized;
+            go.transform.localRotation = Quaternion.LookRotation(deskDir, deskUp);
 
             Light l = go.AddComponent<Light>();
             l.type = LightType.Spot;
-            l.range = 2.9f;
-            l.spotAngle = 114f;
-            l.innerSpotAngle = 56f;
-            l.intensity = 0.95f;
-            l.color = new Color(1.00f, 0.89f, 0.70f);
+            l.range = 2.05f;
+            l.spotAngle = 116f;
+            l.innerSpotAngle = 58f;
+            l.intensity = DayManager.DeskPower;
+            l.color = new Color(1.00f, 0.815f, 0.595f);
+            l.cookie = bankerCookie;
             l.shadows = LightShadows.Soft;
             l.shadowNearPlane = 0.08f;
-            l.shadowBias = 0.02f;
-            l.shadowNormalBias = 0.25f;
-            ConfigureLightURPShadowTier(l, 1);
+            l.shadowBias = 0.015f;
+            l.shadowNormalBias = 0.13f;
+            ConfigureLightURPShadowTier(l, 2);
             l.enabled = true;
             return l;
         }
 
-        private static Light[] BuildSecondaryMotivatedLights(Transform archRoot, Transform quartoFilhasRoot)
+        private static Light[] BuildSecondaryMotivatedLights(Transform archRoot, GeneratedLightCookies cookies)
         {
             List<Light> list = new List<Light>();
 
@@ -3385,14 +4006,15 @@ namespace Canal420.EditorTools
 
                 Light l = go.AddComponent<Light>();
                 l.type = LightType.Point;
-                l.range = 2.55f;
-                l.color = new Color(1.00f, 0.83f, 0.58f);
-                l.intensity = 0.95f;
+                l.range = 2.75f;
+                l.cookie = cookies.bedsideShade;
+                l.color = new Color(1.00f, 0.785f, 0.565f);
+                l.intensity = 0.62f;
                 l.shadows = LightShadows.Soft;
                 l.shadowNearPlane = 0.08f;
-                l.shadowBias = 0.02f;
-                l.shadowNormalBias = 0.25f;
-                ConfigureLightURPShadowTier(l, 1);
+                l.shadowBias = 0.012f;
+                l.shadowNormalBias = 0.10f;
+                ConfigureLightURPShadowTier(l, 2);
                 list.Add(l);
             }
 
@@ -3406,14 +4028,15 @@ namespace Canal420.EditorTools
 
                 Light l = go.AddComponent<Light>();
                 l.type = LightType.Point;
-                l.range = 3.25f;
-                l.color = new Color(1.00f, 0.84f, 0.60f);
-                l.intensity = 1.02f;
+                l.range = 2.90f;
+                l.cookie = cookies.floorShade;
+                l.color = new Color(1.00f, 0.795f, 0.57f);
+                l.intensity = 0.54f;
                 l.shadows = LightShadows.Soft;
                 l.shadowNearPlane = 0.10f;
-                l.shadowBias = 0.02f;
-                l.shadowNormalBias = 0.25f;
-                ConfigureLightURPShadowTier(l, 1);
+                l.shadowBias = 0.015f;
+                l.shadowNormalBias = 0.13f;
+                ConfigureLightURPShadowTier(l, 2);
                 list.Add(l);
             }
 
@@ -3422,21 +4045,24 @@ namespace Canal420.EditorTools
             {
                 GameObject go = new GameObject("Luz_Arandela_Banheiro");
                 go.transform.SetParent(mirrorParent, false);
-                go.transform.localPosition = new Vector3(0f, 0.506f, -0.035f);
-                go.transform.rotation = Quaternion.LookRotation(new Vector3(0f, -0.92f, -0.39f).normalized);
+                // The lip shields the upper mirror rail. A source in front of this
+                // plane makes a bright triangle only a few centimetres below the tube.
+                go.transform.localPosition = new Vector3(0f, 0.514f, -0.014f);
+                go.transform.localRotation = Quaternion.LookRotation(new Vector3(0f, -0.93f, -0.43f).normalized);
 
                 Light l = go.AddComponent<Light>();
                 l.type = LightType.Spot;
-                l.range = 2.6f;
-                l.spotAngle = 112f;
-                l.innerSpotAngle = 56f;
+                l.range = 2.25f;
+                l.spotAngle = 116f;
+                l.innerSpotAngle = 54f;
                 l.color = new Color(0.92f, 0.94f, 0.96f);
-                l.intensity = 0.90f;
+                l.intensity = 0.96f;
+                l.cookie = cookies.vanityBar;
                 l.shadows = LightShadows.Soft;
                 l.shadowNearPlane = 0.08f;
-                l.shadowBias = 0.02f;
-                l.shadowNormalBias = 0.25f;
-                ConfigureLightURPShadowTier(l, 1);
+                l.shadowBias = 0.015f;
+                l.shadowNormalBias = 0.13f;
+                ConfigureLightURPShadowTier(l, 2);
                 list.Add(l);
             }
 
@@ -3448,10 +4074,10 @@ namespace Canal420.EditorTools
             Transform lightsRoot = archRoot.Find("Iluminacao_Interna") ?? archRoot;
             GameObject fillsRoot = CreateContainer(lightsRoot, "Rebote_e_Recorte");
 
-            // Derramamento motivado do arco da cozinha acesa para a sala escura durante o apagão
+            // Derramamento motivado do arco da cozinha acesa para a sala (com sombra para respeitar parede e móveis)
             List<Light> list = new List<Light>
             {
-                CreateAimedSpot(fillsRoot.transform, "Fill_Spill_ArcoCozinha_Sala", new Vector3(-2.95f, 1.95f, -2.66f), new Vector3(-0.45f, 0.55f, -2.95f), 4.1f, 84f, 0.22f, new Color(0.93f, 0.95f, 0.93f))
+                CreateAimedSpot(fillsRoot.transform, "Fill_Spill_ArcoCozinha_Sala", new Vector3(-2.90f, 1.95f, -2.66f), new Vector3(-0.55f, 0.50f, -2.85f), 4.1f, 72f, DayManager.DayOneSpill, new Color(0.84f, 0.935f, 0.955f))
             };
 
             return list.ToArray();
@@ -3461,19 +4087,28 @@ namespace Canal420.EditorTools
         {
             GameObject probesRoot = CreateContainer(archRoot, "Sondas_Reflexao_Internas");
 
+            // URP Forward+ CalculateProbeWeight ramps from 0 at probe.bounds to 1 at blendDistance inside.
+            // Solid faces stop in the wall. At the kitchen and living-room arches
+            // only the facing edges extend another 8 cm, giving 15 cm of overlap.
+            // The north arm starts at Z=1.84, clear of the portrait and keypad.
+            const float arch = 0.08f;
+            const float wallPad = DayManager.ProbeWallPaddingXZ;
+            const float vertPad = DayManager.ProbeVerticalPaddingY;
+            const float blendDist = DayManager.ProbeWallBlendDistance;
+
             List<ReflectionProbe> probes = new List<ReflectionProbe>
             {
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Quarto_Cian", new Vector3(-1.24f, 1.37f, 4.11f), new Vector3(4.24f, 2.74f, 3.86f), 0.25f),
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Banheiro", new Vector3(-5.03f, 1.37f, 4.11f), new Vector3(3.02f, 2.74f, 3.86f), 0.25f),
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Corredor_Principal", new Vector3(-2.01f, 1.37f, 1.28f), new Vector3(9.06f, 2.74f, 1.48f), 0.35f),
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Corredor_AlaNorte", new Vector3(1.78f, 1.37f, 3.29f), new Vector3(1.48f, 2.74f, 5.50f), 0.35f),
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Cozinha", new Vector3(-4.74f, 1.37f, -2.73f), new Vector3(3.60f, 2.74f, 6.22f), 0.35f),
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Sala", new Vector3(-0.73f, 1.37f, -2.73f), new Vector3(4.10f, 2.74f, 6.22f), 0.35f),
-                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Escritorio", new Vector3(3.91f, 1.37f, -2.73f), new Vector3(4.86f, 2.74f, 6.22f), 0.25f)
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Quarto_Cian", new Vector3(-1.24f, 1.37f, 4.11f), new Vector3(4.24f + wallPad, 2.74f + vertPad, 3.86f + wallPad), blendDist),
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Banheiro", new Vector3(-5.03f, 1.37f, 4.11f), new Vector3(3.02f + wallPad, 2.74f + vertPad, 3.86f + wallPad), blendDist),
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Corredor_Principal", new Vector3(-2.01f, 1.37f, 1.28f - arch * 0.5f), new Vector3(9.06f + wallPad, 2.74f + vertPad, 1.48f + wallPad + arch), blendDist),
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Corredor_AlaNorte", new Vector3(1.78f, 1.37f, 4.01f), new Vector3(1.76f, 3.06f, 4.34f), 0.14f),
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Cozinha", new Vector3(-4.74f + arch * 0.5f, 1.37f, -2.73f), new Vector3(3.60f + wallPad + arch, 2.74f + vertPad, 6.22f + wallPad), blendDist),
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Sala", new Vector3(-0.73f - arch * 0.5f, 1.37f, -2.73f + arch * 0.5f), new Vector3(4.10f + wallPad + arch, 2.74f + vertPad, 6.22f + wallPad + arch), blendDist),
+                CreateBoxReflectionProbe(probesRoot.transform, "Probe_Escritorio", new Vector3(3.91f, 1.37f, -2.73f), new Vector3(4.86f + wallPad, 2.74f + vertPad, 6.22f + wallPad), blendDist)
             };
 
             Transform d4Root = quartoFilhasRoot.Find("Ambiente_QuartoFilhas_Greybox") ?? quartoFilhasRoot;
-            probes.Add(CreateBoxReflectionProbe(d4Root, "Probe_Quarto_Filhas", new Vector3(4.51f, 1.37f, 3.29f), new Vector3(3.66f, 2.74f, 5.50f), 0.25f));
+            probes.Add(CreateBoxReflectionProbe(d4Root, "Probe_Quarto_Filhas", new Vector3(4.51f, 1.37f, 3.29f), new Vector3(3.66f + wallPad, 2.74f + vertPad, 5.50f + wallPad), blendDist));
 
             return probes.ToArray();
         }
@@ -3491,10 +4126,14 @@ namespace Canal420.EditorTools
             l.type = LightType.Spot;
             l.range = range;
             l.spotAngle = spotAngle;
-            l.innerSpotAngle = spotAngle * 0.48f;
+            l.innerSpotAngle = spotAngle * 0.44f;
             l.intensity = intensity;
             l.color = color;
-            l.shadows = LightShadows.None;
+            l.shadows = LightShadows.Soft;
+            l.shadowNearPlane = 0.10f;
+            l.shadowBias = 0.018f;
+            l.shadowNormalBias = 0.14f;
+            ConfigureLightURPShadowTier(l, 0);
             return l;
         }
 
@@ -3504,21 +4143,27 @@ namespace Canal420.EditorTools
             go.transform.SetParent(parent, false);
             go.transform.localPosition = centerPos;
 
+            // Register only the finished probe. Enabling Realtime with the
+            // default OnAwake policy can submit all six faces during a rebuild.
+            go.SetActive(false);
             ReflectionProbe probe = go.AddComponent<ReflectionProbe>();
-            probe.mode = ReflectionProbeMode.Realtime;
             probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
             probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+            probe.mode = ReflectionProbeMode.Realtime;
             probe.boxProjection = true;
             probe.center = Vector3.zero;
             probe.size = boxSize;
             probe.blendDistance = blendDistance;
             probe.resolution = 128;
-            probe.intensity = 0.85f;
+            probe.intensity = DayManager.DayOneProbeIntensity;
+            probe.shadowDistance = DayManager.ProbeShadowDistance;
             probe.nearClipPlane = 0.10f;
-            probe.farClipPlane = 14f;
+            // Covers the whole room, including the view through the nearest doorway.
+            probe.farClipPlane = Mathf.Clamp(boxSize.magnitude + 1.5f, 7f, 12f);
             probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
             probe.backgroundColor = new Color(0.014f, 0.014f, 0.014f, 1f);
-            probe.cullingMask = ~0;
+            probe.cullingMask = AtmosphericParticlesController.ReflectionMask;
+            go.SetActive(true);
             return probe;
         }
 
@@ -3563,7 +4208,14 @@ namespace Canal420.EditorTools
                     n == "Pinaculo_Base_Plafon" ||
                     n.StartsWith("Presilha_Plafon_") ||
                     n == "Abajur_Margaret_Base" ||
+                    n == "Pe_Latao_Abajur" ||
+                    n == "Anel_Pescoco_Abajur" ||
                     n == "Abajur_Margaret_Haste" ||
+                    n == "Soquete_Abajur_Margaret" ||
+                    n == "Correntinha_Abajur" ||
+                    n == "Bolinha_Correntinha_Abajur" ||
+                    n == "Abajur_Margaret_Friso_Inf" ||
+                    n == "Abajur_Margaret_Friso_Sup" ||
                     n == "Abajur_Margaret_Cupula" ||
                     n == "Abajur_Margaret_Cupula_Apagada" ||
                     n == "Bulbo_Abajur_Aceso" ||
@@ -3588,7 +4240,8 @@ namespace Canal420.EditorTools
                     n == "Tubo_Arandela_Apagado" ||
                     n == "Suporte_Arandela" ||
                     n == "Visor_Digital" ||
-                    n == "Tela_TV")
+                    n == "Tela_TV" ||
+                    n.EndsWith("_Backdrop"))
                 {
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     EditorUtility.SetDirty(mr);
@@ -3611,6 +4264,40 @@ namespace Canal420.EditorTools
             }
         }
 
+        private static void ConfigureInteriorRendering()
+        {
+            // A floating-point LogC grading LUT preserves the small day-specific
+            // shadow lifts. The camera buffer precision is independent of the LUT.
+            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
+            if (pipeline == null) throw new System.InvalidOperationException("Missing PC_RPAsset.");
+            if (!pipeline.useRenderingLayers)
+            {
+                var settings = new SerializedObject(pipeline);
+                settings.FindProperty("m_SupportsLightLayers").boolValue = true;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+            }
+            pipeline.supportsHDR = true;
+            pipeline.colorGradingMode = ColorGradingMode.HighDynamicRange;
+            pipeline.hdrColorBufferPrecision = HDRColorBufferPrecision._32Bits;
+            EditorUtility.SetDirty(pipeline);
+
+            var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
+            if (data == null) return;
+            foreach (var feature in data.rendererFeatures)
+            {
+                if (feature == null || feature.GetType().Name != "ScreenSpaceAmbientOcclusion") continue;
+                var so = new SerializedObject(feature);
+                // URP 17.5 Forward+ reconstructs normals from depth, avoiding an opaque normals pass.
+                so.FindProperty("m_Settings.Source").intValue = 0;
+                so.FindProperty("m_Settings.NormalSamples").intValue = 2;
+                so.FindProperty("m_Settings.Radius").floatValue = 0.21f;
+                so.FindProperty("m_Settings.Intensity").floatValue = 0.54f;
+                so.FindProperty("m_Settings.DirectLightingStrength").floatValue = 0.10f;
+                so.FindProperty("m_Settings.Falloff").floatValue = 14f;
+                if (so.ApplyModifiedPropertiesWithoutUndo()) data.SetDirty();
+            }
+        }
+
         private static void ApplyEditModeDay1Preview(Light[] roomLights, Light deskLight, Light[] secondaryLights, Light[] fillLights)
         {
             if (roomLights != null)
@@ -3629,37 +4316,44 @@ namespace Canal420.EditorTools
                     else if (id.Contains("corredor_leste"))
                     {
                         l.enabled = true;
-                        l.color = new Color(0.94f, 0.76f, 0.54f);
-                        l.intensity = 0.70f;
-                        DayManager.SyncLampFixtureVisual(l, true, l.color, 0.55f);
+                        l.color = new Color(0.94f, 0.75f, 0.535f);
+                        l.intensity = 0.48f;
+                        DayManager.SyncLampFixtureVisual(l, true, l.color, DayManager.ComputeCeilingEmissionWeight(l.intensity));
                     }
                     else if (id.Contains("banheiro"))
                     {
                         l.enabled = true;
-                        l.color = new Color(0.91f, 0.94f, 0.96f);
-                        l.intensity = 1.42f;
-                        DayManager.SyncLampFixtureVisual(l, true, l.color, 0.84f);
+                        l.color = new Color(0.79f, 0.906f, 0.98f);
+                        l.intensity = 1.64f * 0.72f;
+                        DayManager.SyncLampFixtureVisual(l, true, l.color, DayManager.ComputeCeilingEmissionWeight(l.intensity));
                     }
                     else if (id.Contains("cozinha"))
                     {
                         l.enabled = true;
-                        l.color = new Color(0.93f, 0.95f, 0.93f);
-                        l.intensity = 1.54f;
-                        DayManager.SyncLampFixtureVisual(l, true, l.color, 0.88f);
+                        l.color = new Color(0.84f, 0.935f, 0.955f);
+                        l.intensity = 1.64f;
+                        DayManager.SyncLampFixtureVisual(l, true, l.color, DayManager.ComputeCeilingEmissionWeight(l.intensity));
                     }
                     else if (id.Contains("escritorio"))
                     {
                         l.enabled = true;
-                        l.color = new Color(0.93f, 0.94f, 0.93f);
-                        l.intensity = 1.38f;
-                        DayManager.SyncLampFixtureVisual(l, true, l.color, 0.78f);
+                        l.color = new Color(0.84f, 0.93f, 0.97f);
+                        l.intensity = 1.64f * 0.70f;
+                        DayManager.SyncLampFixtureVisual(l, true, l.color, DayManager.ComputeCeilingEmissionWeight(l.intensity));
                     }
                     else
                     {
                         l.enabled = true;
-                        l.color = new Color(1.00f, 0.85f, 0.64f);
-                        l.intensity = 1.28f;
-                        DayManager.SyncLampFixtureVisual(l, true, l.color, 0.78f);
+                        l.color = new Color(1.00f, 0.81f, 0.595f);
+                        if (id.Contains("corredor_oeste"))
+                            l.color = Color.Lerp(l.color, new Color(0.95f, 0.86f, 0.72f), 0.16f);
+                        else if (id.Contains("corredor_centro"))
+                            l.color = Color.Lerp(l.color, new Color(0.98f, 0.90f, 0.78f), 0.42f);
+                        else if (id.Contains("quarto_cian"))
+                            l.color = Color.Lerp(l.color, new Color(0.94f, 0.89f, 0.80f), 0.24f);
+                        l.intensity = 1.34f * (id.Contains("sala") ? 0.76f : id.Contains("quarto_cian") ? 0.64f :
+                            id.Contains("corredor_oeste") ? 0.68f : id.Contains("corredor_centro") ? 0.56f : 1f);
+                        DayManager.SyncLampFixtureVisual(l, true, l.color, DayManager.ComputeCeilingEmissionWeight(l.intensity));
                     }
                     EditorUtility.SetDirty(l);
                 }
@@ -3668,8 +4362,8 @@ namespace Canal420.EditorTools
             if (deskLight != null)
             {
                 deskLight.enabled = true;
-                deskLight.color = new Color(1.00f, 0.89f, 0.70f);
-                deskLight.intensity = 0.95f;
+                deskLight.color = new Color(1.00f, 0.815f, 0.595f);
+                deskLight.intensity = DayManager.DeskPower;
                 DayManager.SyncBankerLampVisual(deskLight, true, 0.68f);
                 EditorUtility.SetDirty(deskLight);
             }
@@ -3680,9 +4374,11 @@ namespace Canal420.EditorTools
                 {
                     Light sec = secondaryLights[i];
                     if (sec == null) continue;
-                    bool isWindowSlit = sec.name.ToLowerInvariant().Contains("fresta_janela_filhas");
+                    string sn = sec.name.ToLowerInvariant();
+                    bool isWindowSlit = sn.Contains("fresta_janela_filhas");
+                    float emitWeight = sn.Contains("abajur_margaret") ? 0.90f : (sn.Contains("arandela_banheiro") ? 0.80f : 0.85f);
                     sec.enabled = !isWindowSlit;
-                    DayManager.SyncSecondaryFixtureVisual(sec, !isWindowSlit, sec.color, isWindowSlit ? 0f : 0.85f);
+                    DayManager.SyncSecondaryFixtureVisual(sec, !isWindowSlit, sec.color, isWindowSlit ? 0f : emitWeight);
                     EditorUtility.SetDirty(sec);
                 }
             }
@@ -4048,10 +4744,12 @@ namespace Canal420.EditorTools
             EditorUtility.SetDirty(ht1);
 
             GameObject framesRig = CreateContainer(d2Root.transform, "Alucinacao_2_Quadros");
-            GameObject normal1 = CreateFramedPicture(framesRig.transform, "Quadro_Normal_1", new Vector3(1.057f, 1.56f, 2.80f), Quaternion.Euler(0f, 90f, 0f), pal.furnitureWood, pal.details.frameFamily1);
-            GameObject normal2 = CreateFramedPicture(framesRig.transform, "Quadro_Normal_2", new Vector3(1.057f, 1.56f, 3.80f), Quaternion.Euler(0f, 90f, 0f), pal.furnitureWood, pal.details.frameFamily2);
-            CreateDetailCylinder(framesRig.transform, "Prego_Parede_Familia_1_D2", new Vector3(1.048f, 1.882f, 2.80f), new Vector3(0.010f, 0.012f, 0.010f), pal.metalDark, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(framesRig.transform, "Prego_Parede_Familia_2_D2", new Vector3(1.048f, 1.882f, 3.80f), new Vector3(0.010f, 0.012f, 0.010f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            GameObject normal1 = CreateFramedPicture(framesRig.transform, "Quadro_Normal_1", new Vector3(1.057f, 1.56f, 2.80f), Quaternion.Euler(0f, 90f, 0f), pal.furnitureWood, pal.details.frameFamily1, includeWallNail: false);
+            GameObject normal2 = CreateFramedPicture(framesRig.transform, "Quadro_Normal_2", new Vector3(1.057f, 1.56f, 3.80f), Quaternion.Euler(0f, 90f, 0f), pal.furnitureWood, pal.details.frameFamily2, includeWallNail: false);
+            CreateDetailCylinder(framesRig.transform, "Prego_Parede_Familia_1_D2", new Vector3(1.046f, 1.882f, 2.80f), new Vector3(0.0085f, 0.010f, 0.0085f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(framesRig.transform, "Cabeca_Prego_Familia_1_D2", new Vector3(1.056f, 1.882f, 2.80f), new Vector3(0.014f, 0.0018f, 0.014f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(framesRig.transform, "Prego_Parede_Familia_2_D2", new Vector3(1.046f, 1.882f, 3.80f), new Vector3(0.0085f, 0.010f, 0.0085f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(framesRig.transform, "Cabeca_Prego_Familia_2_D2", new Vector3(1.056f, 1.882f, 3.80f), new Vector3(0.014f, 0.0018f, 0.014f), pal.metalDark, new Vector3(0f, 0f, 90f));
             GameObject altered1 = CreateFramedPicture(framesRig.transform, "Quadro_Distorcido_1", new Vector3(1.057f, 1.54f, 2.80f), Quaternion.Euler(0f, 90f, -14f), pal.metalDark, pal.details.frameCorrupted1, includeWallNail: false, glassCracked: true);
             GameObject altered2 = CreateFramedPicture(framesRig.transform, "Quadro_Distorcido_2", new Vector3(1.057f, 1.52f, 3.80f), Quaternion.Euler(0f, 90f, 17f), pal.metalDark, pal.details.frameCorrupted2, includeWallNail: false, glassCracked: true);
             altered1.SetActive(false);
@@ -4079,7 +4777,9 @@ namespace Canal420.EditorTools
                 subtitle: "",
                 armedByDefault: false,
                 completeObjective: false,
-                lookPoint: Vector3.zero
+                lookPoint: Vector3.zero,
+                enableSubliminal: true,
+                flashType: SubliminalType.OpenDoorway
             );
             EditorUtility.SetDirty(ht3);
 
@@ -4199,8 +4899,10 @@ namespace Canal420.EditorTools
             mirrorD3.SetDissociationTruthFlash("VOCÊ OUVIU");
 
             // Quadros tortos na parede Oeste do braço Norte do corredor L (X = +1.04f, voltados +X)
-            CreateDetailCylinder(d3Root.transform, "Prego_Parede_Familia_1_D3", new Vector3(1.048f, 1.882f, 2.80f), new Vector3(0.010f, 0.012f, 0.010f), pal.metalDark, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(d3Root.transform, "Prego_Parede_Familia_2_D3", new Vector3(1.048f, 1.882f, 3.80f), new Vector3(0.010f, 0.012f, 0.010f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(d3Root.transform, "Prego_Parede_Familia_1_D3", new Vector3(1.046f, 1.882f, 2.80f), new Vector3(0.0085f, 0.010f, 0.0085f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(d3Root.transform, "Cabeca_Prego_Familia_1_D3", new Vector3(1.056f, 1.882f, 2.80f), new Vector3(0.014f, 0.0018f, 0.014f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(d3Root.transform, "Prego_Parede_Familia_2_D3", new Vector3(1.046f, 1.882f, 3.80f), new Vector3(0.0085f, 0.010f, 0.0085f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(d3Root.transform, "Cabeca_Prego_Familia_2_D3", new Vector3(1.056f, 1.882f, 3.80f), new Vector3(0.014f, 0.0018f, 0.014f), pal.metalDark, new Vector3(0f, 0f, 90f));
             CreateFramedPicture(d3Root.transform, "Quadro_Torto_Corredor_1", new Vector3(1.057f, 1.50f, 2.80f), Quaternion.Euler(0f, 90f, 24f), pal.metalDark, pal.details.frameCorrupted1, includeWallNail: false, glassCracked: true);
             CreateFramedPicture(d3Root.transform, "Quadro_Torto_Corredor_2", new Vector3(1.057f, 1.48f, 3.80f), Quaternion.Euler(0f, 90f, -19f), pal.metalDark, pal.details.frameCorrupted2, includeWallNail: false, glassCracked: true);
 
@@ -4321,11 +5023,12 @@ namespace Canal420.EditorTools
             );
             containers.bedroomWardrobe?.RegisterInteriorObject(coats);
 
-            // Folha de agenda sobre o topo livre do Criado-Mudo de Margaret (+0.32, 0, +5.78; topo = 0.560f)
+            // Folha de agenda sobre o topo livre do Criado-Mudo de Margaret (+0.32, 0, +5.78; topo = 0.560f) + caneta esferográfica ao lado
             GameObject planner = CreateContainer(d3Root.transform, "Agenda_Margaret_D3");
             planner.transform.localPosition = new Vector3(0.24f, 0.560f, 5.68f);
             planner.transform.localRotation = Quaternion.Euler(0f, 10f, 0f);
             SnapToSupportWorldY(BuildDetailedPaperSheet(planner.transform, "Folha_Agenda_Rasgada", Vector3.zero, 0f, new Vector2(0.18f, 0.24f), pal, printedFaceMat: pal.details.agendaMargaret, printAngleY: 0f), 0.560f);
+            SnapToSupportWorldY(BuildDetailedBallpointPen(planner.transform, "Caneta_Agenda_D3", new Vector3(0.132f, 0f, -0.032f), 18f, pal.bookBurgundy, pal), 0.560f);
             BoxCollider plannerCol = planner.AddComponent<BoxCollider>();
             plannerCol.center = new Vector3(0f, 0.02f, 0f);
             plannerCol.size = new Vector3(0.28f, 0.05f, 0.30f);
@@ -4412,7 +5115,7 @@ namespace Canal420.EditorTools
                 style: DocumentStyle.HandwrittenNote
             );
 
-            GameObject sec = BuildAnsweringMachine(d3Root.transform, "Secretaria_Eletronica_D3", new Vector3(-3.06f, 0.765f, 1.825f), pal, blinkingRedLed: false, hasTapeInside: false);
+            GameObject sec = BuildAnsweringMachine(d3Root.transform, "Secretaria_Eletronica_D3", new Vector3(-3.06f, 0.765f, 1.825f), pal, blinkingRedLed: false, hasTapeInside: false, showUnpluggedCue: true);
             InspectableObject secInsp = GetOrAdd<InspectableObject>(sec);
             secInsp.ConfigureTask(
                 id: "secretaria_d3_opc",
@@ -4424,83 +5127,99 @@ namespace Canal420.EditorTools
             );
             EditorUtility.SetDirty(secInsp);
 
-            // Cofre embutido no nicho da parede Leste do corredor principal (X = +2.52..+2.64f, Z = +1.28f), voltado -X
+            // Cofre embutido no nicho da parede Leste do corredor principal (X = +2.52..+2.64f, Z = +1.28f), voltado -X (100% recuado em X >= 2.5215m, zero invasão no retrato)
             GameObject safeRoot = CreateContainer(d3Root.transform, "Cofre_Parede_1009");
             safeRoot.transform.localPosition = new Vector3(2.580f, 1.48f, 1.28f);
             safeRoot.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
 
-            CreateBox(safeRoot.transform, "Corpo_Cofre_Metal", new Vector3(0f, 0f, -0.048f), new Vector3(0.46f, 0.38f, 0.016f), pal.metalDark, hasCollider: false);
-            CreateBox(safeRoot.transform, "Cavidade_Interna_Cofre", new Vector3(0f, 0f, -0.0385f), new Vector3(0.398f, 0.318f, 0.003f), pal.shadowBlack, hasCollider: false);
-            CreateDetailBox(safeRoot.transform, "Moldura_Cofre_Sup", new Vector3(0f, 0.175f, 0.009f), new Vector3(0.46f, 0.030f, 0.098f), pal.metalDark);
-            CreateDetailBox(safeRoot.transform, "Moldura_Cofre_Inf", new Vector3(0f, -0.175f, 0.009f), new Vector3(0.46f, 0.030f, 0.098f), pal.metalDark);
-            CreateDetailBox(safeRoot.transform, "Moldura_Cofre_Esq", new Vector3(-0.215f, 0f, 0.009f), new Vector3(0.030f, 0.320f, 0.098f), pal.metalDark);
-            CreateDetailBox(safeRoot.transform, "Moldura_Cofre_Dir", new Vector3(0.215f, 0f, 0.009f), new Vector3(0.030f, 0.320f, 0.098f), pal.metalDark);
-            Vector2[] safeRivets = { new(-0.215f, 0.175f), new(0.215f, 0.175f), new(-0.215f, -0.175f), new(0.215f, -0.175f) };
+            CreateBox(safeRoot.transform, "Corpo_Cofre_Metal", new Vector3(0f, 0f, -0.050f), new Vector3(0.46f, 0.38f, 0.016f), pal.metalDark, hasCollider: false);
+            CreateBox(safeRoot.transform, "Cavidade_Interna_Cofre", new Vector3(0f, 0f, -0.0405f), new Vector3(0.396f, 0.316f, 0.003f), pal.shadowBlack, hasCollider: false);
+            Mesh safeBezelMesh = CreateSteppedBezelFrameMesh(
+                "Mesh_Moldura_Cofre_1009",
+                innerHalfW: 0.199f, innerHalfH: 0.159f,
+                stepHalfW: 0.222f, stepHalfH: 0.182f,
+                outerHalfW: 0.236f, outerHalfH: 0.196f,
+                zBack: -0.042f, zScreenPlane: 0.024f, zStep: 0.044f, zFront: 0.056f);
+            CreateMeshObject(safeRoot.transform, "Moldura_Cofre_Externa", safeBezelMesh, pal.metalDark, Vector3.zero, Vector3.zero, castShadows: false);
+            Vector2[] safeRivets = { new(-0.214f, 0.174f), new(0.214f, 0.174f), new(-0.214f, -0.174f), new(0.214f, -0.174f) };
             for (int sr = 0; sr < safeRivets.Length; sr++)
             {
-                CreateDetailCylinder(safeRoot.transform, $"Rebite_Cofre_{sr}", new Vector3(safeRivets[sr].x, safeRivets[sr].y, 0.059f), new Vector3(0.010f, 0.002f, 0.010f), pal.stainlessSteel, new Vector3(90f, 0f, 0f));
+                CreateDetailCylinder(safeRoot.transform, $"Rebite_Cofre_{sr}", new Vector3(safeRivets[sr].x, safeRivets[sr].y, 0.057f), new Vector3(0.011f, 0.0015f, 0.011f), pal.stainlessSteel, new Vector3(90f, 0f, 0f));
             }
-            GameObject safeShelf = CreateDetailBox(safeRoot.transform, "Prateleira_Cofre", new Vector3(0f, -0.153f, 0.004f), new Vector3(0.396f, 0.010f, 0.072f), pal.metalDark);
+            GameObject safeShelf = CreateDetailBox(safeRoot.transform, "Prateleira_Cofre", new Vector3(0f, -0.153f, -0.008f), new Vector3(0.394f, 0.010f, 0.060f), pal.metalDark);
 
             GameObject safeKeyVisual = CreateContainer(safeRoot.transform, "Chave_Latao_PortaFilhas");
-            safeKeyVisual.transform.localPosition = new Vector3(0.03f, -0.148f, 0.004f);
-            safeKeyVisual.transform.localRotation = Quaternion.Euler(0f, 24f, 0f);
-            GameObject safeFelt = CreateDetailBox(safeKeyVisual.transform, "Feltro_Chave", new Vector3(0.012f, 0.001f, 0f), new Vector3(0.14f, 0.002f, 0.05f), pal.fabricOlive);
+            safeKeyVisual.transform.localPosition = new Vector3(0.015f, -0.148f, -0.009f);
+            safeKeyVisual.transform.localRotation = Quaternion.Euler(0f, 8f, 0f);
+            GameObject safeFelt = CreateDetailBox(safeKeyVisual.transform, "Feltro_Chave", new Vector3(0.010f, 0.001f, 0f), new Vector3(0.132f, 0.002f, 0.036f), pal.fabricOlive);
             SnapToSupportTop(safeFelt, safeShelf);
             GameObject safeKeyMesh = BuildDetailedKeyWithTag(safeKeyVisual.transform, "Chave_Latao_Detalhada", Vector3.zero, 0f, pal.metalBrass, null, pal);
             SnapToSupportTop(safeKeyMesh, safeFelt);
 
             GameObject safeDoorPivot = CreateContainer(safeRoot.transform, "Porta_Cofre_Pivot");
-            safeDoorPivot.transform.localPosition = new Vector3(-0.20f, 0f, 0.044f);
+            safeDoorPivot.transform.localPosition = new Vector3(-0.20f, 0f, 0.025f);
 
-            Mesh safeDoorMesh = CreateChamferedRectLoftMesh("Mesh_Porta_Cofre_Aco", 0.398f, 0.018f, 0.318f, 0.010f, 0.96f, 0.004f);
+            Mesh safeDoorMesh = CreateChamferedRectLoftMesh("Mesh_Porta_Cofre_Aco", 0.396f, 0.016f, 0.316f, 0.010f, 0.96f, 0.004f);
             CreateMeshObject(safeDoorPivot.transform, "Folha_Porta_Cofre", safeDoorMesh, pal.metalDark, new Vector3(0.20f, 0f, -0.001f), new Vector3(90f, 0f, 0f), castShadows: true);
             for (int sb = -1; sb <= 1; sb++)
             {
-                CreateDetailCylinder(safeDoorPivot.transform, $"Pino_Trava_Cofre_{sb + 1}", new Vector3(0.402f, sb * 0.095f, 0.006f), new Vector3(0.014f, 0.008f, 0.014f), pal.stainlessSteel, new Vector3(0f, 0f, 90f));
+                CreateDetailCylinder(safeDoorPivot.transform, $"Pino_Trava_Cofre_{sb + 1}", new Vector3(0.402f, sb * 0.095f, 0.005f), new Vector3(0.014f, 0.008f, 0.014f), pal.stainlessSteel, new Vector3(0f, 0f, 90f));
             }
-            BuildOpenFrameTrimBars(safeDoorPivot.transform, "Moldura_Teclado_Cofre", new Vector3(0.276f, 0.002f, 0.0208f), 0.196f, 0.236f, 0.008f, 0.0052f, pal.stainlessSteel);
-            CreateDetailBox(safeDoorPivot.transform, "Placa_Teclado_Cofre", new Vector3(0.276f, 0.002f, 0.0190f), new Vector3(0.180f, 0.220f, 0.002f), pal.shadowBlack);
-            GameObject visor = CreateBox(safeDoorPivot.transform, "Visor_Digital", new Vector3(0.276f, 0.072f, 0.0230f), new Vector3(0.156f, 0.054f, 0.006f), pal.visorScreen, hasCollider: false);
-            CreateDetailCylinder(safeDoorPivot.transform, "LED_Cofre_Status_Red", new Vector3(0.228f, 0.036f, 0.0215f), new Vector3(0.007f, 0.002f, 0.007f), pal.calendarRed, new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(safeDoorPivot.transform, "LED_Cofre_Status_Green", new Vector3(0.244f, 0.036f, 0.0215f), new Vector3(0.007f, 0.002f, 0.007f), pal.ledGreenDim, new Vector3(90f, 0f, 0f));
+            BuildOpenFrameTrimBars(safeDoorPivot.transform, "Moldura_Teclado_Cofre", new Vector3(0.276f, 0.002f, 0.0185f), 0.196f, 0.236f, 0.008f, 0.0050f, pal.stainlessSteel);
+            CreateDetailBox(safeDoorPivot.transform, "Placa_Teclado_Cofre", new Vector3(0.276f, 0.002f, 0.0166f), new Vector3(0.180f, 0.220f, 0.002f), pal.shadowBlack);
+            CreateDetailBox(safeDoorPivot.transform, "Placa_CR90_Cofre", new Vector3(0.100f, 0.094f, 0.0168f), new Vector3(0.088f, 0.022f, 0.0022f), pal.stainlessSteel);
+            BuildOpenFrameTrimBars(safeDoorPivot.transform, "Moldura_Visor_Cofre", new Vector3(0.276f, 0.072f, 0.0202f), 0.168f, 0.064f, 0.005f, 0.0044f, pal.plasticSlate);
+            GameObject visor = CreateBox(safeDoorPivot.transform, "Visor_Digital", new Vector3(0.276f, 0.072f, 0.0203f), new Vector3(0.154f, 0.052f, 0.0046f), pal.visorScreen, hasCollider: false);
+            CreateDetailCylinder(safeDoorPivot.transform, "LED_Cofre_Status_Red", new Vector3(0.228f, 0.036f, 0.0192f), new Vector3(0.0075f, 0.0020f, 0.0075f), pal.calendarRed, new Vector3(90f, 0f, 0f));
+            CreateDetailCylinder(safeDoorPivot.transform, "LED_Cofre_Status_Green", new Vector3(0.244f, 0.036f, 0.0192f), new Vector3(0.0075f, 0.0020f, 0.0075f), pal.ledGreenDim, new Vector3(90f, 0f, 0f));
             GameObject safeHandlePivot = CreateContainer(safeDoorPivot.transform, "Trava_Giratoria_Pivot");
-            safeHandlePivot.transform.localPosition = new Vector3(0.10f, -0.02f, 0.021f);
-            CreateCylinder(safeHandlePivot.transform, "Trava_Giratoria", Vector3.zero, new Vector3(0.056f, 0.005f, 0.056f), pal.metalBrass, localEuler: new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(safeHandlePivot.transform, "Cubo_Trava_Cofre", new Vector3(0f, 0f, 0.012f), new Vector3(0.024f, 0.010f, 0.024f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+            safeHandlePivot.transform.localPosition = new Vector3(0.10f, -0.02f, 0.015f);
+            CreateCylinder(safeHandlePivot.transform, "Trava_Giratoria", Vector3.zero, new Vector3(0.058f, 0.0040f, 0.058f), pal.metalBrass, localEuler: new Vector3(90f, 0f, 0f));
+            Mesh safeHubMesh = CreateFacetedLatheVesselMesh("Mesh_Cubo_Trava_Cofre", 12, new[]
+            {
+                (0.000f, 0.000f),
+                (0.000f, 0.016f),
+                (0.005f, 0.014f),
+                (0.012f, 0.011f),
+                (0.015f, 0.008f),
+                (0.015f, 0.000f)
+            });
+            CreateMeshObject(safeHandlePivot.transform, "Cubo_Trava_Cofre", safeHubMesh, pal.metalBrass, new Vector3(0f, 0f, 0.002f), new Vector3(90f, 0f, 0f), castShadows: false);
             for (int sp = 0; sp < 3; sp++)
             {
                 float spAng = sp * 120f;
                 GameObject spokeHolder = CreateContainer(safeHandlePivot.transform, $"Alavanca_Trava_Cofre_{sp}");
-                spokeHolder.transform.localPosition = new Vector3(0f, 0f, 0.016f);
+                spokeHolder.transform.localPosition = new Vector3(0f, 0f, 0.009f);
                 spokeHolder.transform.localRotation = Quaternion.Euler(0f, 0f, spAng);
-                CreateDetailCylinder(spokeHolder.transform, "Haste_Raio", new Vector3(0.024f, 0f, 0f), new Vector3(0.009f, 0.024f, 0.009f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-                CreateDetailSphere(spokeHolder.transform, "Ponta_Raio", new Vector3(0.048f, 0f, 0f), new Vector3(0.014f, 0.014f, 0.014f), pal.metalBrass, castShadows: false);
+                CreateDetailCylinder(spokeHolder.transform, "Haste_Raio", new Vector3(0.024f, 0f, 0f), new Vector3(0.0085f, 0.024f, 0.0085f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+                CreateDetailSphere(spokeHolder.transform, "Ponta_Raio", new Vector3(0.048f, 0f, 0f), new Vector3(0.012f, 0.012f, 0.012f), pal.metalBrass, castShadows: false);
             }
+            Mesh safeKeycapMesh = CreateChamferedRectLoftMesh("Mesh_Tecla_Cofre_90s", 0.025f, 0.0050f, 0.023f, 0.0028f, 0.84f, 0.0014f);
             for (int kr = 0; kr < 4; kr++)
             {
                 for (int kc = 0; kc < 3; kc++)
                 {
-                    CreateDetailBox(safeDoorPivot.transform, $"Tecla_Cofre_{kr}_{kc}", new Vector3(0.240f + kc * 0.036f, 0.005f - kr * 0.034f, 0.0225f), new Vector3(0.026f, 0.024f, 0.005f), pal.plasticBeige90s);
+                    CreateMeshObject(safeDoorPivot.transform, $"Tecla_Cofre_{kr}_{kc}", safeKeycapMesh, pal.plasticBeige90s,
+                        new Vector3(0.240f + kc * 0.036f, 0.005f - kr * 0.034f, 0.0178f), new Vector3(90f, 0f, 0f), castShadows: false);
                 }
             }
-            CreateDetailCylinder(safeDoorPivot.transform, "Dobradica_Cofre_Sup", new Vector3(0.005f, 0.11f, 0.010f), new Vector3(0.014f, 0.040f, 0.014f), pal.stainlessSteel);
-            CreateDetailCylinder(safeDoorPivot.transform, "Dobradica_Cofre_Inf", new Vector3(0.005f, -0.11f, 0.010f), new Vector3(0.014f, 0.040f, 0.014f), pal.stainlessSteel);
+            CreateDetailCylinder(safeDoorPivot.transform, "Dobradica_Cofre_Sup", new Vector3(0.005f, 0.11f, 0.009f), new Vector3(0.014f, 0.040f, 0.014f), pal.stainlessSteel);
+            CreateDetailCylinder(safeDoorPivot.transform, "Pino_Dobradica_Cofre_Sup", new Vector3(0.005f, 0.152f, 0.009f), new Vector3(0.016f, 0.004f, 0.016f), pal.metalBrass);
+            CreateDetailCylinder(safeDoorPivot.transform, "Dobradica_Cofre_Inf", new Vector3(0.005f, -0.11f, 0.009f), new Vector3(0.014f, 0.040f, 0.014f), pal.stainlessSteel);
+            CreateDetailCylinder(safeDoorPivot.transform, "Pino_Dobradica_Cofre_Inf", new Vector3(0.005f, -0.152f, 0.009f), new Vector3(0.016f, 0.004f, 0.016f), pal.metalBrass);
 
             BoxCollider safeCol = safeRoot.AddComponent<BoxCollider>();
             safeCol.isTrigger = false;
-            safeCol.center = new Vector3(0f, 0f, 0.025f);
+            safeCol.center = new Vector3(0f, 0f, 0.020f);
             safeCol.size = new Vector3(0.50f, 0.42f, 0.09f);
 
             GameObject visorLightObj = new GameObject("Luz_Visor_Cofre");
             visorLightObj.transform.SetParent(safeDoorPivot.transform, false);
-            visorLightObj.transform.localPosition = new Vector3(0.276f, 0.072f, 0.055f);
+            visorLightObj.transform.localPosition = new Vector3(0.276f, 0.072f, 0.068f);
             Light visorGlowLight = visorLightObj.AddComponent<Light>();
-            visorGlowLight.type = LightType.Point;
-            visorGlowLight.color = new Color(0.24f, 0.78f, 0.42f);
-            visorGlowLight.range = 0.72f;
+            SafeBoxPuzzle.ConfigureVisorLight(visorGlowLight);
+            visorGlowLight.color = new Color(0.44f, 0.78f, 0.55f);
             visorGlowLight.intensity = 0f;
-            visorGlowLight.shadows = LightShadows.None;
             visorGlowLight.enabled = false;
 
             SafeBoxPuzzle safePuzzle = safeRoot.AddComponent<SafeBoxPuzzle>();
@@ -4512,7 +5231,7 @@ namespace Canal420.EditorTools
             CreateDetailCylinder(d3Root.transform, "Cabeca_Prego_Margaret", new Vector3(2.498f, 1.885f, 1.28f), new Vector3(0.016f, 0.002f, 0.016f), pal.metalDark, new Vector3(0f, 0f, 90f));
 
             // Quadro de Margaret pendurado rente à parede no mesmo plano de D1/D2 (X = 2.503f), cobrindo o cofre embutido no nicho
-            // Começa levemente torto (-5.0°) e inclina mais (-15.5°) + revela lascas de gesso no chão quando o jogador passa e desvia o olhar
+            // Começa levemente torto (-5.0°) e inclina mais (-15.5°) + revela 2 lascas irregulares de gesso no chão quando o jogador desvia o olhar
             GameObject margaretFrame = CreateFramedPicture(d3Root.transform, "Quadro_Margaret_Parede", new Vector3(2.503f, 1.48f, 1.28f), Quaternion.Euler(0f, -90f, -5.0f),
                 pal.furnitureWood, pal.details.frameMargaretCorrupted, scaleMultiplier: 1.25f, includeWallNail: false, glassCracked: true);
 
@@ -4521,9 +5240,43 @@ namespace Canal420.EditorTools
             frameCol.center = new Vector3(0f, 0f, 0.02f);
             frameCol.size = new Vector3(0.68f, 0.82f, 0.12f);
 
-            // Lascas de gesso sob o retrato frouxo (em frente ao apoio do quadro caído e antes da passadeira) + bola extra de papel perto do cesto no dia 3
-            GameObject plasterChip1 = CreateDetailBox(d3Root.transform, "Lascas_Gesso_Quadro_1", new Vector3(2.185f, 0.0018f, 1.04f), new Vector3(0.048f, 0.0036f, 0.038f), pal.wallPlaster, new Vector3(0f, 28f, 0f));
-            GameObject plasterChip2 = CreateDetailBox(d3Root.transform, "Lascas_Gesso_Quadro_2", new Vector3(2.180f, 0.0014f, 1.48f), new Vector3(0.034f, 0.0028f, 0.042f), pal.wallPlaster, new Vector3(0f, -19f, 0f));
+            // 2 lascas irregulares de gesso quebrado esculpidas (exatamente 2 objetos vinculados ao FallingPictureFrame, >= 14cm livres a leste da passadeira)
+            Mesh plasterShardMesh1 = CreateClosedPolygonLoftMesh(
+                "Mesh_Lasca_Gesso_1",
+                new[]
+                {
+                    new Vector2(-0.026f, -0.014f),
+                    new Vector2( 0.006f, -0.022f),
+                    new Vector2( 0.028f, -0.006f),
+                    new Vector2( 0.020f,  0.018f),
+                    new Vector2(-0.004f,  0.021f),
+                    new Vector2(-0.024f,  0.008f)
+                },
+                new[]
+                {
+                    (0.0000f, 1.00f, 1.00f, 0f, 0f),
+                    (0.0038f, 0.94f, 0.92f, 0.001f, -0.001f),
+                    (0.0068f, 0.62f, 0.58f, 0.003f, -0.002f)
+                });
+            Mesh plasterShardMesh2 = CreateClosedPolygonLoftMesh(
+                "Mesh_Lasca_Gesso_2",
+                new[]
+                {
+                    new Vector2(-0.018f, -0.020f),
+                    new Vector2( 0.012f, -0.016f),
+                    new Vector2( 0.021f,  0.006f),
+                    new Vector2( 0.004f,  0.024f),
+                    new Vector2(-0.016f,  0.015f),
+                    new Vector2(-0.022f, -0.004f)
+                },
+                new[]
+                {
+                    (0.0000f, 1.00f, 1.00f, 0f, 0f),
+                    (0.0032f, 0.92f, 0.94f, -0.001f, 0.001f),
+                    (0.0056f, 0.54f, 0.60f, -0.002f, 0.002f)
+                });
+            GameObject plasterChip1 = CreateMeshObject(d3Root.transform, "Lascas_Gesso_Quadro_1", plasterShardMesh1, pal.wallPlaster, new Vector3(2.168f, 0f, 1.03f), new Vector3(0f, 28f, 0f), castShadows: false);
+            GameObject plasterChip2 = CreateMeshObject(d3Root.transform, "Lascas_Gesso_Quadro_2", plasterShardMesh2, pal.wallPlaster, new Vector3(2.168f, 0f, 1.49f), new Vector3(0f, -19f, 0f), castShadows: false);
 
             FallingPictureFrame fallingScript = margaretFrame.AddComponent<FallingPictureFrame>();
             fallingScript.LinkHiddenSafe(safePuzzle);
@@ -4560,8 +5313,9 @@ namespace Canal420.EditorTools
             return margaretJumpscare;
         }
 
-        private static Light SetupQuartoFilhas(Transform quartoFilhas, GreyboxPalette pal)
+        private static Light SetupQuartoFilhas(Transform quartoFilhas, GreyboxPalette pal, Texture2D ceilingCookie, out DaughtersRoomLoreRefs daughtersRefs)
         {
+            daughtersRefs = default;
             // v12 Quarto das Filhas: X [+2.68..+6.34] (3.66m), Z [+0.54..+6.04] (5.50m)
             // Paredes externas, piso e rodapé já estão selados na Casa_Base.
             GameObject qRoot = CreateContainer(quartoFilhas, "Ambiente_QuartoFilhas_Greybox");
@@ -4594,8 +5348,41 @@ namespace Canal420.EditorTools
                 CreateDetailCylinder(boardedWin.transform, $"Prego_Dir_{ny}", new Vector3(-0.060f, nailYs[ny], 0.66f), new Vector3(0.026f, 0.006f, 0.026f), pal.metalDark, new Vector3(0f, 0f, 90f));
             }
 
+            daughtersRefs.boardedWindow = boardedWin.transform;
+
             BuildChildBed(qRoot.transform, "Cama_Filha_1", new Vector3(5.38f, 0f, 5.26f), pal.bedPastelPink, pal);
+            Transform bed1Tr = qRoot.transform.Find("Cama_Filha_1");
+            if (bed1Tr != null)
+            {
+                InspectableObject bed1Insp = GetOrAdd<InspectableObject>(bed1Tr.gameObject);
+                bed1Insp.ConfigureTask(
+                    id: "qf_cama_filha_1",
+                    prompt: "Olhar a cama de cima",
+                    subtitle: "A coberta ainda tá dobrada no pé da cama...",
+                    repeatSubtitle: "Fria.",
+                    linear: false,
+                    sound: FoleySoundId.ClothInspect
+                );
+                EditorUtility.SetDirty(bed1Insp);
+                daughtersRefs.bed1 = bed1Insp;
+            }
+
             BuildChildBed(qRoot.transform, "Cama_Filha_2", new Vector3(5.38f, 0f, 1.32f), pal.bedPastelBlue, pal);
+            Transform bed2Tr = qRoot.transform.Find("Cama_Filha_2");
+            if (bed2Tr != null)
+            {
+                InspectableObject bed2Insp = GetOrAdd<InspectableObject>(bed2Tr.gameObject);
+                bed2Insp.ConfigureTask(
+                    id: "qf_cama_filha_2",
+                    prompt: "Olhar a outra cama",
+                    subtitle: "Os dois travesseiros ainda têm a marca da cabeça.",
+                    repeatSubtitle: "Ninguém desfez essas camas.",
+                    linear: false,
+                    sound: FoleySoundId.ClothInspect
+                );
+                EditorUtility.SetDirty(bed2Insp);
+                daughtersRefs.bed2 = bed2Insp;
+            }
 
             // Mesinha infantil chanfrada + 2 cadeirinhas de madeira livres do tapete e camas
             GameObject kidsTable = CreateContainer(qRoot.transform, "Mesinha_Infantil");
@@ -4654,7 +5441,23 @@ namespace Canal420.EditorTools
                 SnapToSupportTop(crayonGrp, kidsTableTop);
             }
             SnapToSupportTop(BuildDetailedPaperSheet(kidsTable.transform, "Desenho_Mesa", new Vector3(0.06f, 0.520f, 0.16f), -14f, new Vector2(0.22f, 0.17f), pal, printedFaceMat: pal.details.childDrawingFamily, printAngleY: 90f), kidsTableTop);
-            SnapToSupportTop(BuildDetailedRagDoll(kidsTable.transform, "Boneca_Greybox", new Vector3(-0.13f, 0.520f, 0.16f), 155f, pal), kidsTableTop);
+            GameObject dollObj = BuildDetailedRagDoll(kidsTable.transform, "Boneca_Greybox", new Vector3(-0.13f, 0.520f, 0.16f), 155f, pal);
+            SnapToSupportTop(dollObj, kidsTableTop);
+            BoxCollider dollCol = GetOrAdd<BoxCollider>(dollObj);
+            dollCol.isTrigger = false;
+            dollCol.center = new Vector3(0f, 0.07f, 0f);
+            dollCol.size = new Vector3(0.18f, 0.16f, 0.18f);
+            InspectableObject dollInsp = GetOrAdd<InspectableObject>(dollObj);
+            dollInsp.ConfigureTask(
+                id: "qf_boneca_mesa",
+                prompt: "Olhar a boneca de pano",
+                subtitle: "Ela largou aqui na mesinha...",
+                repeatSubtitle: "Os olhos de costura.",
+                linear: false,
+                sound: FoleySoundId.ClothInspect
+            );
+            EditorUtility.SetDirty(dollInsp);
+            daughtersRefs.doll = dollInsp;
 
             // Cômoda infantil detalhada na parede Sul (Z = +0.54f; pés reais em Y=0, gavetas emolduradas, puxadores torneados, caixinha de música e livros)
             GameObject kidsDresser = CreateContainer(qRoot.transform, "Comoda_Infantil");
@@ -4715,6 +5518,21 @@ namespace Canal420.EditorTools
             CreateDetailCylinder(musicBox.transform, "Eixo_Corda_Musica", new Vector3(0.076f, 0.030f, 0f), new Vector3(0.006f, 0.008f, 0.006f), pal.metalBrass, new Vector3(0f, 0f, 90f));
             CreateDetailBox(musicBox.transform, "Chave_Corda_Musica", new Vector3(0.085f, 0.030f, 0f), new Vector3(0.003f, 0.022f, 0.014f), pal.metalBrass);
             SnapToSupportTop(musicBox, kdTopObj);
+            BoxCollider musicBoxCol = GetOrAdd<BoxCollider>(musicBox);
+            musicBoxCol.isTrigger = false;
+            musicBoxCol.center = new Vector3(0f, 0.04f, 0f);
+            musicBoxCol.size = new Vector3(0.20f, 0.12f, 0.16f);
+            InspectableObject musicBoxInsp = GetOrAdd<InspectableObject>(musicBox);
+            musicBoxInsp.ConfigureTask(
+                id: "qf_caixinha_musica",
+                prompt: "Dar corda na caixinha de música",
+                subtitle: "A corda ainda tá presa no meio...",
+                repeatSubtitle: "Continua girando devagar.",
+                linear: false,
+                sound: FoleySoundId.None
+            );
+            EditorUtility.SetDirty(musicBoxInsp);
+            daughtersRefs.musicBox = musicBoxInsp;
 
             GameObject kidsBooks = BuildStackedBooks(kidsDresser.transform, "Livros_Comoda_Infantil", new Vector3(0.24f, 0.770f, 0.02f), 11f, pal, count: 2);
             SnapToSupportTop(kidsBooks, kdTopObj);
@@ -4733,11 +5551,26 @@ namespace Canal420.EditorTools
             CreateDetailBox(drw2.transform, "Papel_Desenho_2", Vector3.zero, new Vector3(0.26f, 0.20f, 0.008f), pal.paperWhite);
             CreatePrintedOverlayQuad(drw2.transform, "Impressao_Desenho_2", new Vector3(0f, 0f, -0.0046f), new Vector2(0.256f, 0.196f), pal.details.childDrawingFamily, Vector3.zero);
             CreateDetailBox(drw2.transform, "Fita_Adesiva_1", new Vector3(0f, 0.095f, -0.0056f), new Vector3(0.047f, 0.020f, 0.0022f), pal.folderKraft);
+            BoxCollider drw2Col = GetOrAdd<BoxCollider>(drw2);
+            drw2Col.isTrigger = false;
+            drw2Col.center = new Vector3(0f, 0f, -0.005f);
+            drw2Col.size = new Vector3(0.30f, 0.24f, 0.06f);
+            InspectableObject drw2Insp = GetOrAdd<InspectableObject>(drw2);
+            drw2Insp.ConfigureTask(
+                id: "qf_desenho_parede_2",
+                prompt: "Olhar o desenho na parede",
+                subtitle: "Quatro bonecos de palito... e uma porta fechada no canto.",
+                repeatSubtitle: "Giz de cera na parede.",
+                linear: false,
+                sound: FoleySoundId.PaperRustle
+            );
+            EditorUtility.SetDirty(drw2Insp);
+            daughtersRefs.wallDrawing = drw2Insp;
 
-            return CreateCeilingLamp(qRoot.transform, "Luz_QuartoFilhas", new Vector3(4.51f, H - 0.125f, 3.29f), 5.4f, pal, castShadows: true, spotAngle: 136f, innerSpotAngle: 64f, shadowTier: 2);
+            return CreateCeilingLamp(qRoot.transform, "Luz_QuartoFilhas", new Vector3(4.51f, H - 0.125f, 3.29f), 4.50f, pal, castShadows: true, spotAngle: 140f, innerSpotAngle: 74f, shadowTier: 2, spotCookie: ceilingCookie);
         }
 
-        private static PlayerController SetupAndFixPlayer(Scene scene, Transform startSpawn, GreyboxPalette pal)
+        private static PlayerController SetupAndFixPlayer(Scene scene, Transform startSpawn, GreyboxPalette pal, Texture2D flashlightCookie = null)
         {
             GameObject playerObj = FindInScene(scene, "Player");
             if (playerObj == null)
@@ -4776,8 +5609,11 @@ namespace Canal420.EditorTools
             UniversalAdditionalCameraData camData = GetOrAdd<UniversalAdditionalCameraData>(cam.gameObject);
             camData.renderPostProcessing = true;
             camData.volumeLayerMask = ~0;
-            camData.requiresDepthOption = CameraOverrideOption.UsePipelineSettings;
+            camData.requiresDepthOption = CameraOverrideOption.On;
+            camData.dithering = true;
             camData.requiresColorOption = CameraOverrideOption.UsePipelineSettings;
+            camData.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
+            camData.antialiasingQuality = AntialiasingQuality.High;
             EditorUtility.SetDirty(camData);
 
             Transform adaptTr = cam.transform.Find("Luz_Adaptacao_Escuro");
@@ -4835,13 +5671,21 @@ namespace Canal420.EditorTools
             intSO.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject fcSO = new SerializedObject(flashlightCtrl);
-            SetFloatProp(fcSO, "baseIntensity", 2.55f);
+            SetFloatProp(fcSO, "baseIntensity", 2.40f);
             SetFloatProp(fcSO, "beamRange", 10.5f);
-            SetFloatProp(fcSO, "spotAngle", 48f);
-            SetFloatProp(fcSO, "innerSpotAngle", 19f);
+            SetFloatProp(fcSO, "spotAngle", 46f);
+            SetFloatProp(fcSO, "innerSpotAngle", 17f);
+            SetFloatProp(fcSO, "narrowIntensityMultiplier", FlashlightController.FocusedGain);
             fcSO.ApplyModifiedPropertiesWithoutUndo();
 
             flashlightCtrl.ResolveCameraAndEnsureRig();
+            Texture2D resolvedFlashlightCookie = flashlightCookie
+                ?? AssetDatabase.LoadAssetAtPath<Texture2D>(Canal420LightCookieGenerator.FlashlightCookiePath);
+            if (flashlightCtrl.FlashlightSpotLight != null && resolvedFlashlightCookie != null)
+            {
+                flashlightCtrl.FlashlightSpotLight.cookie = resolvedFlashlightCookie;
+                EditorUtility.SetDirty(flashlightCtrl.FlashlightSpotLight);
+            }
             flashlightCtrl.SetEquipped(false, turnOnImmediately: false, playSound: false);
 
             EditorUtility.SetDirty(pc);
@@ -4878,29 +5722,51 @@ namespace Canal420.EditorTools
                 tone.mode.Override(TonemappingMode.Neutral);
 
                 Bloom bloom = GetOrAddPersistedVolumeComponent<Bloom>(vol.sharedProfile);
-                bloom.active = true;
-                bloom.threshold.Override(1.18f);
-                bloom.intensity.Override(0.14f);
-                bloom.scatter.Override(0.42f);
+                SanityEffects.ConfigureOpticalBloom(bloom);
+                bloom.intensity.Override(0.140f);
+
+                FilmGrain grain = GetOrAddPersistedVolumeComponent<FilmGrain>(vol.sharedProfile);
+                grain.active = true;
+                grain.type.Override(FilmGrainLookup.Medium3);
+                grain.intensity.Override(0.16f);
+                grain.response.Override(0.76f);
 
                 ColorAdjustments ca = GetOrAddPersistedVolumeComponent<ColorAdjustments>(vol.sharedProfile);
                 ca.active = true;
-                ca.saturation.Override(-14f);
-                ca.colorFilter.Override(new Color(0.992f, 0.988f, 0.982f, 1f));
-                ca.postExposure.Override(0.02f);
-                ca.contrast.Override(9f);
+                ca.saturation.Override(-9f);
+                ca.colorFilter.Override(new Color(1.0f, 0.983f, 0.955f, 1f));
+                ca.postExposure.Override(SanityEffects.DuskExposure + SanityEffects.ReferenceExposureEV);
+                ca.contrast.Override(SanityEffects.DuskContrast);
 
                 LiftGammaGain lgg = GetOrAddPersistedVolumeComponent<LiftGammaGain>(vol.sharedProfile);
                 lgg.active = true;
-                lgg.lift.Override(new Vector4(1f, 1f, 1f, 0.0012f));
+                lgg.lift.Override(new Vector4(1f, 1f, 1f, 0.00135f));
                 lgg.gamma.Override(new Vector4(1f, 1f, 1f, 0f));
                 lgg.gain.Override(new Vector4(1f, 1f, 1f, 0f));
 
                 Vignette vig = GetOrAddPersistedVolumeComponent<Vignette>(vol.sharedProfile);
                 vig.active = true;
-                vig.intensity.Override(0.26f);
+                vig.intensity.Override(0.23f);
                 vig.smoothness.Override(0.52f);
                 vig.rounded.Override(false);
+
+                MotionBlur mb = GetOrAddPersistedVolumeComponent<MotionBlur>(vol.sharedProfile);
+                mb.active = false;
+                mb.mode.Override(MotionBlurMode.CameraOnly);
+                mb.quality.Override(MotionBlurQuality.Medium);
+                mb.clamp.Override(0.045f);
+                mb.intensity.Override(0f);
+
+                SplitToning st = GetOrAddPersistedVolumeComponent<SplitToning>(vol.sharedProfile);
+                st.active = true;
+                st.shadows.Override(new Color(0.492f, 0.496f, 0.500f, 1f));
+                st.highlights.Override(new Color(0.514f, 0.504f, 0.488f, 1f));
+                st.balance.Override(-6f);
+
+                WhiteBalance wb = GetOrAddPersistedVolumeComponent<WhiteBalance>(vol.sharedProfile);
+                wb.active = true;
+                wb.temperature.Override(2.5f);
+                wb.tint.Override(-1.2f);
 
                 EditorUtility.SetDirty(vol.sharedProfile);
             }
@@ -4909,46 +5775,46 @@ namespace Canal420.EditorTools
             SerializedObject so = new SerializedObject(sanity);
             so.FindProperty("globalVolume").objectReferenceValue = vol;
 
-            SetFloatProp(so, "burnoutSaturation", -14f);
-            SetColorProp(so, "burnoutColorFilter", new Color(0.992f, 0.988f, 0.982f, 1f));
-            SetFloatProp(so, "burnoutExposure", 0.02f);
-            SetFloatProp(so, "burnoutVignette", 0.26f);
-            SetFloatProp(so, "burnoutContrast", 9f);
-            SetFloatProp(so, "burnoutFilmGrain", 0.17f);
-            SetFloatProp(so, "burnoutShadowLift", 0.0012f);
-            SetFloatProp(so, "burnoutBloom", 0.14f);
+            SetFloatProp(so, "burnoutSaturation", -9f);
+            SetColorProp(so, "burnoutColorFilter", new Color(1.0f, 0.983f, 0.955f, 1f));
+            SetFloatProp(so, "burnoutExposure", SanityEffects.DuskExposure);
+            SetFloatProp(so, "burnoutVignette", 0.23f);
+            SetFloatProp(so, "burnoutContrast", SanityEffects.DuskContrast);
+            SetFloatProp(so, "burnoutFilmGrain", 0.16f);
+            SetFloatProp(so, "burnoutShadowLift", 0.00135f);
+            SetFloatProp(so, "burnoutBloom", 0.140f);
 
-            SetFloatProp(so, "depressantSaturation", -22f);
-            SetColorProp(so, "depressantColorFilter", new Color(0.972f, 0.974f, 0.978f, 1f));
+            SetFloatProp(so, "depressantSaturation", -21f);
+            SetColorProp(so, "depressantColorFilter", new Color(0.923f, 0.987f, 0.975f, 1f));
             SetFloatProp(so, "depressantExposure", -0.02f);
             SetFloatProp(so, "depressantVignette", 0.35f);
             SetFloatProp(so, "depressantBaseChromatic", 0.07f);
-            SetFloatProp(so, "depressantContrast", 11f);
-            SetFloatProp(so, "depressantFilmGrain", 0.24f);
-            SetFloatProp(so, "depressantShadowLift", 0.0016f);
-            SetFloatProp(so, "depressantBloom", 0.16f);
+            SetFloatProp(so, "depressantContrast", SanityEffects.SedatedContrast);
+            SetFloatProp(so, "depressantFilmGrain", 0.17f);
+            SetFloatProp(so, "depressantShadowLift", 0.00175f);
+            SetFloatProp(so, "depressantBloom", 0.155f);
 
-            SetFloatProp(so, "hallucinogenSaturation", -31f);
-            SetColorProp(so, "hallucinogenColorFilter", new Color(0.946f, 0.948f, 0.958f, 1f));
-            SetFloatProp(so, "hallucinogenExposure", -0.05f);
-            SetFloatProp(so, "hallucinogenVignette", 0.42f);
-            SetFloatProp(so, "hallucinogenContrast", 13.5f);
-            SetFloatProp(so, "hallucinogenFilmGrain", 0.30f);
-            SetFloatProp(so, "hallucinogenShadowLift", 0.0018f);
-            SetFloatProp(so, "hallucinogenBloom", 0.16f);
+            SetFloatProp(so, "hallucinogenSaturation", -26f);
+            SetColorProp(so, "hallucinogenColorFilter", new Color(0.913f, 0.952f, 0.965f, 1f));
+            SetFloatProp(so, "hallucinogenExposure", -0.02f);
+            SetFloatProp(so, "hallucinogenVignette", 0.36f);
+            SetFloatProp(so, "hallucinogenContrast", SanityEffects.BlackoutContrast);
+            SetFloatProp(so, "hallucinogenFilmGrain", 0.19f);
+            SetFloatProp(so, "hallucinogenShadowLift", 0.00245f);
+            SetFloatProp(so, "hallucinogenBloom", 0.125f);
             SetFloatProp(so, "chromaticWaveFrequency", 1.55f);
             SetVector2Prop(so, "chromaticMinMax", new Vector2(0.18f, 0.72f));
             SetFloatProp(so, "lensWaveFrequency", 1.15f);
             SetVector2Prop(so, "lensDistortionMinMax", new Vector2(-0.30f, 0.12f));
 
-            SetFloatProp(so, "preludeSaturation", -28f);
-            SetColorProp(so, "preludeColorFilter", new Color(0.958f, 0.962f, 0.968f, 1f));
-            SetFloatProp(so, "preludeExposure", -0.01f);
-            SetFloatProp(so, "preludeVignette", 0.34f);
-            SetFloatProp(so, "preludeContrast", 11f);
-            SetFloatProp(so, "preludeFilmGrain", 0.20f);
-            SetFloatProp(so, "preludeShadowLift", 0.0014f);
-            SetFloatProp(so, "preludeBloom", 0.14f);
+            SetFloatProp(so, "preludeSaturation", -23f);
+            SetColorProp(so, "preludeColorFilter", new Color(0.902f, 0.975f, 0.987f, 1f));
+            SetFloatProp(so, "preludeExposure", 0.08f);
+            SetFloatProp(so, "preludeVignette", 0.21f);
+            SetFloatProp(so, "preludeContrast", SanityEffects.DawnContrast);
+            SetFloatProp(so, "preludeFilmGrain", 0.095f);
+            SetFloatProp(so, "preludeShadowLift", 0.00185f);
+            SetFloatProp(so, "preludeBloom", 0.105f);
 
             so.ApplyModifiedPropertiesWithoutUndo();
 
@@ -5033,13 +5899,13 @@ namespace Canal420.EditorTools
             RenderSettings.reflectionIntensity = 0.28f;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.056f, 0.054f, 0.052f);
-            RenderSettings.ambientEquatorColor = new Color(0.072f, 0.070f, 0.067f);
-            RenderSettings.ambientGroundColor = new Color(0.034f, 0.032f, 0.030f);
+            RenderSettings.ambientSkyColor = DayManager.DayOneSky;
+            RenderSettings.ambientEquatorColor = DayManager.DayOneEquator;
+            RenderSettings.ambientGroundColor = DayManager.DayOneGround;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.020f, 0.019f, 0.018f);
-            RenderSettings.fogDensity = 0.007f;
+            RenderSettings.fogColor = DayManager.DayOneFog;
+            RenderSettings.fogDensity = DayManager.DayOneFogDensity;
 
             GameObject dirObj = FindInScene(scene, "Directional Light");
             if (dirObj == null) return null;
@@ -5069,6 +5935,7 @@ namespace Canal420.EditorTools
             public Material furnitureWood;
             public Material porcelainWhite;
             public Material mirrorGlass;
+            public Material decorativeMirror;
             public Material paperWhite;
             public Material calendarRed;
             public Material tvScreen;
@@ -5123,6 +5990,7 @@ namespace Canal420.EditorTools
             public Material throwBlanket;
             public Material margaretCoatWool;
             public Material curtainFabric;
+            public Material cotton;
             public Material rugAccentOlive;
             public Material rugBorderNavy;
             public Material rugBorderBurgundy;
@@ -5130,6 +5998,8 @@ namespace Canal420.EditorTools
             public Material tileBorderBlue;
             public Material soapPastelPink;
             public Material lampMetalOlive;
+            public Material rainyWindowGlass;
+            public Material nightWindowBackdrop;
             public PrintDetailsPalette details;
         }
 
@@ -5150,54 +6020,61 @@ namespace Canal420.EditorTools
             Shader crtPhosphor = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/CRTPhosphorDisplay.shader")
                 ?? Shader.Find("Canal420/CRTPhosphorDisplay")
                 ?? urpLit;
+            Shader rainyGlassShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/RainyWindowGlass.shader")
+                ?? Shader.Find("Canal420/RainyWindowGlass")
+                ?? urpLit;
+            Shader nightBackdropShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/NightWindowBackdrop.shader")
+                ?? Shader.Find("Canal420/NightWindowBackdrop")
+                ?? urpLit;
 
             RetroSurfaceTextures retro = Canal420RetroSurfaceGenerator.GenerateAllAndLoad();
 
             var pal = new GreyboxPalette
             {
                 floorWood = GetOrCreateMat(dirtyLit, "M_Floor_Wood", new Color(0.23f, 0.17f, 0.12f), 0.34f, 0f),
-                floorTile = GetOrCreateMat(dirtyLit, "M_Floor_Tile", new Color(0.48f, 0.52f, 0.54f), 0.62f, 0f),
+                floorTile = GetOrCreateMat(dirtyLit, "M_Floor_Tile", new Color(0.48f, 0.52f, 0.54f), 0.52f, 0f),
                 wallPlaster = GetOrCreateMat(dirtyLit, "M_Wall_Plaster", new Color(0.55f, 0.54f, 0.50f), 0.13f, 0f),
                 ceiling = GetOrCreateMat(dirtyLit, "M_Ceiling", new Color(0.58f, 0.58f, 0.56f), 0.09f, 0f),
                 baseboardWood = GetOrCreateMat(dirtyLit, "M_Baseboard_Wood", new Color(0.18f, 0.13f, 0.09f), 0.28f, 0f),
                 doorWood = GetOrCreateMat(dirtyLit, "M_Door_Wood", new Color(0.32f, 0.21f, 0.14f), 0.33f, 0f),
-                metalBrass = GetOrCreateMat(urpLit, "M_Metal_Brass", new Color(0.72f, 0.58f, 0.26f), 0.72f, 0.78f),
-                metalDark = GetOrCreateMat(urpLit, "M_Metal_Dark", new Color(0.14f, 0.15f, 0.17f), 0.43f, 0.52f),
+                metalBrass = GetOrCreateMat(dirtyLit, "M_Metal_Brass", new Color(0.72f, 0.58f, 0.26f), 0.59f, 0.73f),
+                metalDark = GetOrCreateMat(dirtyLit, "M_Metal_Dark", new Color(0.14f, 0.15f, 0.17f), 0.28f, 0.52f),
                 sofaFabric = GetOrCreateMat(dirtyLit, "M_Sofa_Fabric", new Color(0.23f, 0.27f, 0.32f), 0.11f, 0f),
-                furnitureWood = GetOrCreateMat(dirtyLit, "M_Furniture_Wood", new Color(0.30f, 0.20f, 0.13f), 0.31f, 0f),
-                porcelainWhite = GetOrCreateMat(urpLit, "M_Porcelain_White", new Color(0.81f, 0.83f, 0.85f), 0.75f, 0f),
+                furnitureWood = GetOrCreateMat(dirtyLit, "M_Furniture_Wood", new Color(0.30f, 0.20f, 0.13f), 0.39f, 0f),
+                porcelainWhite = GetOrCreateMat(dirtyLit, "M_Porcelain_White", new Color(0.81f, 0.83f, 0.85f), 0.66f, 0f),
                 mirrorGlass = GetOrCreateMat(urpLit, "M_Mirror_Glass", new Color(0.58f, 0.68f, 0.74f), 0.92f, 0.66f),
-                paperWhite = GetOrCreateMat(dirtyLit, "M_Paper_White", new Color(0.88f, 0.86f, 0.81f), 0.10f, 0f),
+                decorativeMirror = GetOrCreateMat(urpLit, "M_Vidro_Espelhado_Armarios", new Color(0.58f, 0.68f, 0.74f), 0.92f, 0.66f),
+                paperWhite = GetOrCreateMat(dirtyLit, "M_Paper_White", new Color(0.76f, 0.73f, 0.66f), 0.10f, 0f),
                 calendarRed = GetOrCreateMat(urpLit, "M_Calendar_Red", new Color(0.66f, 0.14f, 0.15f), 0.18f, 0f),
                 tvScreen = GetOrCreateMat(crtPhosphor, "M_TV_Screen", new Color(0.035f, 0.045f, 0.055f), 0.88f, 0.12f),
                 visorScreen = GetOrCreateMat(urpLit, "M_Visor_Digital", new Color(0.035f, 0.045f, 0.055f), 0.88f, 0.12f),
                 pillBottleAmber = GetOrCreateMat(urpLit, "M_PillBottle_Amber", new Color(0.71f, 0.36f, 0.08f), 0.75f, 0f),
                 portraitNormal = GetOrCreateMat(urpLit, "M_Portrait_Normal", new Color(0.49f, 0.54f, 0.61f), 0.28f, 0f),
                 portraitCorrupted = GetOrCreateMat(urpLit, "M_Portrait_Corrupted", new Color(0.44f, 0.05f, 0.07f), 0.33f, 0f),
-                margaretPallor = GetOrCreateMat(urpLit, "M_Margaret_Pallor", new Color(0.54f, 0.52f, 0.50f), 0.20f, 0f),
-                margaretNightgown = GetOrCreateMat(urpLit, "M_Margaret_Nightgown", new Color(0.28f, 0.30f, 0.34f), 0.10f, 0f),
+                margaretPallor = GetOrCreateMat(dirtyLit, "M_Margaret_Pallor", new Color(0.54f, 0.52f, 0.50f), 0.20f, 0f),
+                margaretNightgown = GetOrCreateMat(dirtyLit, "M_Margaret_Nightgown", new Color(0.28f, 0.30f, 0.34f), 0.10f, 0f),
                 cianShirtWrinkled = GetOrCreateMat(dirtyLit, "M_Cian_Shirt_Wrinkled", new Color(0.46f, 0.45f, 0.41f), 0.14f, 0f),
                 cianTrousersDark = GetOrCreateMat(dirtyLit, "M_Cian_Trousers_Dark", new Color(0.11f, 0.12f, 0.14f), 0.12f, 0f),
-                cianSkinWeary = GetOrCreateMat(urpLit, "M_Cian_Skin_Weary", new Color(0.40f, 0.37f, 0.35f), 0.18f, 0f),
+                cianSkinWeary = GetOrCreateMat(dirtyLit, "M_Cian_Skin_Weary", new Color(0.40f, 0.37f, 0.35f), 0.18f, 0f),
                 childNightgownDusty = GetOrCreateMat(dirtyLit, "M_Child_Nightgown_Dusty", new Color(0.45f, 0.49f, 0.53f), 0.10f, 0f),
                 shadowBlack = GetOrCreateMat(urpLit, "M_Shadow_Black", new Color(0.015f, 0.015f, 0.022f), 0.04f, 0f),
                 bedPastelPink = GetOrCreateMat(dirtyLit, "M_Bed_PastelPink", new Color(0.64f, 0.47f, 0.53f), 0.13f, 0f),
                 bedPastelBlue = GetOrCreateMat(dirtyLit, "M_Bed_PastelBlue", new Color(0.46f, 0.55f, 0.67f), 0.13f, 0f),
                 rugFabric = GetOrCreateMat(dirtyLit, "M_Rug_Fabric", new Color(0.32f, 0.28f, 0.26f), 0.08f, 0f),
-                lampEmissive = GetOrCreateMat(urpLit, "M_Lamp_Emissive", new Color(0.95f, 0.91f, 0.83f), 0.38f, 0f, emissive: true),
+                lampEmissive = GetOrCreateMat(dirtyLit, "M_Lamp_Emissive", new Color(0.95f, 0.91f, 0.83f), 0.38f, 0f, emissive: true),
                 lampUnlitGlass = GetOrCreateMat(urpLit, "M_Lamp_Unlit", new Color(0.19f, 0.20f, 0.21f), 0.24f, 0f, emissive: false),
-                lampGreenGlass = GetOrCreateMat(urpLit, "M_Lamp_GreenGlass", new Color(0.14f, 0.44f, 0.20f), 0.72f, 0f, emissive: true),
-                lampBulbCore = GetOrCreateMat(urpLit, "M_Lamp_BulbCore", new Color(1.00f, 0.95f, 0.84f), 0.50f, 0f, emissive: true),
+                lampGreenGlass = GetOrCreateMat(dirtyLit, "M_Lamp_GreenGlass", new Color(0.14f, 0.44f, 0.20f), 0.72f, 0f, emissive: true),
+                lampBulbCore = GetOrCreateMat(dirtyLit, "M_Lamp_BulbCore", new Color(1.00f, 0.95f, 0.84f), 0.50f, 0f, emissive: true),
                 woodLight = GetOrCreateMat(dirtyLit, "M_Wood_Light", new Color(0.52f, 0.40f, 0.27f), 0.30f, 0f),
-                woodMahogany = GetOrCreateMat(dirtyLit, "M_Wood_Mahogany", new Color(0.22f, 0.10f, 0.07f), 0.42f, 0f),
-                formicaCream = GetOrCreateMat(urpLit, "M_Formica_Cream", new Color(0.70f, 0.66f, 0.55f), 0.45f, 0f),
-                graniteDark = GetOrCreateMat(urpLit, "M_Granite_Dark", new Color(0.09f, 0.09f, 0.10f), 0.68f, 0.05f),
-                stainlessSteel = GetOrCreateMat(urpLit, "M_Stainless_Steel", new Color(0.62f, 0.64f, 0.66f), 0.80f, 0.90f),
-                ceramicAzulejo = GetOrCreateMat(dirtyLit, "M_Ceramic_Azulejo", new Color(0.50f, 0.58f, 0.58f), 0.78f, 0f),
-                plasticBeige90s = GetOrCreateMat(urpLit, "M_Plastic_Beige90s", new Color(0.62f, 0.58f, 0.46f), 0.40f, 0f),
+                woodMahogany = GetOrCreateMat(dirtyLit, "M_Wood_Mahogany", new Color(0.22f, 0.10f, 0.07f), 0.51f, 0f),
+                formicaCream = GetOrCreateMat(dirtyLit, "M_Formica_Cream", new Color(0.70f, 0.66f, 0.55f), 0.54f, 0f),
+                graniteDark = GetOrCreateMat(dirtyLit, "M_Granite_Dark", new Color(0.09f, 0.09f, 0.10f), 0.68f, 0.05f),
+                stainlessSteel = GetOrCreateMat(dirtyLit, "M_Stainless_Steel", new Color(0.62f, 0.64f, 0.66f), 0.80f, 0.90f),
+                ceramicAzulejo = GetOrCreateMat(dirtyLit, "M_Ceramic_Azulejo", new Color(0.50f, 0.58f, 0.58f), 0.58f, 0f),
+                plasticBeige90s = GetOrCreateMat(dirtyLit, "M_Plastic_Beige90s", new Color(0.62f, 0.58f, 0.46f), 0.40f, 0f),
                 fabricOlive = GetOrCreateMat(dirtyLit, "M_Fabric_Olive", new Color(0.26f, 0.28f, 0.14f), 0.10f, 0f),
-                terracotta = GetOrCreateMat(urpLit, "M_Terracotta", new Color(0.48f, 0.23f, 0.14f), 0.16f, 0f),
-                foliageDead = GetOrCreateMat(urpLit, "M_Foliage_Dead", new Color(0.30f, 0.26f, 0.12f), 0.08f, 0f),
+                terracotta = GetOrCreateMat(dirtyLit, "M_Terracotta", new Color(0.48f, 0.23f, 0.14f), 0.16f, 0f),
+                foliageDead = GetOrCreateMat(dirtyLit, "M_Foliage_Dead", new Color(0.30f, 0.26f, 0.12f), 0.08f, 0f),
                 folderKraft = GetOrCreateMat(dirtyLit, "M_Folder_Kraft", new Color(0.55f, 0.44f, 0.28f), 0.12f, 0f),
                 ledRedGlow = GetOrCreateMat(urpLit, "M_LED_Red_Glow", new Color(0.95f, 0.10f, 0.08f), 0.30f, 0f, emissive: true),
                 ledGreenDim = GetOrCreateMat(urpLit, "M_LED_Green_Dim", new Color(0.18f, 0.55f, 0.22f), 0.30f, 0f, emissive: true),
@@ -5205,92 +6082,170 @@ namespace Canal420.EditorTools
                 wallDampStain = GetOrCreateMat(dirtyLit, "M_Wall_DampStain", new Color(0.41f, 0.42f, 0.38f), 0.06f, 0f),
                 floorPlankWear = GetOrCreateMat(dirtyLit, "M_Floor_PlankWear", new Color(0.16f, 0.12f, 0.085f), 0.20f, 0f),
                 tileGrime = GetOrCreateMat(dirtyLit, "M_Tile_Grime", new Color(0.36f, 0.39f, 0.38f), 0.22f, 0f),
-                rustMetal = GetOrCreateMat(urpLit, "M_Rust_Metal", new Color(0.28f, 0.14f, 0.09f), 0.18f, 0.25f),
+                rustMetal = GetOrCreateMat(dirtyLit, "M_Rust_Metal", new Color(0.28f, 0.14f, 0.09f), 0.18f, 0.25f),
                 fabricAsh = GetOrCreateMat(dirtyLit, "M_Fabric_Ash", new Color(0.35f, 0.34f, 0.32f), 0.08f, 0f),
-                bookSlateBlue = GetOrCreateMat(urpLit, "M_Book_SlateBlue", new Color(0.24f, 0.30f, 0.38f), 0.22f, 0f),
-                bookBurgundy = GetOrCreateMat(urpLit, "M_Book_Burgundy", new Color(0.40f, 0.24f, 0.25f), 0.22f, 0f),
-                bookMustard = GetOrCreateMat(urpLit, "M_Book_Mustard", new Color(0.48f, 0.41f, 0.28f), 0.22f, 0f),
-                bookTeal = GetOrCreateMat(urpLit, "M_Book_Teal", new Color(0.23f, 0.35f, 0.34f), 0.22f, 0f),
-                bookSage = GetOrCreateMat(urpLit, "M_Book_Sage", new Color(0.32f, 0.37f, 0.25f), 0.22f, 0f),
-                bookTaupe = GetOrCreateMat(urpLit, "M_Book_Taupe", new Color(0.42f, 0.38f, 0.32f), 0.20f, 0f),
+                bookSlateBlue = GetOrCreateMat(dirtyLit, "M_Book_SlateBlue", new Color(0.24f, 0.30f, 0.38f), 0.22f, 0f),
+                bookBurgundy = GetOrCreateMat(dirtyLit, "M_Book_Burgundy", new Color(0.40f, 0.24f, 0.25f), 0.22f, 0f),
+                bookMustard = GetOrCreateMat(dirtyLit, "M_Book_Mustard", new Color(0.48f, 0.41f, 0.28f), 0.22f, 0f),
+                bookTeal = GetOrCreateMat(dirtyLit, "M_Book_Teal", new Color(0.23f, 0.35f, 0.34f), 0.22f, 0f),
+                bookSage = GetOrCreateMat(dirtyLit, "M_Book_Sage", new Color(0.32f, 0.37f, 0.25f), 0.22f, 0f),
+                bookTaupe = GetOrCreateMat(dirtyLit, "M_Book_Taupe", new Color(0.42f, 0.38f, 0.32f), 0.20f, 0f),
                 magnetCoral = GetOrCreateMat(urpLit, "M_Magnet_Coral", new Color(0.56f, 0.34f, 0.34f), 0.52f, 0f),
                 magnetBlue = GetOrCreateMat(urpLit, "M_Magnet_Blue", new Color(0.36f, 0.46f, 0.56f), 0.52f, 0f),
                 magnetOchre = GetOrCreateMat(urpLit, "M_Magnet_Ochre", new Color(0.55f, 0.48f, 0.33f), 0.52f, 0f),
-                officeCabinetMetal = GetOrCreateMat(urpLit, "M_Office_Cabinet_Metal", new Color(0.45f, 0.49f, 0.50f), 0.38f, 0.22f),
+                officeCabinetMetal = GetOrCreateMat(urpLit, "M_Office_Cabinet_Metal", new Color(0.45f, 0.49f, 0.50f), 0.42f, 0.04f),
                 bedBlanket = GetOrCreateMat(dirtyLit, "M_Bed_Blanket", new Color(0.28f, 0.31f, 0.37f), 0.09f, 0f),
                 throwBlanket = GetOrCreateMat(dirtyLit, "M_Throw_Blanket", new Color(0.39f, 0.32f, 0.27f), 0.09f, 0f),
                 margaretCoatWool = GetOrCreateMat(dirtyLit, "M_Margaret_Coat_Wool", new Color(0.42f, 0.44f, 0.46f), 0.09f, 0f),
+                cotton = GetOrCreateMat(dirtyLit, "M_Algodao_Cru", new Color(0.78f, 0.738f, 0.65f), 0.12f, 0f),
                 curtainFabric = GetOrCreateMat(dirtyLit, "M_Curtain_Linen", new Color(0.34f, 0.36f, 0.28f), 0.08f, 0f),
                 rugAccentOlive = GetOrCreateMat(dirtyLit, "M_Rug_Accent_Olive", new Color(0.25f, 0.27f, 0.16f), 0.08f, 0f),
                 rugBorderNavy = GetOrCreateMat(dirtyLit, "M_Rug_Border_Navy", new Color(0.20f, 0.24f, 0.29f), 0.08f, 0f),
                 rugBorderBurgundy = GetOrCreateMat(dirtyLit, "M_Rug_Border_Burgundy", new Color(0.28f, 0.14f, 0.14f), 0.08f, 0f),
-                plasticSlate = GetOrCreateMat(urpLit, "M_Plastic_Slate", new Color(0.24f, 0.32f, 0.41f), 0.48f, 0f),
-                tileBorderBlue = GetOrCreateMat(urpLit, "M_Tile_Border_Blue", new Color(0.46f, 0.56f, 0.65f), 0.76f, 0f),
-                soapPastelPink = GetOrCreateMat(urpLit, "M_Soap_Pastel_Pink", new Color(0.68f, 0.52f, 0.57f), 0.38f, 0f),
-                lampMetalOlive = GetOrCreateMat(urpLit, "M_Lamp_Metal_Olive", new Color(0.18f, 0.24f, 0.16f), 0.44f, 0.15f),
+                plasticSlate = GetOrCreateMat(dirtyLit, "M_Plastic_Slate", new Color(0.24f, 0.32f, 0.41f), 0.48f, 0f),
+                tileBorderBlue = GetOrCreateMat(dirtyLit, "M_Tile_Border_Blue", new Color(0.46f, 0.56f, 0.65f), 0.64f, 0f),
+                soapPastelPink = GetOrCreateMat(dirtyLit, "M_Soap_Pastel_Pink", new Color(0.68f, 0.52f, 0.57f), 0.38f, 0f),
+                lampMetalOlive = GetOrCreateMat(dirtyLit, "M_Lamp_Metal_Olive", new Color(0.18f, 0.24f, 0.16f), 0.46f, 0.05f),
+                rainyWindowGlass = GetOrCreateMat(rainyGlassShader, "M_Rainy_Window_Glass", new Color(0.76f, 0.84f, 0.88f, 0.24f), 0.92f, 0f),
+                nightWindowBackdrop = GetOrCreateMat(nightBackdropShader, "M_Night_Window_Backdrop", Color.white, 0.0f, 0f),
                 details = Canal420PrintDetailsGenerator.GenerateAllAndLoad()
             };
 
-            // Phase 2.1: Distinct low-detail PS1/VHS diffuse surface textures per physical surface family (zero PBR maps)
-            ApplyRetroSurface(pal.wallPlaster, retro.plaster, worldScale: 0.65f, strength: 0.16f);
-            ApplyRetroSurface(pal.ceiling, retro.plaster, worldScale: 0.55f, strength: 0.13f);
-            ApplyRetroSurface(pal.wallDampStain, retro.plaster, worldScale: 0.70f, strength: 0.18f, dampStrength: 0.36f);
+            if (pal.rainyWindowGlass != null)
+            {
+                pal.rainyWindowGlass.renderQueue = 3000;
+                pal.rainyWindowGlass.enableInstancing = true;
+                EditorUtility.SetDirty(pal.rainyWindowGlass);
+            }
+            if (pal.nightWindowBackdrop != null)
+            {
+                pal.nightWindowBackdrop.renderQueue = 2000;
+                pal.nightWindowBackdrop.enableInstancing = true;
+                EditorUtility.SetDirty(pal.nightWindowBackdrop);
+            }
 
-            ApplyRetroSurface(pal.floorWood, retro.floorWood, worldScale: 0.72f, strength: 0.25f);
-            ApplyRetroSurface(pal.floorPlankWear, retro.floorWood, worldScale: 0.72f, strength: 0.26f, dampStrength: 0.20f);
+            pal.lampEmissive.SetFloat("_DiffuserMode", 1f);
+            pal.lampGreenGlass.SetFloat("_DiffuserMode", 2f);
+            pal.lampBulbCore.SetFloat("_DiffuserMode", 3f);
 
-            ApplyRetroSurface(pal.doorWood, retro.woodGrain, worldScale: 0.95f, strength: 0.20f);
-            ApplyRetroSurface(pal.furnitureWood, retro.woodGrain, worldScale: 1.10f, strength: 0.20f);
-            ApplyRetroSurface(pal.baseboardWood, retro.woodGrain, worldScale: 1.20f, strength: 0.18f);
-            ApplyRetroSurface(pal.woodLight, retro.woodGrain, worldScale: 1.15f, strength: 0.18f);
-            ApplyRetroSurface(pal.woodMahogany, retro.woodGrain, worldScale: 1.15f, strength: 0.18f);
+            // Phase 2.1 + M1: Distinct low-detail PS1/VHS diffuse + triplanar micro-bump & roughness variation (zero PBR maps)
+            ApplyRetroSurface(pal.wallPlaster, retro.plaster, worldScale: 0.65f, strength: 0.14f, dampStrength: 0.32f, bumpStrength: 0.10f, roughnessVar: 0.13f);
+            ApplyRetroSurface(pal.ceiling, retro.plaster, worldScale: 0.55f, strength: 0.13f, bumpStrength: 0.10f, roughnessVar: 0.06f);
+            ApplyRetroSurface(pal.wallDampStain, retro.plaster, worldScale: 0.70f, strength: 0.18f, dampStrength: 0.36f, bumpStrength: 0.18f, roughnessVar: 0.12f);
 
-            ApplyRetroSurface(pal.floorTile, retro.tileGrid, worldScale: 0.85f, strength: 0.26f);
-            ApplyRetroSurface(pal.ceramicAzulejo, retro.tileGrid, worldScale: 1.15f, strength: 0.24f, dampStrength: 0.18f);
-            ApplyRetroSurface(pal.tileGrime, retro.tileGrid, worldScale: 0.85f, strength: 0.26f, dampStrength: 0.24f);
+            ApplyRetroSurface(pal.floorWood, retro.floorWood, worldScale: 0.72f, strength: 0.28f, bumpStrength: 0.22f, roughnessVar: 0.40f);
+            ApplyRetroSurface(pal.floorPlankWear, retro.floorWood, worldScale: 0.72f, strength: 0.26f, dampStrength: 0.20f, bumpStrength: 0.28f, roughnessVar: 0.32f);
+
+            ApplyRetroSurface(pal.doorWood, retro.woodGrain, worldScale: 0.95f, strength: 0.25f, bumpStrength: 0.16f, roughnessVar: 0.33f);
+            ApplyRetroSurface(pal.furnitureWood, retro.woodGrain, worldScale: 1.10f, strength: 0.25f, bumpStrength: 0.16f, roughnessVar: 0.33f);
+            ApplyRetroSurface(pal.baseboardWood, retro.woodGrain, worldScale: 1.20f, strength: 0.18f, bumpStrength: 0.18f, roughnessVar: 0.24f);
+            ApplyRetroSurface(pal.woodLight, retro.woodGrain, worldScale: 1.15f, strength: 0.18f, bumpStrength: 0.20f, roughnessVar: 0.26f);
+            ApplyRetroSurface(pal.woodMahogany, retro.woodGrain, worldScale: 1.15f, strength: 0.18f, bumpStrength: 0.22f, roughnessVar: 0.28f);
+
+            ApplyRetroSurface(pal.floorTile, retro.tileGrid, worldScale: 0.85f, strength: 0.26f, bumpStrength: 0.28f, roughnessVar: 0.34f);
+            ApplyRetroSurface(pal.ceramicAzulejo, retro.tileGrid, worldScale: 1.15f, strength: 0.28f, dampStrength: 0.18f, bumpStrength: 0.21f, roughnessVar: 0.42f, printTint: new Vector3(0.29f, 0.50f, 0.71f));
+            ApplyRetroSurface(pal.tileGrime, retro.tileGrid, worldScale: 0.85f, strength: 0.26f, dampStrength: 0.24f, bumpStrength: 0.28f, roughnessVar: 0.40f);
 
             // Estofados (sofá, poltrona, cadeira do escritório, almofadas) — trama fina de linho/chenille
-            ApplyRetroSurface(pal.sofaFabric, retro.sofaUpholstery, worldScale: 2.00f, strength: 0.20f, dampStrength: 0.08f);
-            ApplyRetroSurface(pal.fabricOlive, retro.sofaUpholstery, worldScale: 2.10f, strength: 0.19f, dampStrength: 0.08f);
+            ApplyRetroSurface(pal.sofaFabric, retro.sofaUpholstery, worldScale: 2.00f, strength: 0.20f, dampStrength: 0.08f, bumpStrength: 0.16f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.fabricOlive, retro.sofaUpholstery, worldScale: 2.10f, strength: 0.19f, dampStrength: 0.08f, bumpStrength: 0.16f, roughnessVar: 0.08f);
 
             // Tapetes e passadeiras — trama trançada/tuftada horizontal própria de carpete
-            ApplyRetroSurface(pal.rugFabric, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f);
-            ApplyRetroSurface(pal.rugAccentOlive, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f);
-            ApplyRetroSurface(pal.rugBorderNavy, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f);
-            ApplyRetroSurface(pal.rugBorderBurgundy, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f);
+            ApplyRetroSurface(pal.rugFabric, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f, bumpStrength: 0.22f, roughnessVar: 0.08f, printTint: new Vector3(0.64f, 0.50f, 0.44f));
+            ApplyRetroSurface(pal.rugAccentOlive, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f, bumpStrength: 0.22f, roughnessVar: 0.08f, printTint: new Vector3(0.58f, 0.56f, 0.42f));
+            ApplyRetroSurface(pal.rugBorderNavy, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f, bumpStrength: 0.22f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.rugBorderBurgundy, retro.rugCarpet, worldScale: 1.95f, strength: 0.24f, dampStrength: 0.10f, bumpStrength: 0.22f, roughnessVar: 0.08f);
 
             // Colchas, cobertores e roupa de cama — matelassê macio de algodão
-            ApplyRetroSurface(pal.bedBlanket, retro.bedQuilt, worldScale: 1.45f, strength: 0.20f, dampStrength: 0.08f);
-            ApplyRetroSurface(pal.bedPastelPink, retro.bedQuilt, worldScale: 1.65f, strength: 0.19f, dampStrength: 0.06f);
-            ApplyRetroSurface(pal.bedPastelBlue, retro.bedQuilt, worldScale: 1.65f, strength: 0.19f, dampStrength: 0.06f);
+            ApplyRetroSurface(pal.bedBlanket, retro.bedQuilt, worldScale: 1.45f, strength: 0.20f, dampStrength: 0.08f, bumpStrength: 0.16f, roughnessVar: 0.06f);
+            ApplyRetroSurface(pal.bedPastelPink, retro.bedQuilt, worldScale: 1.65f, strength: 0.19f, dampStrength: 0.06f, bumpStrength: 0.16f, roughnessVar: 0.06f, printTint: new Vector3(0.87f, 0.54f, 0.62f));
+            ApplyRetroSurface(pal.bedPastelBlue, retro.bedQuilt, worldScale: 1.65f, strength: 0.19f, dampStrength: 0.06f, bumpStrength: 0.16f, roughnessVar: 0.06f, printTint: new Vector3(0.45f, 0.65f, 0.87f));
 
             // Cortinas — caimento vertical de linho
-            ApplyRetroSurface(pal.curtainFabric, retro.curtainLinen, worldScale: 1.45f, strength: 0.22f, dampStrength: 0.08f);
+            ApplyRetroSurface(pal.cotton, retro.curtainLinen, 2.1f, 0.18f, 0.04f, 0.06f, 0.14f, 0.08f);
+            ApplyRetroSurface(pal.curtainFabric, retro.curtainLinen, worldScale: 1.45f, strength: 0.22f, dampStrength: 0.08f, bumpStrength: 0.16f, roughnessVar: 0.06f);
 
             // Vestuário, casaco de lã de Margaret e manta — sarja/lã escovada
-            ApplyRetroSurface(pal.margaretCoatWool, retro.woolCoat, worldScale: 2.40f, strength: 0.20f, dampStrength: 0.10f);
-            ApplyRetroSurface(pal.throwBlanket, retro.woolCoat, worldScale: 2.10f, strength: 0.20f, dampStrength: 0.08f);
-            ApplyRetroSurface(pal.fabricAsh, retro.woolCoat, worldScale: 2.20f, strength: 0.19f, dampStrength: 0.08f);
-            ApplyRetroSurface(pal.cianShirtWrinkled, retro.woolCoat, worldScale: 2.60f, strength: 0.18f, dampStrength: 0.12f);
-            ApplyRetroSurface(pal.cianTrousersDark, retro.woolCoat, worldScale: 2.60f, strength: 0.16f, dampStrength: 0.12f);
-            ApplyRetroSurface(pal.childNightgownDusty, retro.woolCoat, worldScale: 2.40f, strength: 0.18f, dampStrength: 0.12f);
+            ApplyRetroSurface(pal.margaretCoatWool, retro.woolCoat, worldScale: 2.40f, strength: 0.20f, dampStrength: 0.10f, bumpStrength: 0.16f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.throwBlanket, retro.woolCoat, worldScale: 2.10f, strength: 0.20f, dampStrength: 0.08f, bumpStrength: 0.16f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.fabricAsh, retro.woolCoat, worldScale: 2.20f, strength: 0.19f, dampStrength: 0.08f, bumpStrength: 0.16f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.cianShirtWrinkled, retro.woolCoat, worldScale: 2.60f, strength: 0.18f, dampStrength: 0.12f, bumpStrength: 0.14f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.cianTrousersDark, retro.woolCoat, worldScale: 2.60f, strength: 0.16f, dampStrength: 0.12f, bumpStrength: 0.14f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.childNightgownDusty, retro.woolCoat, worldScale: 2.40f, strength: 0.18f, dampStrength: 0.12f, bumpStrength: 0.14f, roughnessVar: 0.08f);
+            ApplyRetroSurface(pal.margaretNightgown, retro.woolCoat, worldScale: 2.40f, strength: 0.16f, dampStrength: 0.10f, bumpStrength: 0.14f, roughnessVar: 0.08f);
 
-            ApplyRetroSurface(pal.paperWhite, retro.mattePaperCarpet, worldScale: 2.40f, strength: 0.13f, dampStrength: 0.04f, microVarStrength: 0.06f);
-            ApplyRetroSurface(pal.folderKraft, retro.mattePaperCarpet, worldScale: 2.00f, strength: 0.16f, dampStrength: 0.06f, microVarStrength: 0.08f);
+            // Props e pele migrados para LowPolyDirtyLit (recebem OpalReturn/floorReturn de forma coerente sem sujeira de rodapé)
+            ApplyCleanDirtyLitProps(pal.margaretPallor, dampStrength: 0f, microVarStrength: 0.03f);
+            ApplyCleanDirtyLitProps(pal.cianSkinWeary, dampStrength: 0f, microVarStrength: 0.03f);
+            ApplyCleanDirtyLitProps(pal.terracotta, dampStrength: 0.06f, microVarStrength: 0.06f);
+            ApplyCleanDirtyLitProps(pal.foliageDead, dampStrength: 0.04f, microVarStrength: 0.06f);
+            ApplyCleanDirtyLitProps(pal.bookSlateBlue, dampStrength: 0f, microVarStrength: 0.04f);
+            ApplyCleanDirtyLitProps(pal.bookBurgundy, dampStrength: 0f, microVarStrength: 0.04f);
+            ApplyCleanDirtyLitProps(pal.bookMustard, dampStrength: 0f, microVarStrength: 0.04f);
+            ApplyCleanDirtyLitProps(pal.bookTeal, dampStrength: 0f, microVarStrength: 0.04f);
+            ApplyCleanDirtyLitProps(pal.bookSage, dampStrength: 0f, microVarStrength: 0.04f);
+            ApplyCleanDirtyLitProps(pal.bookTaupe, dampStrength: 0f, microVarStrength: 0.04f);
+            ApplyCleanDirtyLitProps(pal.soapPastelPink, dampStrength: 0f, microVarStrength: 0.03f);
+            ApplyCleanDirtyLitProps(pal.lampMetalOlive, dampStrength: 0f, microVarStrength: 0.04f);
 
+            ApplyRetroSurface(pal.paperWhite, retro.mattePaperCarpet, worldScale: 2.40f, strength: 0.13f, dampStrength: 0.04f, microVarStrength: 0.06f, bumpStrength: 0.08f, roughnessVar: 0.05f);
+            ApplyRetroSurface(pal.folderKraft, retro.mattePaperCarpet, worldScale: 2.00f, strength: 0.16f, dampStrength: 0.06f, microVarStrength: 0.08f, bumpStrength: 0.08f, roughnessVar: 0.05f);
+
+            // Metais, porcelanas e plásticos dos anos 90 com micro-desgaste e variação especular (M_Office_Cabinet_Metal permanece URP/Lit puro)
+            ApplyRetroSurface(pal.metalBrass, retro.brushedMetal, worldScale: 3.60f, strength: 0.08f, dampStrength: 0.04f, microVarStrength: 0.08f, bumpStrength: 0.14f, roughnessVar: 0.24f);
+            ApplyRetroSurface(pal.stainlessSteel, retro.brushedMetal, worldScale: 3.80f, strength: 0.06f, dampStrength: 0.02f, microVarStrength: 0.06f, bumpStrength: 0.12f, roughnessVar: 0.22f);
+            ApplyRetroSurface(pal.metalDark, retro.brushedMetal, worldScale: 3.20f, strength: 0.08f, dampStrength: 0.05f, microVarStrength: 0.08f, bumpStrength: 0.14f, roughnessVar: 0.20f);
+            ApplyRetroSurface(pal.rustMetal, retro.plaster, worldScale: 2.80f, strength: 0.22f, dampStrength: 0.28f, microVarStrength: 0.16f, bumpStrength: 0.34f, roughnessVar: 0.26f);
+            ApplyRetroSurface(pal.porcelainWhite, retro.microWear, worldScale: 2.60f, strength: 0.04f, dampStrength: 0.03f, microVarStrength: 0.04f, bumpStrength: 0.06f, roughnessVar: 0.14f);
+            ApplyRetroSurface(pal.plasticBeige90s, retro.microWear, worldScale: 3.00f, strength: 0.07f, dampStrength: 0.04f, microVarStrength: 0.07f, bumpStrength: 0.09f, roughnessVar: 0.18f);
+            ApplyRetroSurface(pal.plasticSlate, retro.microWear, worldScale: 3.00f, strength: 0.07f, dampStrength: 0.04f, microVarStrength: 0.07f, bumpStrength: 0.09f, roughnessVar: 0.18f);
+            ApplyRetroSurface(pal.formicaCream, retro.microWear, worldScale: 2.40f, strength: 0.06f, dampStrength: 0.04f, microVarStrength: 0.06f, bumpStrength: 0.08f, roughnessVar: 0.16f);
+            ApplyRetroSurface(pal.graniteDark, retro.plaster, worldScale: 2.80f, strength: 0.12f, dampStrength: 0.05f, microVarStrength: 0.10f, bumpStrength: 0.12f, roughnessVar: 0.22f);
+            ApplyRetroSurface(pal.tileBorderBlue, retro.tileGrid, worldScale: 1.15f, strength: 0.18f, dampStrength: 0.12f, microVarStrength: 0.10f, bumpStrength: 0.18f, roughnessVar: 0.25f);
+
+            // Keep the two cabinet surfaces visually matched without sharing the haunt material.
+            pal.decorativeMirror.CopyPropertiesFromMaterial(pal.mirrorGlass);
+            EditorUtility.SetDirty(pal.decorativeMirror);
             return pal;
         }
 
         private static void ApplyRetroSurface(
             Material mat, Texture2D tex, float worldScale, float strength,
-            float dampStrength = -1f, float microVarStrength = -1f)
+            float dampStrength = -1f, float microVarStrength = -1f,
+            float bumpStrength = 0f, float roughnessVar = 0f, Vector3? printTint = null)
         {
             if (mat == null) return;
             if (mat.HasProperty("_SurfaceTex")) mat.SetTexture("_SurfaceTex", tex);
+            if (mat.HasProperty("_PrintTint")) mat.SetVector("_PrintTint", printTint ?? Vector3.one);
             if (mat.HasProperty("_SurfaceTexScale")) mat.SetFloat("_SurfaceTexScale", worldScale);
             if (mat.HasProperty("_SurfaceTexStrength")) mat.SetFloat("_SurfaceTexStrength", Mathf.Clamp(strength, 0f, 0.28f));
             if (dampStrength >= 0f && mat.HasProperty("_DampStrength")) mat.SetFloat("_DampStrength", dampStrength);
             if (microVarStrength >= 0f && mat.HasProperty("_MicroVarStrength")) mat.SetFloat("_MicroVarStrength", microVarStrength);
+            if (mat.HasProperty("_SurfaceBumpStrength")) mat.SetFloat("_SurfaceBumpStrength", Mathf.Clamp(bumpStrength, 0f, 0.8f));
+            // Continuous realistic penumbra on architectural planes (walls, ceilings, floors, tiles);
+            // keep only subtle retro dithering/quantization on small props.
+            if (mat.HasProperty("_PenumbraQuantBlend"))
+            {
+                bool continuousPlane = mat.name is "M_Wall_Plaster" or "M_Ceiling" or "M_Wall_DampStain"
+                    or "M_Floor_Wood" or "M_Floor_PlankWear" or "M_Floor_Tile"
+                    or "M_Ceramic_Azulejo" or "M_Tile_Grime" or "M_Tile_Border_Blue";
+                mat.SetFloat("_PenumbraQuantBlend", continuousPlane ? 0f : 0.06f);
+            }
+            if (mat.HasProperty("_DitherStrength")) mat.SetFloat("_DitherStrength", 0.004f);
+            if (mat.HasProperty("_SurfaceRoughnessVar")) mat.SetFloat("_SurfaceRoughnessVar", Mathf.Clamp(roughnessVar, 0f, 0.8f));
+            EditorUtility.SetDirty(mat);
+        }
+
+        private static void ApplyCleanDirtyLitProps(Material mat, float dampStrength, float microVarStrength)
+        {
+            if (mat == null) return;
+            if (mat.HasProperty("_SurfaceTexStrength")) mat.SetFloat("_SurfaceTexStrength", 0f);
+            if (mat.HasProperty("_SurfaceBumpStrength")) mat.SetFloat("_SurfaceBumpStrength", 0f);
+            if (mat.HasProperty("_SurfaceRoughnessVar")) mat.SetFloat("_SurfaceRoughnessVar", 0f);
+            if (mat.HasProperty("_DampStrength")) mat.SetFloat("_DampStrength", dampStrength);
+            if (mat.HasProperty("_MicroVarStrength")) mat.SetFloat("_MicroVarStrength", microVarStrength);
+            if (mat.HasProperty("_PenumbraQuantBlend")) mat.SetFloat("_PenumbraQuantBlend", 0.06f);
+            if (mat.HasProperty("_DitherStrength")) mat.SetFloat("_DitherStrength", 0.004f);
             EditorUtility.SetDirty(mat);
         }
 
@@ -5320,6 +6275,7 @@ namespace Canal420.EditorTools
                 if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", null);
                 if (mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", null);
                 if (mat.HasProperty("_CRTActive")) mat.SetFloat("_CRTActive", 0f);
+                if (mat.HasProperty("_CRTBezelCurvature")) mat.SetFloat("_CRTBezelCurvature", 0.018f);
             }
 
             if (mat.HasProperty("_EmissionColor"))
@@ -5380,34 +6336,56 @@ namespace Canal420.EditorTools
 
             CreateDetailBox(w.transform, "Peitoril_Janela", new Vector3(dir * 0.048f, -0.5855f, 0f), new Vector3(0.096f, 0.030f, 1.54f), pal.baseboardWood);
             CreateDetailBox(w.transform, "Friso_Peitoril", new Vector3(dir * 0.056f, -0.608f, 0f), new Vector3(0.080f, 0.014f, 1.48f), pal.woodMahogany);
+            CreateDetailBox(w.transform, "Suporte_Peitoril_Sul", new Vector3(dir * 0.0455f, -0.637f, -0.66f), new Vector3(0.062f, 0.042f, 0.034f), pal.woodMahogany);
+            CreateDetailBox(w.transform, "Suporte_Peitoril_Norte", new Vector3(dir * 0.0455f, -0.637f,  0.66f), new Vector3(0.062f, 0.042f, 0.034f), pal.woodMahogany);
             CreateDetailBox(w.transform, "Caixa_Persiana", new Vector3(dir * 0.030f, 0.610f, 0f), new Vector3(0.060f, 0.080f, 1.38f), pal.porcelainWhite);
-            for (int i = -3; i <= 3; i++)
+            CreateDetailBox(w.transform, "Friso_Caixa_Persiana", new Vector3(dir * 0.062f, 0.610f, 0f), new Vector3(0.004f, 0.058f, 1.36f), pal.plasticBeige90s);
+            for (int i = -5; i <= 5; i++)
             {
-                CreateBox(w.transform, $"Lamina_{i + 4}", new Vector3(dir * 0.030f, i * 0.135f, 0f), new Vector3(0.016f, 0.105f, 1.30f), pal.porcelainWhite, hasCollider: false, localEuler: new Vector3(0f, 0f, 14f));
+                float slatTilt = 14.5f + ((i + 5) % 3 - 1) * 1.1f;
+                CreateBox(w.transform, $"Lamina_{i + 6}", new Vector3(dir * 0.030f, i * 0.086f, 0f), new Vector3(0.008f, 0.060f, 1.30f), pal.porcelainWhite, hasCollider: false, localEuler: new Vector3(0f, 0f, slatTilt));
             }
             CreateDetailBox(w.transform, "Barra_Inferior_Persiana", new Vector3(dir * 0.030f, -0.478f, 0f), new Vector3(0.022f, 0.020f, 1.32f), pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Colar_Bastao_Persiana", new Vector3(dir * 0.055f, 0.562f, -0.58f), new Vector3(0.014f, 0.014f, 0.014f), pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Bastao_Giro_Persiana", new Vector3(dir * 0.055f, 0.22f, -0.58f), new Vector3(0.010f, 0.36f, 0.010f), pal.details.clearGlass != null ? pal.details.clearGlass : pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Ponteira_Bastao_Persiana", new Vector3(dir * 0.055f, -0.145f, -0.58f), new Vector3(0.013f, 0.012f, 0.013f), pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Cordao_Persiana", new Vector3(dir * 0.062f, 0.12f, 0.60f), new Vector3(0.006f, 0.48f, 0.006f), pal.paperWhite);
-            CreateDetailSphere(w.transform, "Pingente_Cordao", new Vector3(dir * 0.062f, -0.37f, 0.60f), new Vector3(0.020f, 0.020f, 0.020f), pal.paperWhite);
-            CreateDetailBox(w.transform, "Cadarco_Persiana_Sul", new Vector3(dir * 0.045f, 0.065f, -0.44f), new Vector3(0.004f, 1.07f, 0.010f), pal.paperWhite);
-            CreateDetailBox(w.transform, "Cadarco_Persiana_Norte", new Vector3(dir * 0.045f, 0.065f, 0.44f), new Vector3(0.004f, 1.07f, 0.010f), pal.paperWhite);
+            Mesh tasselMeshZ = CreateFacetedLatheVesselMesh("Mesh_Pingente_Persiana", 10, new[]
+            {
+                (0.000f, 0.000f),
+                (0.004f, 0.010f),
+                (0.016f, 0.011f),
+                (0.026f, 0.006f),
+                (0.030f, 0.000f)
+            });
+            CreateMeshObject(w.transform, "Pingente_Cordao", tasselMeshZ, pal.plasticBeige90s, new Vector3(dir * 0.062f, -0.385f, 0.60f), Vector3.zero, castShadows: false);
+            CreateDetailBox(w.transform, "Cadarco_Persiana_Sul", new Vector3(dir * 0.046f, 0.065f, -0.44f), new Vector3(0.004f, 1.07f, 0.010f), pal.paperWhite);
+            CreateDetailBox(w.transform, "Cadarco_Persiana_Norte", new Vector3(dir * 0.046f, 0.065f, 0.44f), new Vector3(0.004f, 1.07f, 0.010f), pal.paperWhite);
 
             if (withCurtains)
             {
                 Mesh ringMesh = GetOrBuildCurtainRingMesh();
+                Mesh rodFinialMesh = CreateFacetedLatheVesselMesh("Mesh_Ponteira_Varao_Cortina", 10, new[]
+                {
+                    (0.000f, 0.000f),
+                    (0.000f, 0.014f),
+                    (0.010f, 0.011f),
+                    (0.024f, 0.021f),
+                    (0.038f, 0.016f),
+                    (0.048f, 0.007f),
+                    (0.052f, 0.000f)
+                });
                 CreateDetailCylinder(w.transform, "Varao_Cortina", new Vector3(dir * 0.128f, 0.70f, 0f), new Vector3(0.018f, 0.90f, 0.018f), pal.metalBrass, new Vector3(90f, 0f, 0f));
-                CreateDetailSphere(w.transform, "Ponteira_Varao_Sul", new Vector3(dir * 0.128f, 0.70f, -0.92f), new Vector3(0.036f, 0.036f, 0.036f), pal.metalBrass, castShadows: false);
-                CreateDetailSphere(w.transform, "Ponteira_Varao_Norte", new Vector3(dir * 0.128f, 0.70f, 0.92f), new Vector3(0.036f, 0.036f, 0.036f), pal.metalBrass, castShadows: false);
+                CreateMeshObject(w.transform, "Ponteira_Varao_Sul", rodFinialMesh, pal.metalBrass, new Vector3(dir * 0.128f, 0.70f, -0.895f), new Vector3(-90f, 0f, 0f), castShadows: false);
+                CreateMeshObject(w.transform, "Ponteira_Varao_Norte", rodFinialMesh, pal.metalBrass, new Vector3(dir * 0.128f, 0.70f, 0.895f), new Vector3(90f, 0f, 0f), castShadows: false);
                 CreateDetailBox(w.transform, "Roseta_Varao_Sul", new Vector3(dir * 0.005f, 0.70f, -0.78f), new Vector3(0.010f, 0.038f, 0.038f), pal.metalBrass);
                 CreateDetailBox(w.transform, "Roseta_Varao_Norte", new Vector3(dir * 0.005f, 0.70f, 0.78f), new Vector3(0.010f, 0.038f, 0.038f), pal.metalBrass);
                 CreateDetailBox(w.transform, "Suporte_Varao_Sul", new Vector3(dir * 0.069f, 0.70f, -0.78f), new Vector3(0.118f, 0.018f, 0.018f), pal.metalBrass);
                 CreateDetailBox(w.transform, "Suporte_Varao_Norte", new Vector3(dir * 0.069f, 0.70f, 0.78f), new Vector3(0.118f, 0.018f, 0.018f), pal.metalBrass);
-                for (int r = 0; r < 4; r++)
+                for (int r = 0; r < 5; r++)
                 {
-                    float zS = -0.74f + r * 0.08f;
-                    float zN = 0.50f + r * 0.08f;
+                    float zS = -0.76f + r * 0.070f;
+                    float zN =  0.48f + r * 0.070f;
                     CreateMeshObject(w.transform, $"Argola_Cortina_Sul_{r}", ringMesh, pal.metalBrass, new Vector3(dir * 0.128f, 0.700f, zS), new Vector3(90f, 0f, 0f), castShadows: false);
                     CreateMeshObject(w.transform, $"Argola_Cortina_Norte_{r}", ringMesh, pal.metalBrass, new Vector3(dir * 0.128f, 0.700f, zN), new Vector3(90f, 0f, 0f), castShadows: false);
                     CreateDetailBox(w.transform, $"Presilha_Cortina_Sul_{r}", new Vector3(dir * 0.128f, 0.684f, zS), new Vector3(0.006f, 0.014f, 0.006f), pal.metalBrass);
@@ -5434,34 +6412,56 @@ namespace Canal420.EditorTools
 
             CreateDetailBox(w.transform, "Peitoril_Janela", new Vector3(0f, -0.5555f, dir * 0.048f), new Vector3(1.46f, 0.030f, 0.096f), pal.baseboardWood);
             CreateDetailBox(w.transform, "Friso_Peitoril", new Vector3(0f, -0.578f, dir * 0.056f), new Vector3(1.40f, 0.014f, 0.080f), pal.woodMahogany);
+            CreateDetailBox(w.transform, "Suporte_Peitoril_Oeste", new Vector3(-0.62f, -0.607f, dir * 0.032f), new Vector3(0.034f, 0.042f, 0.064f), pal.woodMahogany);
+            CreateDetailBox(w.transform, "Suporte_Peitoril_Leste", new Vector3( 0.62f, -0.607f, dir * 0.032f), new Vector3(0.034f, 0.042f, 0.064f), pal.woodMahogany);
             CreateDetailBox(w.transform, "Caixa_Persiana", new Vector3(0f, 0.580f, dir * 0.030f), new Vector3(1.30f, 0.080f, 0.060f), pal.porcelainWhite);
-            for (int i = -3; i <= 3; i++)
+            CreateDetailBox(w.transform, "Friso_Caixa_Persiana", new Vector3(0f, 0.580f, dir * 0.062f), new Vector3(1.28f, 0.058f, 0.004f), pal.plasticBeige90s);
+            for (int i = -5; i <= 5; i++)
             {
-                CreateBox(w.transform, $"Lamina_{i + 4}", new Vector3(0f, i * 0.128f, dir * 0.030f), new Vector3(1.22f, 0.098f, 0.016f), pal.porcelainWhite, hasCollider: false, localEuler: new Vector3(14f, 0f, 0f));
+                float slatTilt = 14.5f + ((i + 5) % 3 - 1) * 1.1f;
+                CreateBox(w.transform, $"Lamina_{i + 6}", new Vector3(0f, i * 0.082f, dir * 0.030f), new Vector3(1.22f, 0.058f, 0.008f), pal.porcelainWhite, hasCollider: false, localEuler: new Vector3(slatTilt, 0f, 0f));
             }
             CreateDetailBox(w.transform, "Barra_Inferior_Persiana", new Vector3(0f, -0.456f, dir * 0.030f), new Vector3(1.24f, 0.020f, 0.022f), pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Colar_Bastao_Persiana", new Vector3(-0.54f, 0.538f, dir * 0.055f), new Vector3(0.014f, 0.014f, 0.014f), pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Bastao_Giro_Persiana", new Vector3(-0.54f, 0.20f, dir * 0.055f), new Vector3(0.010f, 0.36f, 0.010f), pal.details.clearGlass != null ? pal.details.clearGlass : pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Ponteira_Bastao_Persiana", new Vector3(-0.54f, -0.165f, dir * 0.055f), new Vector3(0.013f, 0.012f, 0.013f), pal.porcelainWhite);
             CreateDetailCylinder(w.transform, "Cordao_Persiana", new Vector3(0.56f, 0.11f, dir * 0.062f), new Vector3(0.006f, 0.48f, 0.006f), pal.paperWhite);
-            CreateDetailSphere(w.transform, "Pingente_Cordao", new Vector3(0.56f, -0.37f, dir * 0.062f), new Vector3(0.020f, 0.020f, 0.020f), pal.paperWhite);
-            CreateDetailBox(w.transform, "Cadarco_Persiana_Oeste", new Vector3(-0.42f, 0.052f, dir * 0.045f), new Vector3(0.010f, 1.00f, 0.004f), pal.paperWhite);
-            CreateDetailBox(w.transform, "Cadarco_Persiana_Leste", new Vector3(0.42f, 0.052f, dir * 0.045f), new Vector3(0.010f, 1.00f, 0.004f), pal.paperWhite);
+            Mesh tasselMeshX = CreateFacetedLatheVesselMesh("Mesh_Pingente_Persiana", 10, new[]
+            {
+                (0.000f, 0.000f),
+                (0.004f, 0.010f),
+                (0.016f, 0.011f),
+                (0.026f, 0.006f),
+                (0.030f, 0.000f)
+            });
+            CreateMeshObject(w.transform, "Pingente_Cordao", tasselMeshX, pal.plasticBeige90s, new Vector3(0.56f, -0.385f, dir * 0.062f), Vector3.zero, castShadows: false);
+            CreateDetailBox(w.transform, "Cadarco_Persiana_Oeste", new Vector3(-0.42f, 0.052f, dir * 0.046f), new Vector3(0.010f, 1.00f, 0.004f), pal.paperWhite);
+            CreateDetailBox(w.transform, "Cadarco_Persiana_Leste", new Vector3(0.42f, 0.052f, dir * 0.046f), new Vector3(0.010f, 1.00f, 0.004f), pal.paperWhite);
 
             if (withCurtains)
             {
                 Mesh ringMesh = GetOrBuildCurtainRingMesh();
+                Mesh rodFinialMesh = CreateFacetedLatheVesselMesh("Mesh_Ponteira_Varao_Cortina", 10, new[]
+                {
+                    (0.000f, 0.000f),
+                    (0.000f, 0.014f),
+                    (0.010f, 0.011f),
+                    (0.024f, 0.021f),
+                    (0.038f, 0.016f),
+                    (0.048f, 0.007f),
+                    (0.052f, 0.000f)
+                });
                 CreateDetailCylinder(w.transform, "Varao_Cortina", new Vector3(0f, 0.67f, dir * 0.128f), new Vector3(0.018f, 0.86f, 0.018f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-                CreateDetailSphere(w.transform, "Ponteira_Varao_Oeste", new Vector3(-0.88f, 0.67f, dir * 0.128f), new Vector3(0.036f, 0.036f, 0.036f), pal.metalBrass, castShadows: false);
-                CreateDetailSphere(w.transform, "Ponteira_Varao_Leste", new Vector3(0.88f, 0.67f, dir * 0.128f), new Vector3(0.036f, 0.036f, 0.036f), pal.metalBrass, castShadows: false);
+                CreateMeshObject(w.transform, "Ponteira_Varao_Oeste", rodFinialMesh, pal.metalBrass, new Vector3(-0.855f, 0.67f, dir * 0.128f), new Vector3(0f, 0f, 90f), castShadows: false);
+                CreateMeshObject(w.transform, "Ponteira_Varao_Leste", rodFinialMesh, pal.metalBrass, new Vector3( 0.855f, 0.67f, dir * 0.128f), new Vector3(0f, 0f, -90f), castShadows: false);
                 CreateDetailBox(w.transform, "Roseta_Varao_Oeste", new Vector3(-0.74f, 0.67f, dir * 0.005f), new Vector3(0.038f, 0.038f, 0.010f), pal.metalBrass);
                 CreateDetailBox(w.transform, "Roseta_Varao_Leste", new Vector3( 0.74f, 0.67f, dir * 0.005f), new Vector3(0.038f, 0.038f, 0.010f), pal.metalBrass);
                 CreateDetailBox(w.transform, "Suporte_Varao_Oeste", new Vector3(-0.74f, 0.67f, dir * 0.069f), new Vector3(0.018f, 0.018f, 0.118f), pal.metalBrass);
                 CreateDetailBox(w.transform, "Suporte_Varao_Leste", new Vector3(0.74f, 0.67f, dir * 0.069f), new Vector3(0.018f, 0.018f, 0.118f), pal.metalBrass);
-                for (int r = 0; r < 4; r++)
+                for (int r = 0; r < 5; r++)
                 {
-                    float xW = -0.70f + r * 0.08f;
-                    float xE = 0.46f + r * 0.08f;
+                    float xW = -0.72f + r * 0.070f;
+                    float xE =  0.44f + r * 0.070f;
                     CreateMeshObject(w.transform, $"Argola_Cortina_Oeste_{r}", ringMesh, pal.metalBrass, new Vector3(xW, 0.670f, dir * 0.128f), new Vector3(0f, 0f, 90f), castShadows: false);
                     CreateMeshObject(w.transform, $"Argola_Cortina_Leste_{r}", ringMesh, pal.metalBrass, new Vector3(xE, 0.670f, dir * 0.128f), new Vector3(0f, 0f, 90f), castShadows: false);
                     CreateDetailBox(w.transform, $"Presilha_Cortina_Oeste_{r}", new Vector3(xW, 0.654f, dir * 0.128f), new Vector3(0.006f, 0.014f, 0.006f), pal.metalBrass);
@@ -5506,9 +6506,18 @@ namespace Canal420.EditorTools
             CreateBox(shadowRoot.transform, $"ShadowBox_{tag}_Min", new Vector3(xMin - margin * 0.5f, yCenter, cavityMidZ), new Vector3(margin, height, cavityDepth), pal.shadowBlack, hasCollider: false);
             CreateBox(shadowRoot.transform, $"ShadowBox_{tag}_Max", new Vector3(xMax + margin * 0.5f, yCenter, cavityMidZ), new Vector3(margin, height, cavityDepth), pal.shadowBlack, hasCollider: false);
 
-            // Vidro interno da janela (M_Clear_Glass sem colisor/sombra) + Caixilho em profundidade + grade + veneziana
+            float backdropZ = extFaceZ + dir * 0.236f;
+            CreatePrintedOverlayQuad(
+                shadowRoot.transform,
+                $"ShadowBox_{tag}_Backdrop",
+                new Vector3(xCenter, yCenter, backdropZ),
+                new Vector2(width + margin * 1.4f, height + 0.02f),
+                pal.nightWindowBackdrop,
+                new Vector3(0f, dir < 0f ? 180f : 0f, 0f));
+
+            // Vidro interno da janela (M_Rainy_Window_Glass sem colisor/sombra) + Caixilho em profundidade + grade + veneziana
             float glassZ = extFaceZ + dir * 0.011f;
-            CreateDetailBox(shadowRoot.transform, $"Vidro_Janela_{tag}", new Vector3(xCenter, yCenter, glassZ), new Vector3(innerWidth - 0.004f, innerHeight - 0.004f, 0.004f), pal.details.clearGlass);
+            CreateDetailBox(shadowRoot.transform, $"Vidro_Janela_{tag}", new Vector3(xCenter, yCenter, glassZ), new Vector3(innerWidth - 0.004f, innerHeight - 0.004f, 0.004f), pal.rainyWindowGlass ?? pal.details.clearGlass);
 
             float sashZ = extFaceZ + dir * 0.025f;
             CreateDetailBox(shadowRoot.transform, $"Caixilho_{tag}_Vert", new Vector3(xCenter, yCenter, sashZ), new Vector3(0.032f, innerHeight, 0.020f), pal.woodMahogany);
@@ -5568,9 +6577,18 @@ namespace Canal420.EditorTools
             CreateBox(shadowRoot.transform, $"ShadowBox_{tag}_Min", new Vector3(cavityMidX, yCenter, zMin - margin * 0.5f), new Vector3(cavityDepth, height, margin), pal.shadowBlack, hasCollider: false);
             CreateBox(shadowRoot.transform, $"ShadowBox_{tag}_Max", new Vector3(cavityMidX, yCenter, zMax + margin * 0.5f), new Vector3(cavityDepth, height, margin), pal.shadowBlack, hasCollider: false);
 
-            // Vidro interno da janela (M_Clear_Glass sem colisor/sombra) + Caixilho em profundidade + grade + veneziana
+            float backdropX = extFaceX + dir * 0.236f;
+            CreatePrintedOverlayQuad(
+                shadowRoot.transform,
+                $"ShadowBox_{tag}_Backdrop",
+                new Vector3(backdropX, yCenter, zCenter),
+                new Vector2(width + margin * 1.4f, height + 0.02f),
+                pal.nightWindowBackdrop,
+                new Vector3(0f, dir < 0f ? -90f : 90f, 0f));
+
+            // Vidro interno da janela (M_Rainy_Window_Glass sem colisor/sombra) + Caixilho em profundidade + grade + veneziana
             float glassX = extFaceX + dir * 0.011f;
-            CreateDetailBox(shadowRoot.transform, $"Vidro_Janela_{tag}", new Vector3(glassX, yCenter, zCenter), new Vector3(0.004f, innerHeight - 0.004f, innerWidth - 0.004f), pal.details.clearGlass);
+            CreateDetailBox(shadowRoot.transform, $"Vidro_Janela_{tag}", new Vector3(glassX, yCenter, zCenter), new Vector3(0.004f, innerHeight - 0.004f, innerWidth - 0.004f), pal.rainyWindowGlass ?? pal.details.clearGlass);
 
             float sashX = extFaceX + dir * 0.025f;
             CreateDetailBox(shadowRoot.transform, $"Caixilho_{tag}_Vert", new Vector3(sashX, yCenter, zCenter), new Vector3(0.020f, innerHeight, 0.032f), pal.woodMahogany);
@@ -5623,11 +6641,39 @@ namespace Canal420.EditorTools
             BuildBaseboardSegmentWithOpeningsX(parent, $"{roomName}_Norte", xMin + cornerTrim, xMax - cornerTrim, zMax, -1f, mat, northOpenings);
         }
 
+        private static void BuildInteriorThreshold(
+            Transform parent, string name, Vector3 floorCenterPos, float sizeX, float sizeZ, Material mat)
+        {
+            // Soleira chanfrada com base plana em Y = 0.000m e topo biselado em Y = 0.0032m (2.8mm livres sob folhas de porta)
+            float hx = sizeX * 0.5f;
+            float hz = sizeZ * 0.5f;
+            float c = Mathf.Min(0.004f, Mathf.Min(hx, hz) * 0.40f);
+            Vector2[] poly =
+            {
+                new Vector2( hx - c, -hz),
+                new Vector2( hx,     -hz + c),
+                new Vector2( hx,      hz - c),
+                new Vector2( hx - c,  hz),
+                new Vector2(-hx + c,  hz),
+                new Vector2(-hx,      hz - c),
+                new Vector2(-hx,     -hz + c),
+                new Vector2(-hx + c, -hz)
+            };
+            Mesh mesh = CreateClosedPolygonLoftMesh($"Mesh_{name}", poly, new[]
+            {
+                (0.0000f, 1.00f, 1.00f, 0f, 0f),
+                (0.0018f, 1.00f, 1.00f, 0f, 0f),
+                (0.0032f, 0.96f, 0.96f, 0f, 0f)
+            });
+            CreateMeshObject(parent, name, mesh, mat, new Vector3(floorCenterPos.x, 0f, floorCenterPos.z), Vector3.zero, castShadows: false);
+        }
+
         private static void BuildBaseboardSegmentWithOpeningsX(
             Transform parent, string name, float xMin, float xMax, float zWallFace, float zInwardSign, Material mat, params Opening[] openings)
         {
             float cursor = xMin;
-            float zCenter = zWallFace + zInwardSign * 0.007f;
+            float zLower = zWallFace + zInwardSign * 0.007f;
+            float zUpper = zWallFace + zInwardSign * 0.005f;
             if (openings != null)
             {
                 for (int i = 0; i < openings.Length; i++)
@@ -5635,7 +6681,10 @@ namespace Canal420.EditorTools
                     float segEnd = Mathf.Min(openings[i].a, xMax);
                     if (segEnd - cursor >= 0.02f)
                     {
-                        CreateBox(parent, $"{name}_{i}", new Vector3((cursor + segEnd) * 0.5f, 0.050f, zCenter), new Vector3(segEnd - cursor, 0.100f, 0.014f), mat, hasCollider: false);
+                        float cx = (cursor + segEnd) * 0.5f;
+                        float len = segEnd - cursor;
+                        CreateBox(parent, $"{name}_{i}", new Vector3(cx, 0.042f, zLower), new Vector3(len, 0.084f, 0.014f), mat, hasCollider: false);
+                        CreateDetailBox(parent, $"{name}_{i}_Friso", new Vector3(cx, 0.092f, zUpper), new Vector3(len, 0.016f, 0.010f), mat);
                     }
                     cursor = Mathf.Max(cursor, openings[i].b);
                 }
@@ -5643,7 +6692,10 @@ namespace Canal420.EditorTools
             if (xMax - cursor >= 0.02f)
             {
                 int idx = openings != null ? openings.Length : 0;
-                CreateBox(parent, $"{name}_{idx}", new Vector3((cursor + xMax) * 0.5f, 0.050f, zCenter), new Vector3(xMax - cursor, 0.100f, 0.014f), mat, hasCollider: false);
+                float cx = (cursor + xMax) * 0.5f;
+                float len = xMax - cursor;
+                CreateBox(parent, $"{name}_{idx}", new Vector3(cx, 0.042f, zLower), new Vector3(len, 0.084f, 0.014f), mat, hasCollider: false);
+                CreateDetailBox(parent, $"{name}_{idx}_Friso", new Vector3(cx, 0.092f, zUpper), new Vector3(len, 0.016f, 0.010f), mat);
             }
         }
 
@@ -5651,7 +6703,8 @@ namespace Canal420.EditorTools
             Transform parent, string name, float xWallFace, float xInwardSign, float zMin, float zMax, Material mat, params Opening[] openings)
         {
             float cursor = zMin;
-            float xCenter = xWallFace + xInwardSign * 0.007f;
+            float xLower = xWallFace + xInwardSign * 0.007f;
+            float xUpper = xWallFace + xInwardSign * 0.005f;
             if (openings != null)
             {
                 for (int i = 0; i < openings.Length; i++)
@@ -5659,7 +6712,10 @@ namespace Canal420.EditorTools
                     float segEnd = Mathf.Min(openings[i].a, zMax);
                     if (segEnd - cursor >= 0.02f)
                     {
-                        CreateBox(parent, $"{name}_{i}", new Vector3(xCenter, 0.050f, (cursor + segEnd) * 0.5f), new Vector3(0.014f, 0.100f, segEnd - cursor), mat, hasCollider: false);
+                        float cz = (cursor + segEnd) * 0.5f;
+                        float len = segEnd - cursor;
+                        CreateBox(parent, $"{name}_{i}", new Vector3(xLower, 0.042f, cz), new Vector3(0.014f, 0.084f, len), mat, hasCollider: false);
+                        CreateDetailBox(parent, $"{name}_{i}_Friso", new Vector3(xUpper, 0.092f, cz), new Vector3(0.010f, 0.016f, len), mat);
                     }
                     cursor = Mathf.Max(cursor, openings[i].b);
                 }
@@ -5667,21 +6723,33 @@ namespace Canal420.EditorTools
             if (zMax - cursor >= 0.02f)
             {
                 int idx = openings != null ? openings.Length : 0;
-                CreateBox(parent, $"{name}_{idx}", new Vector3(xCenter, 0.050f, (cursor + zMax) * 0.5f), new Vector3(0.014f, 0.100f, zMax - cursor), mat, hasCollider: false);
+                float cz = (cursor + zMax) * 0.5f;
+                float len = zMax - cursor;
+                CreateBox(parent, $"{name}_{idx}", new Vector3(xLower, 0.042f, cz), new Vector3(0.014f, 0.084f, len), mat, hasCollider: false);
+                CreateDetailBox(parent, $"{name}_{idx}_Friso", new Vector3(xUpper, 0.092f, cz), new Vector3(0.010f, 0.016f, len), mat);
             }
         }
 
         private static void BuildCorridorLCrownMoulding(Transform parent, string name, float ceilingY, Material mat)
         {
             GameObject grp = CreateContainer(parent, name);
-            float y = ceilingY - 0.027f;
-            // Cada peça acompanha estritamente uma parede real sem cruzar vãos vazios e com 0 sobreposição de quina
-            CreateDetailBox(grp.transform, "Sanca_Oeste", new Vector3(-6.52f, y, 1.28f), new Vector3(0.04f, 0.056f, 1.40f), mat);
-            CreateDetailBox(grp.transform, "Sanca_Sul", new Vector3(-2.01f, y, 0.56f), new Vector3(9.06f, 0.056f, 0.04f), mat);
-            CreateDetailBox(grp.transform, "Sanca_Norte_Main", new Vector3(-2.75f, y, 2.00f), new Vector3(7.58f, 0.056f, 0.04f), mat);
-            CreateDetailBox(grp.transform, "Sanca_Ala_Oeste", new Vector3(1.06f, y, 4.01f), new Vector3(0.04f, 0.056f, 3.98f), mat);
-            CreateDetailBox(grp.transform, "Sanca_Ala_Norte", new Vector3(1.78f, y, 6.02f), new Vector3(1.48f, 0.056f, 0.04f), mat);
-            CreateDetailBox(grp.transform, "Sanca_Ala_Leste", new Vector3(2.50f, y, 3.29f), new Vector3(0.04f, 0.056f, 5.42f), mat);
+            // Sanca de gesso em dois degraus acompanhando estritamente paredes reais (0 sobreposição de quinas/Y)
+            float yUpper = ceilingY - 0.0105f; // [ceilingY - 0.0215 .. ceilingY + 0.0005]
+            float yLower = ceilingY - 0.0395f; // [ceilingY - 0.0575 .. ceilingY - 0.0215]
+
+            CreateDetailBox(grp.transform, "Sanca_Sul", new Vector3(-2.01f, yUpper, 0.566f), new Vector3(9.06f, 0.022f, 0.052f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Oeste", new Vector3(-6.514f, yUpper, 1.280f), new Vector3(0.052f, 0.022f, 1.376f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Norte_Main", new Vector3(-2.75f, yUpper, 1.994f), new Vector3(7.58f, 0.022f, 0.052f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Ala_Oeste", new Vector3(1.066f, yUpper, 4.004f), new Vector3(0.052f, 0.022f, 3.968f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Ala_Norte", new Vector3(1.78f, yUpper, 6.014f), new Vector3(1.48f, 0.022f, 0.052f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Ala_Leste", new Vector3(2.494f, yUpper, 3.290f), new Vector3(0.052f, 0.022f, 5.396f), mat);
+
+            CreateDetailBox(grp.transform, "Sanca_Friso_Sul", new Vector3(-2.01f, yLower, 0.553f), new Vector3(9.06f, 0.036f, 0.026f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Friso_Oeste", new Vector3(-6.527f, yLower, 1.280f), new Vector3(0.026f, 0.036f, 1.428f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Friso_Norte_Main", new Vector3(-2.75f, yLower, 2.007f), new Vector3(7.58f, 0.036f, 0.026f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Friso_Ala_Oeste", new Vector3(1.053f, yLower, 4.017f), new Vector3(0.026f, 0.036f, 3.994f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Friso_Ala_Norte", new Vector3(1.78f, yLower, 6.027f), new Vector3(1.48f, 0.036f, 0.026f), mat);
+            CreateDetailBox(grp.transform, "Sanca_Friso_Ala_Leste", new Vector3(2.507f, yLower, 3.290f), new Vector3(0.026f, 0.036f, 5.448f), mat);
         }
 
         private static void CreateLintelX(Transform parent, string name, float xMin, float xMax, float zCenter, float bottomY, float topY, float thickness, Material mat)
@@ -5709,7 +6777,7 @@ namespace Canal420.EditorTools
         private static void BuildDoorFrameX(
             Transform parent, string name, float xMin, float xMax, float zCenter, float doorH, Material mat,
             Material brassMat = null, float swingDirSign = 1f, bool latchOnMaxSide = true, bool isArchway = false,
-            float minSideTrimWidth = 0.044f, float maxSideTrimWidth = 0.044f)
+            float minSideTrimWidth = 0.044f, float maxSideTrimWidth = 0.044f, Material darkMat = null)
         {
             const float jambT = 0.040f;
             float jambH = doorH - jambT;
@@ -5720,25 +6788,40 @@ namespace Canal420.EditorTools
             CreateBox(parent, $"{name}_Dir", new Vector3(xMax - jambT * 0.5f, jambH * 0.5f, zCenter), new Vector3(jambT, jambH, 0.184f), mat, hasCollider: false);
             CreateBox(parent, $"{name}_Sup", new Vector3(xCenter, doorH - jambT * 0.5f, zCenter), new Vector3(Mathf.Abs(xMax - xMin), jambT, 0.184f), mat, hasCollider: false);
 
-            // Guarnições em ambas as faces da parede acima do rodapé (Y >= 0.101m, zero Z-fighting)
-            float trimBot = 0.101f;
+            // Guarnições em 2 planos com plinto acima do rodapé (Y=0.101..0.131), moldura vertical escalonada e cimalha superior (zero Z-fighting)
+            const float plinthBot = 0.101f;
+            const float plinthH = 0.030f;
+            float trimBot = plinthBot + plinthH; // 0.131m
             float trimH = doorH - trimBot;
             float trimCenterY = trimBot + trimH * 0.5f;
             float headerW = Mathf.Abs(xMax - xMin) + minSideTrimWidth + maxSideTrimWidth;
             float headerCenterX = ((xMin - minSideTrimWidth) + (xMax + maxSideTrimWidth)) * 0.5f;
+            float backbandMinW = Mathf.Max(0.008f, minSideTrimWidth * 0.40f);
+            float backbandMaxW = Mathf.Max(0.008f, maxSideTrimWidth * 0.40f);
             float[] wallFaces = { -1f, 1f };
             for (int f = 0; f < wallFaces.Length; f++)
             {
                 string side = f == 0 ? "Sul" : "Norte";
-                float zTrim = zCenter + wallFaces[f] * (T * 0.5f + 0.008f);
+                float wf = wallFaces[f];
+                float zWall = zCenter + wf * (T * 0.5f);
+                float zTrim = zWall + wf * 0.008f;
+                float zPlinth = zWall + wf * 0.010f;
+                float zBackband = zWall + wf * 0.0185f;
+                float zCrown = zWall + wf * 0.012f;
+
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Plinto_Esq", new Vector3(xMin - minSideTrimWidth * 0.5f, plinthBot + plinthH * 0.5f, zPlinth), new Vector3(minSideTrimWidth, plinthH, 0.020f), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Plinto_Dir", new Vector3(xMax + maxSideTrimWidth * 0.5f, plinthBot + plinthH * 0.5f, zPlinth), new Vector3(maxSideTrimWidth, plinthH, 0.020f), mat);
                 CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Esq", new Vector3(xMin - minSideTrimWidth * 0.5f, trimCenterY, zTrim), new Vector3(minSideTrimWidth, trimH, 0.016f), mat);
                 CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Dir", new Vector3(xMax + maxSideTrimWidth * 0.5f, trimCenterY, zTrim), new Vector3(maxSideTrimWidth, trimH, 0.016f), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Friso_Esq", new Vector3(xMin - minSideTrimWidth + backbandMinW * 0.5f, trimCenterY, zBackband), new Vector3(backbandMinW, trimH, 0.005f), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Friso_Dir", new Vector3(xMax + maxSideTrimWidth - backbandMaxW * 0.5f, trimCenterY, zBackband), new Vector3(backbandMaxW, trimH, 0.005f), mat);
                 CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Sup", new Vector3(headerCenterX, doorH + 0.022f, zTrim), new Vector3(headerW, 0.044f, 0.016f), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Cimalha", new Vector3(headerCenterX, doorH + 0.054f, zCrown), new Vector3(headerW, 0.020f, 0.024f), mat);
             }
 
             if (!isArchway)
             {
-                // Rebaixo batente da folha no lado oposto ao giro + contra-testa em latão na fechadura
+                // Rebaixo batente da folha no lado oposto ao giro + contra-testa em latão com cavidade do trinco e parafusos
                 float stopZ = zCenter - Mathf.Sign(swingDirSign) * 0.0325f;
                 float stopBottom = 0.006f;
                 float stopH = jambH - stopBottom;
@@ -5748,8 +6831,20 @@ namespace Canal420.EditorTools
 
                 if (brassMat != null)
                 {
-                    float strikeX = latchOnMaxSide ? (xMax - jambT - 0.001f) : (xMin + jambT + 0.001f);
-                    CreateDetailBox(parent, $"{name}_ContraTesta", new Vector3(strikeX, 1.00f, zCenter), new Vector3(0.002f, 0.145f, 0.028f), brassMat);
+                    float inwardSign = latchOnMaxSide ? -1f : 1f;
+                    float jambFaceX = latchOnMaxSide ? (xMax - jambT) : (xMin + jambT);
+                    // Contra-testa embutida em moldura vazada (0.6mm saliente do batente, 3.4mm embutida) ao redor da cavidade recuada (zero Z-fighting)
+                    float plateCenterX = jambFaceX - inwardSign * 0.0014f;
+                    CreateDetailBox(parent, $"{name}_ContraTesta_Sup", new Vector3(plateCenterX, 1.0455f, zCenter), new Vector3(0.0040f, 0.054f, 0.028f), brassMat);
+                    CreateDetailBox(parent, $"{name}_ContraTesta_Inf", new Vector3(plateCenterX, 0.9545f, zCenter), new Vector3(0.0040f, 0.054f, 0.028f), brassMat);
+                    CreateDetailBox(parent, $"{name}_ContraTesta_A", new Vector3(plateCenterX, 1.000f, zCenter - 0.0105f), new Vector3(0.0040f, 0.037f, 0.007f), brassMat);
+                    CreateDetailBox(parent, $"{name}_ContraTesta_B", new Vector3(plateCenterX, 1.000f, zCenter + 0.0105f), new Vector3(0.0040f, 0.037f, 0.007f), brassMat);
+                    if (darkMat != null)
+                    {
+                        CreateDetailBox(parent, $"{name}_CavidadeTrinco", new Vector3(jambFaceX - inwardSign * 0.0016f, 1.000f, zCenter), new Vector3(0.0036f, 0.037f, 0.014f), darkMat);
+                    }
+                    CreateDetailCylinder(parent, $"{name}_ParafusoTrinco_Sup", new Vector3(jambFaceX + inwardSign * 0.0010f, 1.055f, zCenter), new Vector3(0.006f, 0.0008f, 0.006f), brassMat, new Vector3(0f, 0f, 90f));
+                    CreateDetailCylinder(parent, $"{name}_ParafusoTrinco_Inf", new Vector3(jambFaceX + inwardSign * 0.0010f, 0.945f, zCenter), new Vector3(0.006f, 0.0008f, 0.006f), brassMat, new Vector3(0f, 0f, 90f));
                 }
             }
         }
@@ -5757,7 +6852,7 @@ namespace Canal420.EditorTools
         private static void BuildDoorFrameZ(
             Transform parent, string name, float xCenter, float zMin, float zMax, float doorH, Material mat,
             Material brassMat = null, float swingDirSign = 1f, bool latchOnMaxSide = true, bool isArchway = false,
-            float minSideTrimWidth = 0.044f, float maxSideTrimWidth = 0.044f)
+            float minSideTrimWidth = 0.044f, float maxSideTrimWidth = 0.044f, Material darkMat = null)
         {
             const float jambT = 0.040f;
             float jambH = doorH - jambT;
@@ -5768,19 +6863,34 @@ namespace Canal420.EditorTools
             CreateBox(parent, $"{name}_Norte", new Vector3(xCenter, jambH * 0.5f, zMax - jambT * 0.5f), new Vector3(0.184f, jambH, jambT), mat, hasCollider: false);
             CreateBox(parent, $"{name}_Sup", new Vector3(xCenter, doorH - jambT * 0.5f, zCenter), new Vector3(0.184f, jambT, Mathf.Abs(zMax - zMin)), mat, hasCollider: false);
 
-            float trimBot = 0.101f;
+            const float plinthBot = 0.101f;
+            const float plinthH = 0.030f;
+            float trimBot = plinthBot + plinthH;
             float trimH = doorH - trimBot;
             float trimCenterY = trimBot + trimH * 0.5f;
             float headerW = Mathf.Abs(zMax - zMin) + minSideTrimWidth + maxSideTrimWidth;
             float headerCenterZ = ((zMin - minSideTrimWidth) + (zMax + maxSideTrimWidth)) * 0.5f;
+            float backbandMinW = Mathf.Max(0.008f, minSideTrimWidth * 0.40f);
+            float backbandMaxW = Mathf.Max(0.008f, maxSideTrimWidth * 0.40f);
             float[] wallFaces = { -1f, 1f };
             for (int f = 0; f < wallFaces.Length; f++)
             {
                 string side = f == 0 ? "Oeste" : "Leste";
-                float xTrim = xCenter + wallFaces[f] * (T * 0.5f + 0.008f);
+                float wf = wallFaces[f];
+                float xWall = xCenter + wf * (T * 0.5f);
+                float xTrim = xWall + wf * 0.008f;
+                float xPlinth = xWall + wf * 0.010f;
+                float xBackband = xWall + wf * 0.0185f;
+                float xCrown = xWall + wf * 0.012f;
+
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Plinto_Sul", new Vector3(xPlinth, plinthBot + plinthH * 0.5f, zMin - minSideTrimWidth * 0.5f), new Vector3(0.020f, plinthH, minSideTrimWidth), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Plinto_Norte", new Vector3(xPlinth, plinthBot + plinthH * 0.5f, zMax + maxSideTrimWidth * 0.5f), new Vector3(0.020f, plinthH, maxSideTrimWidth), mat);
                 CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Sul", new Vector3(xTrim, trimCenterY, zMin - minSideTrimWidth * 0.5f), new Vector3(0.016f, trimH, minSideTrimWidth), mat);
                 CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Norte", new Vector3(xTrim, trimCenterY, zMax + maxSideTrimWidth * 0.5f), new Vector3(0.016f, trimH, maxSideTrimWidth), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Friso_Sul", new Vector3(xBackband, trimCenterY, zMin - minSideTrimWidth + backbandMinW * 0.5f), new Vector3(0.005f, trimH, backbandMinW), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Friso_Norte", new Vector3(xBackband, trimCenterY, zMax + maxSideTrimWidth - backbandMaxW * 0.5f), new Vector3(0.005f, trimH, backbandMaxW), mat);
                 CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Sup", new Vector3(xTrim, doorH + 0.022f, headerCenterZ), new Vector3(0.016f, 0.044f, headerW), mat);
+                CreateDetailBox(parent, $"{name}_Guarnicao_{side}_Cimalha", new Vector3(xCrown, doorH + 0.054f, headerCenterZ), new Vector3(0.024f, 0.020f, headerW), mat);
             }
 
             if (!isArchway)
@@ -5794,14 +6904,25 @@ namespace Canal420.EditorTools
 
                 if (brassMat != null)
                 {
-                    float strikeZ = latchOnMaxSide ? (zMax - jambT - 0.001f) : (zMin + jambT + 0.001f);
-                    CreateDetailBox(parent, $"{name}_ContraTesta", new Vector3(xCenter, 1.00f, strikeZ), new Vector3(0.028f, 0.145f, 0.002f), brassMat);
+                    float inwardSign = latchOnMaxSide ? -1f : 1f;
+                    float jambFaceZ = latchOnMaxSide ? (zMax - jambT) : (zMin + jambT);
+                    float plateCenterZ = jambFaceZ - inwardSign * 0.0014f;
+                    CreateDetailBox(parent, $"{name}_ContraTesta_Sup", new Vector3(xCenter, 1.0455f, plateCenterZ), new Vector3(0.028f, 0.054f, 0.0040f), brassMat);
+                    CreateDetailBox(parent, $"{name}_ContraTesta_Inf", new Vector3(xCenter, 0.9545f, plateCenterZ), new Vector3(0.028f, 0.054f, 0.0040f), brassMat);
+                    CreateDetailBox(parent, $"{name}_ContraTesta_A", new Vector3(xCenter - 0.0105f, 1.000f, plateCenterZ), new Vector3(0.007f, 0.037f, 0.0040f), brassMat);
+                    CreateDetailBox(parent, $"{name}_ContraTesta_B", new Vector3(xCenter + 0.0105f, 1.000f, plateCenterZ), new Vector3(0.007f, 0.037f, 0.0040f), brassMat);
+                    if (darkMat != null)
+                    {
+                        CreateDetailBox(parent, $"{name}_CavidadeTrinco", new Vector3(xCenter, 1.000f, jambFaceZ - inwardSign * 0.0016f), new Vector3(0.014f, 0.037f, 0.0036f), darkMat);
+                    }
+                    CreateDetailCylinder(parent, $"{name}_ParafusoTrinco_Sup", new Vector3(xCenter, 1.055f, jambFaceZ + inwardSign * 0.0010f), new Vector3(0.006f, 0.0008f, 0.006f), brassMat, new Vector3(90f, 0f, 0f));
+                    CreateDetailCylinder(parent, $"{name}_ParafusoTrinco_Inf", new Vector3(xCenter, 0.945f, jambFaceZ + inwardSign * 0.0010f), new Vector3(0.006f, 0.0008f, 0.006f), brassMat, new Vector3(90f, 0f, 0f));
                 }
             }
         }
 
         private static void BuildFlushExteriorDoorFrameZ(
-            Transform parent, string name, float xMinFlush, float xMax, float zMin, float zMax, float doorH, Material mat, Material brassMat = null)
+            Transform parent, string name, float xMinFlush, float xMax, float zMin, float zMax, float doorH, Material mat, Material brassMat = null, Material darkMat = null)
         {
             const float jambT = 0.040f;
             float jambH = doorH - jambT;
@@ -5813,14 +6934,26 @@ namespace Canal420.EditorTools
             CreateBox(parent, $"{name}_Norte", new Vector3(xCenter, jambH * 0.5f, zMax - jambT * 0.5f), new Vector3(widthX, jambH, jambT), mat, hasCollider: false);
             CreateBox(parent, $"{name}_Sup", new Vector3(xCenter, doorH - jambT * 0.5f, zCenter), new Vector3(widthX, jambT, Mathf.Abs(zMax - zMin)), mat, hasCollider: false);
 
-            // Guarnição apenas na face interna (X >= -6.540m) para preservar o envelope externo em X=-6.700m
+            // Guarnição apenas na face interna (X >= -6.540m) com plintos, friso escalonado e cimalha (preservando fachada em X=-6.700m)
             const float trimW = 0.042f;
-            float trimBot = 0.101f;
+            const float plinthBot = 0.101f;
+            const float plinthH = 0.030f;
+            float trimBot = plinthBot + plinthH;
             float trimH = doorH - trimBot;
             float xTrim = -6.540f + 0.008f;
+            float xPlinth = -6.540f + 0.010f;
+            float xBackband = -6.540f + 0.0185f;
+            float xCrown = -6.540f + 0.012f;
+            float headerLen = Mathf.Abs(zMax - zMin) + trimW * 2f;
+            float backbandW = trimW * 0.40f;
+            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Plinto_Sul", new Vector3(xPlinth, plinthBot + plinthH * 0.5f, zMin - trimW * 0.5f), new Vector3(0.020f, plinthH, trimW), mat);
+            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Plinto_Norte", new Vector3(xPlinth, plinthBot + plinthH * 0.5f, zMax + trimW * 0.5f), new Vector3(0.020f, plinthH, trimW), mat);
             CreateDetailBox(parent, $"{name}_Guarnicao_Int_Sul", new Vector3(xTrim, trimBot + trimH * 0.5f, zMin - trimW * 0.5f), new Vector3(0.016f, trimH, trimW), mat);
             CreateDetailBox(parent, $"{name}_Guarnicao_Int_Norte", new Vector3(xTrim, trimBot + trimH * 0.5f, zMax + trimW * 0.5f), new Vector3(0.016f, trimH, trimW), mat);
-            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Sup", new Vector3(xTrim, doorH + 0.021f, zCenter), new Vector3(0.016f, 0.042f, Mathf.Abs(zMax - zMin) + trimW * 2f), mat);
+            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Friso_Sul", new Vector3(xBackband, trimBot + trimH * 0.5f, zMin - trimW + backbandW * 0.5f), new Vector3(0.005f, trimH, backbandW), mat);
+            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Friso_Norte", new Vector3(xBackband, trimBot + trimH * 0.5f, zMax + trimW - backbandW * 0.5f), new Vector3(0.005f, trimH, backbandW), mat);
+            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Sup", new Vector3(xTrim, doorH + 0.021f, zCenter), new Vector3(0.016f, 0.042f, headerLen), mat);
+            CreateDetailBox(parent, $"{name}_Guarnicao_Int_Cimalha", new Vector3(xCrown, doorH + 0.052f, zCenter), new Vector3(0.024f, 0.020f, headerLen), mat);
 
             // Rebaixo no lado externo (-X) atrás da folha em X=-6.614 ± 0.024 -> [-6.654..-6.639]
             float stopX = -6.647f;
@@ -5831,7 +6964,16 @@ namespace Canal420.EditorTools
             CreateDetailBox(parent, $"{name}_Rebaixo_Sup", new Vector3(stopX, jambH - 0.006f, zCenter), new Vector3(0.014f, 0.012f, Mathf.Abs(zMax - zMin) - jambT * 2f - 0.024f), mat);
             if (brassMat != null)
             {
-                CreateDetailBox(parent, $"{name}_ContraTesta", new Vector3(-6.614f, 1.00f, zMax - jambT - 0.001f), new Vector3(0.028f, 0.145f, 0.002f), brassMat);
+                float jambFaceZ = zMax - jambT;
+                float plateCenterZ = jambFaceZ + 0.0014f;
+                CreateDetailBox(parent, $"{name}_ContraTesta_Sup", new Vector3(-6.614f, 1.0455f, plateCenterZ), new Vector3(0.028f, 0.054f, 0.0040f), brassMat);
+                CreateDetailBox(parent, $"{name}_ContraTesta_Inf", new Vector3(-6.614f, 0.9545f, plateCenterZ), new Vector3(0.028f, 0.054f, 0.0040f), brassMat);
+                CreateDetailBox(parent, $"{name}_ContraTesta_A", new Vector3(-6.614f - 0.0105f, 1.000f, plateCenterZ), new Vector3(0.007f, 0.037f, 0.0040f), brassMat);
+                CreateDetailBox(parent, $"{name}_ContraTesta_B", new Vector3(-6.614f + 0.0105f, 1.000f, plateCenterZ), new Vector3(0.007f, 0.037f, 0.0040f), brassMat);
+                if (darkMat != null)
+                {
+                    CreateDetailBox(parent, $"{name}_CavidadeTrinco", new Vector3(-6.614f, 1.000f, jambFaceZ + 0.0016f), new Vector3(0.014f, 0.037f, 0.0036f), darkMat);
+                }
             }
         }
 
@@ -5872,51 +7014,94 @@ namespace Canal420.EditorTools
             bool castShadows = true,
             float spotAngle = 136f,
             float innerSpotAngle = 64f,
-            int shadowTier = 2)
+            int shadowTier = 2,
+            Texture2D spotCookie = null)
         {
             GameObject root = CreateContainer(parent, name);
             root.transform.localPosition = pos;
 
-            CreateDetailCylinder(root.transform, "Canopla_Teto", new Vector3(0f, 0.119f, 0f), new Vector3(0.36f, 0.008f, 0.36f), pal.metalBrass, castShadows: false);
-            CreateDetailCylinder(root.transform, "Anel_Latao_Plafon", new Vector3(0f, 0.104f, 0f), new Vector3(0.38f, 0.007f, 0.38f), pal.metalBrass, castShadows: false);
+            // Plafon residencial anos 90 torneado em torno fechado: canopla escalonada, cúpula opalina e pináculo de latão (todos ShadowCastingMode.Off)
+            Mesh canopyMesh = CreateFacetedLatheVesselMesh("Mesh_Canopla_Plafon_90s", 16, new[]
+            {
+                (0.000f, 0.000f),
+                (0.000f, 0.186f),
+                (0.007f, 0.190f),
+                (0.014f, 0.178f),
+                (0.022f, 0.184f),
+                (0.030f, 0.180f),
+                (0.030f, 0.000f)
+            });
+            CreateMeshObject(root.transform, "Canopla_Teto", canopyMesh, pal.metalBrass, new Vector3(0f, 0.097f, 0f), Vector3.zero, castShadows: false);
+            CreateDetailCylinder(root.transform, "Anel_Latao_Plafon", new Vector3(0f, 0.104f, 0f), new Vector3(0.382f, 0.005f, 0.382f), pal.metalBrass, castShadows: false);
             for (int cl = 0; cl < 3; cl++)
             {
                 float a = cl * 120f * Mathf.Deg2Rad;
                 CreateDetailBox(root.transform, $"Presilha_Plafon_{cl}",
-                    new Vector3(Mathf.Cos(a) * 0.175f, 0.088f, Mathf.Sin(a) * 0.175f),
-                    new Vector3(0.014f, 0.022f, 0.018f), pal.metalBrass,
+                    new Vector3(Mathf.Cos(a) * 0.176f, 0.088f, Mathf.Sin(a) * 0.176f),
+                    new Vector3(0.015f, 0.024f, 0.018f), pal.metalBrass,
                     new Vector3(0f, -cl * 120f, 0f), castShadows: false);
             }
-            CreateDetailCylinder(root.transform, "Pinaculo_Base_Plafon", new Vector3(0f, 0.012f, 0f), new Vector3(0.040f, 0.004f, 0.040f), pal.metalBrass, castShadows: false);
-            CreateDetailCylinder(root.transform, "Pinaculo_Plafon", new Vector3(0f, 0.005f, 0f), new Vector3(0.028f, 0.006f, 0.028f), pal.metalBrass, castShadows: false);
+            Mesh finialMesh = CreateFacetedLatheVesselMesh("Mesh_Pinaculo_Plafon_90s", 10, new[]
+            {
+                (0.000f, 0.000f),
+                (0.003f, 0.008f),
+                (0.008f, 0.013f),
+                (0.013f, 0.009f),
+                (0.016f, 0.022f),
+                (0.018f, 0.022f),
+                (0.018f, 0.000f)
+            });
+            CreateMeshObject(root.transform, "Pinaculo_Plafon", finialMesh, pal.metalBrass, new Vector3(0f, 0.000f, 0f), Vector3.zero, castShadows: false);
+
+            Mesh opalDomeMesh = CreateFacetedLatheVesselMesh("Mesh_Cupula_Plafon_Opalina", 16, new[]
+            {
+                (-0.046f, 0.000f),
+                (-0.046f, 0.036f),
+                (-0.039f, 0.094f),
+                (-0.026f, 0.138f),
+                (-0.006f, 0.158f),
+                ( 0.014f, 0.162f),
+                ( 0.032f, 0.157f),
+                ( 0.045f, 0.148f),
+                ( 0.045f, 0.000f)
+            });
 
             GameObject onState = CreateContainer(root.transform, "Estado_Ligado");
             CreateDetailCylinder(onState.transform, "Plafon_Teto", new Vector3(0f, 0.100f, 0f), new Vector3(0.33f, 0.004f, 0.33f), pal.lampBulbCore, castShadows: false);
-            CreateDetailSphere(onState.transform, "Cupula_Fosca", new Vector3(0f, 0.059f, 0f), new Vector3(0.32f, 0.092f, 0.32f), pal.lampEmissive, castShadows: false);
+            CreateMeshObject(onState.transform, "Cupula_Fosca", opalDomeMesh, pal.lampEmissive, new Vector3(0f, 0.059f, 0f), Vector3.zero, castShadows: false);
             CreateDetailSphere(onState.transform, "Bulbo_Interno", new Vector3(0f, 0.056f, 0f), new Vector3(0.11f, 0.050f, 0.11f), pal.lampBulbCore, castShadows: false);
 
             GameObject haloObj = new GameObject($"{name}_HaloLight");
             haloObj.transform.SetParent(onState.transform, false);
-            haloObj.transform.localPosition = new Vector3(0f, 0.022f, 0f);
-            haloObj.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            // Diffuse proxy centred below the glass. LowPolyDirtyLit clips it to the
+            // inner wall faces, including the house-wide ceiling mesh.
+            haloObj.transform.localPosition = new Vector3(0f, -0.22f, 0f);
             Light halo = haloObj.AddComponent<Light>();
-            halo.type = LightType.Spot;
-            halo.range = 2.6f;
-            halo.spotAngle = 154f;
-            halo.innerSpotAngle = 72f;
-            halo.intensity = 0.32f;
-            halo.color = new Color(1.00f, 0.85f, 0.64f);
+            halo.type = LightType.Point;
+            halo.range = name.Contains("Corredor") ? 2.26f : 3.36f;
+            halo.intensity = 1.28f * DayManager.CeilingReturn;
+            halo.color = new Color(1.00f, 0.81f, 0.595f);
             halo.shadows = LightShadows.None;
+            GetOrAdd<UniversalAdditionalLightData>(haloObj).renderingLayers =
+                DayManager.CeilingReturnMask(haloObj.transform.position);
 
             GameObject offState = CreateContainer(root.transform, "Estado_Desligado");
             CreateDetailCylinder(offState.transform, "Plafon_Teto_Apagado", new Vector3(0f, 0.100f, 0f), new Vector3(0.33f, 0.004f, 0.33f), pal.metalDark, castShadows: false);
-            CreateDetailSphere(offState.transform, "Cupula_Fosca_Apagada", new Vector3(0f, 0.059f, 0f), new Vector3(0.32f, 0.092f, 0.32f), pal.lampUnlitGlass, castShadows: false);
+            CreateMeshObject(offState.transform, "Cupula_Fosca_Apagada", opalDomeMesh, pal.lampUnlitGlass, new Vector3(0f, 0.059f, 0f), Vector3.zero, castShadows: false);
             offState.SetActive(false);
 
             GameObject lightObj = new GameObject($"{name}_SpotLight");
             lightObj.transform.SetParent(root.transform, false);
             lightObj.transform.localPosition = new Vector3(0f, 0.036f, 0f);
-            lightObj.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            // Keep flush ceiling plafons physically vertical (Vector3.down); only the two long-reach
+            // spots apply minimal tilt (<8 deg) needed to reach portrait/safe and wall drawing cleanly.
+            Vector3 aim = name switch
+            {
+                "Luz_Corredor_Centro" => new Vector3(0.14f, -1f, 0f),
+                "Luz_QuartoFilhas" => new Vector3(-0.05f, -1f, -0.09f),
+                _ => Vector3.down
+            };
+            lightObj.transform.localRotation = Quaternion.FromToRotation(Vector3.down, aim) * Quaternion.Euler(90f, 0f, 0f);
 
             Light l = lightObj.AddComponent<Light>();
             l.type = LightType.Spot;
@@ -5924,71 +7109,102 @@ namespace Canal420.EditorTools
             l.spotAngle = spotAngle;
             l.innerSpotAngle = innerSpotAngle;
             l.intensity = 1.28f;
-            l.color = new Color(1.00f, 0.85f, 0.64f);
+            l.color = new Color(1.00f, 0.81f, 0.595f);
+            l.cookie = spotCookie;
+            // Keep Default for direct receivers. Bit 5 identifies a ceiling source
+            // for the very small wood-floor component in LowPolyDirtyLit.
+            GetOrAdd<UniversalAdditionalLightData>(lightObj).renderingLayers =
+                DayManager.CeilingSourceMask(lightObj.transform.position);
             l.shadows = castShadows ? LightShadows.Soft : LightShadows.None;
             l.shadowNearPlane = 0.08f;
-            l.shadowBias = 0.02f;
-            l.shadowNormalBias = 0.25f;
+            l.shadowBias = 0.015f;
+            l.shadowNormalBias = 0.13f;
             ConfigureLightURPShadowTier(l, shadowTier);
             return l;
         }
 
         private static GameObject CreateFramedPicture(
-            Transform parent, string name, Vector3 pos, Quaternion rot, Material frameMat, Material canvasMat, float scaleMultiplier = 1f, bool includeWallNail = true, bool glassCracked = false)
+            Transform parent, string name, Vector3 pos, Quaternion rot, Material frameMat, Material canvasMat, float scaleMultiplier = 1f, bool includeWallNail = true, bool glassCracked = false, bool landscape = false)
         {
             GameObject root = CreateContainer(parent, name);
             root.transform.localPosition = pos;
             root.transform.localRotation = rot;
 
-            float w = 0.50f * scaleMultiplier;
-            float h = 0.62f * scaleMultiplier;
+            float w = (landscape ? 0.96f : 0.50f) * scaleMultiplier;
+            float h = (landscape ? 0.54f : 0.62f) * scaleMultiplier;
 
             float bar = 0.045f * scaleMultiplier;
             float innerW = w - bar * 2f;
             float innerH = h - bar * 2f;
-            float fillet = 0.008f * scaleMultiplier;
+            float fillet = 0.0085f * scaleMultiplier;
+            string sizeTag = $"{(landscape ? "L" : "P")}_{Mathf.RoundToInt(scaleMultiplier * 100f)}";
+
             Material paperMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/M_Paper_White.mat") ?? frameMat;
             Material brassMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/M_Metal_Brass.mat") ?? frameMat;
             Material darkMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/M_Shadow_Black.mat") ?? frameMat;
+            Material metalDarkMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/M_Metal_Dark.mat") ?? darkMat;
+            Material steelMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/M_Stainless_Steel.mat") ?? brassMat;
+            Material kraftMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/M_Folder_Kraft.mat") ?? darkMat;
             Material glassMat = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialsFolder}/Details/M_Clear_Glass.mat");
 
-            CreateDetailBox(root.transform, "Moldura_Sup", new Vector3(0f, h * 0.5f - bar * 0.5f, 0f), new Vector3(w, bar, 0.034f), frameMat, castShadows: true);
-            CreateDetailBox(root.transform, "Moldura_Inf", new Vector3(0f, -h * 0.5f + bar * 0.5f, 0f), new Vector3(w, bar, 0.034f), frameMat);
-            CreateDetailBox(root.transform, "Moldura_Esq", new Vector3(-w * 0.5f + bar * 0.5f, 0f, 0f), new Vector3(bar, innerH, 0.034f), frameMat);
-            CreateDetailBox(root.transform, "Moldura_Dir", new Vector3(w * 0.5f - bar * 0.5f, 0f, 0f), new Vector3(bar, innerH, 0.034f), frameMat);
-            float pinX = w * 0.5f - bar * 0.5f;
-            float pinY = h * 0.5f - bar * 0.5f;
-            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_NO", new Vector3(-pinX,  pinY, 0.0185f), new Vector3(0.010f * scaleMultiplier, 0.0015f, 0.010f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_NL", new Vector3( pinX,  pinY, 0.0185f), new Vector3(0.010f * scaleMultiplier, 0.0015f, 0.010f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_SO", new Vector3(-pinX, -pinY, 0.0185f), new Vector3(0.010f * scaleMultiplier, 0.0015f, 0.010f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
-            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_SL", new Vector3( pinX, -pinY, 0.0185f), new Vector3(0.010f * scaleMultiplier, 0.0015f, 0.010f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
+            // Moldura em perfil escalonado chanfrado em 45° (costas rentes à parede em z=-0.017f, frente em z=+0.0205f)
+            Mesh outerMoldingMesh = CreateSteppedBezelFrameMesh(
+                $"Mesh_Moldura_Quadro_{sizeTag}",
+                innerHalfW: innerW * 0.5f, innerHalfH: innerH * 0.5f,
+                stepHalfW: w * 0.5f - bar * 0.42f, stepHalfH: h * 0.5f - bar * 0.42f,
+                outerHalfW: w * 0.5f, outerHalfH: h * 0.5f,
+                zBack: -0.0170f, zScreenPlane: 0.0085f, zStep: 0.0145f, zFront: 0.0205f);
+            CreateMeshObject(root.transform, "Moldura_Externa_Perfil", outerMoldingMesh, frameMat, Vector3.zero, Vector3.zero, castShadows: true);
 
-            // Filete interno recuado emoldurando o passe-partout sem Z-fighting (Z=[0.003..0.013])
-            CreateDetailBox(root.transform, "Filete_Sup", new Vector3(0f, innerH * 0.5f - fillet * 0.5f, 0.008f), new Vector3(innerW, fillet, 0.010f), brassMat);
-            CreateDetailBox(root.transform, "Filete_Inf", new Vector3(0f, -innerH * 0.5f + fillet * 0.5f, 0.008f), new Vector3(innerW, fillet, 0.010f), brassMat);
-            CreateDetailBox(root.transform, "Filete_Esq", new Vector3(-innerW * 0.5f + fillet * 0.5f, 0f, 0.008f), new Vector3(fillet, innerH - fillet * 2f, 0.010f), brassMat);
-            CreateDetailBox(root.transform, "Filete_Dir", new Vector3(innerW * 0.5f - fillet * 0.5f, 0f, 0.008f), new Vector3(fillet, innerH - fillet * 2f, 0.010f), brassMat);
+            // Filete interno em latão chanfrado recuado no rebaixo da moldura (zero Z-fighting)
+            Mesh innerFilletMesh = CreateSteppedBezelFrameMesh(
+                $"Mesh_Filete_Quadro_{sizeTag}",
+                innerHalfW: innerW * 0.5f - fillet, innerHalfH: innerH * 0.5f - fillet,
+                stepHalfW: innerW * 0.5f - fillet * 0.44f, stepHalfH: innerH * 0.5f - fillet * 0.44f,
+                outerHalfW: innerW * 0.5f - 0.0005f, outerHalfH: innerH * 0.5f - 0.0005f,
+                zBack: -0.0020f, zScreenPlane: 0.0055f, zStep: 0.0082f, zFront: 0.0102f);
+            CreateMeshObject(root.transform, "Filete_Interno_Latao", innerFilletMesh, brassMat, Vector3.zero, Vector3.zero, castShadows: false);
 
-            CreateDetailBox(root.transform, "Passe_Partout", new Vector3(0f, 0f, -0.001f), new Vector3(innerW - fillet * 2f, innerH - fillet * 2f, 0.006f), paperMat);
-            CreateBox(root.transform, "Tela_Retrato", new Vector3(0f, 0f, 0.0045f), new Vector3(w * 0.76f, h * 0.76f, 0.003f), paperMat, hasCollider: false);
-            CreatePrintedOverlayQuad(root.transform, "Arte_Quadro", new Vector3(0f, 0f, 0.0070f), new Vector2(w * 0.755f, h * 0.755f), canvasMat, new Vector3(0f, 180f, 0f));
+            float pinX = w * 0.5f - bar * 0.24f;
+            float pinY = h * 0.5f - bar * 0.24f;
+            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_NO", new Vector3(-pinX,  pinY, 0.0218f), new Vector3(0.0095f * scaleMultiplier, 0.0014f, 0.0095f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
+            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_NL", new Vector3( pinX,  pinY, 0.0218f), new Vector3(0.0095f * scaleMultiplier, 0.0014f, 0.0095f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
+            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_SO", new Vector3(-pinX, -pinY, 0.0218f), new Vector3(0.0095f * scaleMultiplier, 0.0014f, 0.0095f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
+            CreateDetailCylinder(root.transform, "Cantoneira_Quadro_SL", new Vector3( pinX, -pinY, 0.0218f), new Vector3(0.0095f * scaleMultiplier, 0.0014f, 0.0095f * scaleMultiplier), brassMat, new Vector3(90f, 0f, 0f));
+
+            // Fundo de papelão kraft recuado (>= 2.7mm livre do plano da parede), passe-partout, tela e vidro com profundidade real
+            CreateDetailBox(root.transform, "Fundo_Quadro", new Vector3(0f, 0f, -0.0115f), new Vector3(innerW + 0.008f, innerH + 0.008f, 0.0055f), kraftMat);
+            CreateDetailBox(root.transform, "Passe_Partout", new Vector3(0f, 0f, -0.0010f), new Vector3(innerW - fillet * 2f + 0.002f, innerH - fillet * 2f + 0.002f, 0.005f), paperMat);
+            CreateBox(root.transform, "Tela_Retrato", new Vector3(0f, 0f, 0.0040f), new Vector3(w * 0.76f, h * 0.76f, 0.0025f), paperMat, hasCollider: false);
+            CreatePrintedOverlayQuad(root.transform, "Arte_Quadro", new Vector3(0f, 0f, 0.0064f), new Vector2(w * 0.755f, h * 0.755f), canvasMat, new Vector3(0f, 180f, 0f));
 
             if (glassMat != null)
             {
-                CreateDetailBox(root.transform, "Vidro_Quadro", new Vector3(0f, 0f, 0.0105f), new Vector3(innerW - fillet * 2f, innerH - fillet * 2f, 0.0015f), glassMat);
+                CreateDetailBox(root.transform, "Vidro_Quadro", new Vector3(0f, 0f, 0.0112f), new Vector3(innerW - fillet * 2f, innerH - fillet * 2f, 0.0014f), glassMat);
             }
             if (glassCracked)
             {
-                CreateDetailBox(root.transform, "Fissura_Vidro_1", new Vector3(-0.04f * scaleMultiplier, 0.03f * scaleMultiplier, 0.0124f), new Vector3(0.0028f, 0.34f * scaleMultiplier, 0.0014f), darkMat, new Vector3(0f, 0f, -29f));
-                CreateDetailBox(root.transform, "Fissura_Vidro_2", new Vector3(0.03f * scaleMultiplier, -0.05f * scaleMultiplier, 0.0124f), new Vector3(0.0026f, 0.28f * scaleMultiplier, 0.0014f), darkMat, new Vector3(0f, 0f, 44f));
-                CreateDetailBox(root.transform, "Fissura_Vidro_3", new Vector3(-0.01f * scaleMultiplier, 0.07f * scaleMultiplier, 0.0124f), new Vector3(0.0022f, 0.19f * scaleMultiplier, 0.0014f), darkMat, new Vector3(0f, 0f, 72f));
+                // Fraturas radiais nítidas no vidro recuado atrás do rebordo externo (planos Z escalonados em 0.8mm para zero Z-fighting nos cruzamentos)
+                CreateDetailBox(root.transform, "Fissura_Vidro_1", new Vector3(-0.042f * scaleMultiplier, 0.032f * scaleMultiplier, 0.0128f), new Vector3(0.0026f, 0.36f * scaleMultiplier, 0.0006f), darkMat, new Vector3(0f, 0f, -29f));
+                CreateDetailBox(root.transform, "Fissura_Vidro_2", new Vector3(0.034f * scaleMultiplier, -0.048f * scaleMultiplier, 0.0136f), new Vector3(0.0024f, 0.30f * scaleMultiplier, 0.0006f), darkMat, new Vector3(0f, 0f, 44f));
+                CreateDetailBox(root.transform, "Fissura_Vidro_3", new Vector3(-0.012f * scaleMultiplier, 0.072f * scaleMultiplier, 0.0144f), new Vector3(0.0020f, 0.21f * scaleMultiplier, 0.0006f), darkMat, new Vector3(0f, 0f, 74f));
+                CreateDetailBox(root.transform, "Fissura_Vidro_4", new Vector3(0.068f * scaleMultiplier, 0.056f * scaleMultiplier, 0.0152f), new Vector3(0.0016f, 0.16f * scaleMultiplier, 0.0006f), darkMat, new Vector3(0f, 0f, -58f));
+                CreateDetailBox(root.transform, "Fissura_Vidro_5", new Vector3(-0.078f * scaleMultiplier, -0.064f * scaleMultiplier, 0.0160f), new Vector3(0.0016f, 0.14f * scaleMultiplier, 0.0006f), darkMat, new Vector3(0f, 0f, 18f));
             }
 
-            CreateDetailBox(root.transform, "Arame_Suspensao_Esq", new Vector3(-w * 0.09f, h * 0.5f + 0.004f, -0.0120f), new Vector3(0.003f, 0.034f, 0.004f), frameMat, new Vector3(0f, 0f, -48f));
-            CreateDetailBox(root.transform, "Arame_Suspensao_Dir", new Vector3(w * 0.09f, h * 0.5f + 0.004f, -0.0120f), new Vector3(0.003f, 0.034f, 0.004f), frameMat, new Vector3(0f, 0f, 48f));
+            // Arame metálico contínuo de suspensão atrás da moldura alinhado ao prego da parede
+            float wirePeakY = h * 0.5f + 0.012f * scaleMultiplier;
+            BuildRoutedWallCable(root.transform, "Arame_Suspensao_Quadro", $"Mesh_Arame_Quadro_{sizeTag}", new[]
+            {
+                new Vector3(-w * 0.14f, h * 0.5f - bar * 0.35f, -0.0125f),
+                new Vector3( 0.000f,    wirePeakY,              -0.0115f),
+                new Vector3( w * 0.14f, h * 0.5f - bar * 0.35f, -0.0125f)
+            }, steelMat, radius: 0.0014f);
+
             if (includeWallNail)
             {
-                CreateDetailCylinder(root.transform, "Prego_Suspensao", new Vector3(0f, h * 0.5f + 0.012f, -0.011f), new Vector3(0.010f, 0.012f, 0.010f), frameMat, new Vector3(90f, 0f, 0f));
+                CreateDetailCylinder(root.transform, "Prego_Suspensao", new Vector3(0f, wirePeakY, -0.011f), new Vector3(0.0085f, 0.010f, 0.0085f), metalDarkMat, new Vector3(90f, 0f, 0f));
+                CreateDetailCylinder(root.transform, "Cabeca_Prego_Suspensao", new Vector3(0f, wirePeakY, -0.001f), new Vector3(0.014f, 0.0018f, 0.014f), metalDarkMat, new Vector3(90f, 0f, 0f));
             }
             return root;
         }
@@ -6064,7 +7280,10 @@ namespace Canal420.EditorTools
                 for (int j = 0; j <= cbV; j++)
                 {
                     float v = (float)j / cbV;
-                    float ripple = (j >= 3 && j <= 7) ? 0.0045f * Mathf.Sin(u * Mathf.PI * 3.0f + v * 2.4f) : 0f;
+                    float ripple = j >= 3 && j <= 7
+                        ? 0.003f * Mathf.Sin(u * Mathf.PI * 3f + v * 2.4f)
+                          + 0.014f * Mathf.Pow(Mathf.Max(0f, Mathf.Sin(14f * u + v * 4.5f)), 3f) * Mathf.Sin(u * Mathf.PI)
+                        : 0f;
                     float hemWave = (j == 0 || j == cbV) ? 0.006f * Mathf.Sin(u * Mathf.PI * 3.0f) : 0f;
                     Vector3 basePt = new Vector3(x, profY[j] + ripple + hemWave, profZ[j]);
                     float thick = (j == 0 || j == cbV) ? 0.011f : 0.017f;
@@ -6082,7 +7301,7 @@ namespace Canal420.EditorTools
             CreateMeshObject(root.transform, "Manta_Dobrada_Pe", quiltFootMesh, pal.fabricAsh, new Vector3(-0.62f, 0.486f, 0f), Vector3.zero, castShadows: true);
 
             Mesh childPillowMesh = CreateChamferedRectLoftMesh("Mesh_Travesseiro_Infantil", 0.30f, 0.092f, 0.56f, 0.045f, 0.72f, 0.030f);
-            GameObject pillow = CreateMeshObject(root.transform, "Travesseiro", childPillowMesh, pal.paperWhite, new Vector3(0.64f, 0.468f, 0f), Vector3.zero, castShadows: true);
+            GameObject pillow = CreateMeshObject(root.transform, "Travesseiro", childPillowMesh, pal.cotton, new Vector3(0.64f, 0.468f, 0f), Vector3.zero, castShadows: true);
             SnapToSupportTop(pillow, mattress);
             GameObject foldedSheetA = CreateDetailBox(root.transform, "Lencol_Dobrado_Base", new Vector3(0.62f, 0.572f, 0.07f), new Vector3(0.17f, 0.024f, 0.16f), pal.formicaCream, new Vector3(0f, 11f, 0f));
             SnapToSupportTop(foldedSheetA, pillow);
@@ -6114,6 +7333,8 @@ namespace Canal420.EditorTools
             {
                 Object.DestroyImmediate(col);
             }
+            Mesh profile = FurnitureEdgeProfile(name, localScale);
+            if (profile != null) go.GetComponent<MeshFilter>().sharedMesh = profile;
             AssignMaterial(go, mat);
             return go;
         }
