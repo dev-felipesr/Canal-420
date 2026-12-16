@@ -1,86 +1,86 @@
-# Mapa Mental Operacional — Canal 420
+# Operational Mental Map — Canal 420
 
-> **Manutenção obrigatória para todos os agentes**
-> Leia este mapa, o [manual do projeto](AGENTS.md) e o [Shared Overhaul Memory Ledger](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md) antes de editar. Após cada alteração, revise o mapa e atualize as seções afetadas na mesma entrega. Confira dependências, fluxo dos dias, controles, matriz de impacto, invariantes e testes. Ao corrigir uma divergência, registre a correção e como foi verificada. Se nada mudar no mapa, informe isso na entrega.
+> **Mandatory maintenance for all agents**
+> Read this map, the [project manual](AGENTS.md), and the [Shared Overhaul Memory Ledger](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md) before editing. After every change, review this map and update all affected sections in the same delivery. Check dependencies, day flows, controls, impact matrix, invariants, and tests. Whenever you fix a divergence, record the fix and how it was verified. If nothing changed in the map, state that explicitly in your delivery.
 
-**15/12/2026 — Revisão manual v53**
+**2026-12-15 — Manual review v53**
 
-A [análise por ambiente](Docs/RoomOverhaul/Revisao-manual-v53.md) distingue as mudanças do autor das hipóteses para revisões posteriores. A [captura integral da cena manual](Docs/RoomOverhaul/Canal420-Manual-v52.zip) antecede a reconstrução. Os geradores reproduzem a composição com 5.414 objetos e 273 conjuntos selecionáveis. A versão de trabalho é a v53. Os registros abaixo descrevem versões anteriores.
+The [per-room analysis](Docs/RoomOverhaul/Revisao-manual-v53.md) distinguishes author changes from hypotheses for later passes. The [full manual scene capture](Docs/RoomOverhaul/Canal420-Manual-v52.zip) predates the rebuild. The generators reproduce the composition with 5,414 objects and 273 selectable assemblies. The current working version is v53. Entries below describe earlier versions.
 
-A compilação serializada passou sem erros ou avisos. A reconstrução, o bake Umbra, a validação da cena, a auditoria espacial e os 26 testes de edição passaram. Os sete casos de Play Mode foram aprovados em duas execuções. Seis passaram na primeira e P1 passou após corrigir a leitura de submalhas compartilhadas. A comparação com a captura verificou hierarquia, transformações, materiais e malhas. Os ajustes técnicos de dobradiças, brincos, materiais e estados por dia estão registrados na análise.
+Serialized compilation passed with zero errors and zero warnings. Scene rebuild, Umbra bake, scene validation, spatial audit, and all 26 EditMode tests passed. All seven PlayMode cases passed across two runs: six passed on the first run, and P1 passed after fixing shared-submesh inspection. Comparison against the capture verified hierarchy, transforms, materials, and meshes. Technical adjustments for hinges, earrings, materials, and per-day states are recorded in the analysis.
 
-**15/12/2026 — Seleção e pivôs na graybox v52**
+**2026-12-15 — Selection and pivots in graybox v52**
 
-A reconstrução manteve posições, rotações e escalas dos 5.536 objetos originais fora dos lotes. A cena gerada contém 281 conjuntos selecionáveis e nenhum objeto `Lote_*`. As sete peças de `Cabideiro_Entrada/Guarda_Chuva` apontam para o próprio guarda-chuva na seleção da Scene. A Hierarchy permite mover apenas `Cabo_J_Curvo`. Na prévia isolada, a rotação de 12° e o deslocamento local de 1 cm do cabo chegaram ao lote com erro de posição inferior a 0,001 mm. A cópia gerou 128 lotes. Compilação serializada sem erros ou avisos, Umbra refeito, validação e auditoria espacial aprovadas, 26/26 testes de edição aprovados. A execução dos sete testes de Play Mode da v52 ainda não foi confirmada.
+The rebuild preserved positions, rotations, and scales of the 5,536 original unbatched objects. The generated scene contains 281 selectable assemblies and zero `Lote_*` objects. All seven pieces of `Cabideiro_Entrada/Guarda_Chuva` resolve to the umbrella assembly itself when clicked in the Scene view; the Hierarchy allows moving `Cabo_J_Curvo` individually. In the isolated preview, a 12° rotation and 1 cm local offset on the handle propagated into the batch with less than 0.001 mm positional error. The playable copy produced 128 batches. Serialized compilation passed with zero errors/warnings, Umbra was rebaked, validation and spatial audit passed, and 26/26 EditMode tests passed. Running the seven PlayMode tests on v52 was not yet confirmed at that point.
 
-**Atualização de 15/12/2026 — Overhaul Cômodo 3 (`Corredor_AlaLeste` / `v51`) + Sistemas Compartilhados (`SH-11`–`SH-13`)**
+**Update 2026-12-15 — Room 3 Overhaul (`Corredor_AlaLeste` / `v51`) + Shared Systems (`SH-11`–`SH-13`)**
 
-- **Overhaul Cômodo 3 (`Corredor_AlaLeste`) e Sistemas Compartilhados (`SH-11`–`SH-13`):** registrado em [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md). Preserva integralmente os sistemas travados `SH-01`–`SH-10`; eleva e trava globalmente molduras de quadros chanfradas em esquadria `CreateFramedPicture` (`SH-11`, fissuras escalonadas em Z sem Z-fighting, propagando para Corredor, Sala e Escritório), pilhas de correspondência chanfradas `BuildUnopenedMailBundle` (`SH-12`, folga limpa entre camadas, Corredor, Sala e Cozinha/Copa) e chaves Yale/Papaiz `BuildDetailedKeyWithTag` (`SH-13`, furo desobstruído e apoio exato `min.y >= 0`, Cofre Dia 3 e Cozinha). Detalha cada âncora do corredor (`Porta_Rua_Folha` com almofadas chanfradas, olho mágico torneado, fenda de correio na travessa inferior com aba angulada para fora, fechadura proporcionada à `SH-01`, tranca borboleta e corrente de 12 elos toroidais tangentes entrelaçados; `Capacho_Entrada` em esquadria; `Cabideiro_Entrada` com coluna torneada, aro de guarda-chuva, guarda-chuva plissado, casaco com lapelas/botões/manga e sapatos movidos para oeste livres da porta do banheiro; `Passadeira_Corredor` com franjas finas, 3 losangos e borda leste `<= 2,003 m`, `>= 13,9 cm` livre das lascas; `Aparador_Telefone_Corredor` com puxadores torneados, caderno telefônico e `BuildDetailedBallpointPen`; `Secretaria_Eletronica_D1/D2/D3` com teclas chanfradas, aro de LED, 6 fendas e pista visual `Plugue_DC_Desconectado` com cabo contornando a borda traseira do aparador no Dia 3 sem toque telefônico; `Cofre_Parede_1009` com aro de aço escalonado, conjunto porta/volante/teclado 100% recuado em `X >= 2,5215 m` atrás do retrato sem invasão, feltro/chave contidos na cavidade e teclas chanfradas não-estáticas; 2 lascas irregulares esculpidas `Lascas_Gesso_Quadro_1/2` livres da passadeira e da queda do retrato), mantendo a Ala Leste limpa/austera (pregos únicos nos quadros do Dia 2) e recalibrando os 3 focos L-corredor (`Luz_Corredor_Oeste/Centro/Leste`) + dispersão atmosférica nos Dias 1–3 (preservando `AssertBeamCoverage`, `Luz_Corredor_Oeste = 0,18f` no brownout e saturação HSV `<= 0,45f`).
-- **Status de verificação `v51`:** **100% VERIFICADO NO UNITY EDITOR AO VIVO** — compilação serializada `dotnet build` (`Assembly-CSharp.csproj` + `Assembly-CSharp-Editor.csproj`, **0 erros / 0 avisos**), compilação Unity (`read_console`, 0 erros/avisos de script), `MenuBuildResidence` (`Greybox_Arquitetura_v51` reconstruída), `MenuBakeOcclusionCulling` (Umbra salvo, 186.281 bytes), `ValidateOpenScene` (`0 erros, 0 avisos`), `AuditSceneGeometry` (`APROVADA, 0 erros, 0 avisos` — 0 Z-fights, 100% malhas watertight, 100% ancoragem), **26/26 testes EditMode (`Canal420LightingTests`) + 7/7 testes PlayMode (`Canal420PlayModeTests`) = 33/33 PASS**, e inspeção visual URP ao vivo (Entrada/`Porta_Rua_Folha`/corrente 12 elos/capacho, Aparador/Secretária, Corredor Leste/Retrato de Margaret, Ala Leste e `Spawn_Dia1` do Quarto do Casal após remoções).
+- **Room 3 Overhaul (`Corredor_AlaLeste`) and Shared Systems (`SH-11`–`SH-13`):** recorded in [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md). Fully preserves locked systems `SH-01`–`SH-10`; upgrades and globally locks mitered beveled picture frames `CreateFramedPicture` (`SH-11`, Z-stepped glass cracks without Z-fighting, propagating to Corridor, Living Room, and Office), beveled mail bundles `BuildUnopenedMailBundle` (`SH-12`, clean inter-layer clearance across Corridor, Living Room, and Kitchen/Dining), and Yale/Papaiz keys `BuildDetailedKeyWithTag` (`SH-13`, unobstructed bow hole and exact grounding `min.y >= 0`, Day 3 Safe and Kitchen). Details every corridor anchor (`Porta_Rua_Folha` with beveled panels, lathe-turned peephole, mail slot on the bottom rail with outward-angled flap, lock scaled to `SH-01`, thumbturn deadbolt, and 12-link tangent interlocked toroidal security chain; mitered `Capacho_Entrada`; `Cabideiro_Entrada` with turned post, umbrella hoop, pleated umbrella, coat with lapels/buttons/sleeve, and shoes shifted west clear of the bathroom door; `Passadeira_Corredor` with thin fringes, 3 diamonds, and east edge `<= 2.003 m`, `>= 13.9 cm` clear of plaster chips; `Aparador_Telefone_Corredor` with turned knobs, phone book, and `BuildDetailedBallpointPen`; `Secretaria_Eletronica_D1/D2/D3` with beveled keys, LED bezel, 6 speaker slots, and Day 3 visual clue `Plugue_DC_Desconectado` with cord routed around the back edge of the sideboard and zero phone ringing; `Cofre_Parede_1009` with stepped steel collar, door/wheel/keypad assembly 100% recessed at `X >= 2.5215 m` behind the portrait with no protrusion, felt/key contained inside the cavity, and non-static beveled keys; 2 sculpted irregular plaster chips `Lascas_Gesso_Quadro_1/2` clear of the runner rug and portrait drop path), keeping the East Wing sparse/austere (single nails on Day 2 frames) and recalibrating the 3 L-corridor spotlights (`Luz_Corredor_Oeste/Centro/Leste`) + atmospheric scattering on Days 1–3 (preserving `AssertBeamCoverage`, `Luz_Corredor_Oeste = 0.18f` in brownout, and HSV saturation `<= 0.45f`).
+- **Verification status `v51`:** **100% VERIFIED IN LIVE UNITY EDITOR** — serialized `dotnet build` (`Assembly-CSharp.csproj` + `Assembly-CSharp-Editor.csproj`, **0 errors / 0 warnings**), Unity compilation (`read_console`, 0 script errors/warnings), `MenuBuildResidence` (`Greybox_Arquitetura_v51` rebuilt), `MenuBakeOcclusionCulling` (Umbra saved, 186,281 bytes), `ValidateOpenScene` (`0 errors, 0 warnings`), `AuditSceneGeometry` (`PASSED, 0 errors, 0 warnings` — 0 Z-fights, 100% watertight meshes, 100% grounded), **26/26 EditMode tests (`Canal420LightingTests`) + 7/7 PlayMode tests (`Canal420PlayModeTests`) = 33/33 PASS**, plus live URP visual inspection (Entrance/`Porta_Rua_Folha`/12-link chain/doormat, Sideboard/Answering Machine, East Corridor/Margaret's Portrait, East Wing, and Master Bedroom `Spawn_Dia1` after removals).
 
-**Atualização de 14/12/2026 — Overhaul Cômodo 1 (`Quarto_Casal` / `v50`) + Sistemas Compartilhados**
+**Update 2026-12-14 — Room 1 Overhaul (`Quarto_Casal` / `v50`) + Shared Systems**
 
-- **Overhaul Cômodo 1 (`Quarto_Casal`) e Sistemas Compartilhados (`SH-01`–`SH-10`):** registrado em [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md). Atualiza globalmente portas/ferragens/dobradiças, batentes/guarnições/contratestas, soleiras chanfradas, batentes de piso, plafons opalinos, janelas/persianas/cortinas, rodapés/sancas em 2 degraus, interruptores/tomadas e props reutilizáveis; detalha o Quarto do Casal ("The Split Room": lado oeste Cian vs. lado leste Margaret) com `Cadeira_Valet_Quarto`, `Porta_Casacos_Quarto`, `Crucifixo_Cabeceira`, `Manta_Peseira_Casal`, `Travesseiro_Cian` modelado, `Chinelo_Margaret_Esq/Dir`, `Porta_Retrato_Criado_Margaret`, `Frasco_Cabeceira_Cian` e `Caneta_Agenda_D3` (`M_Mirror_Glass == 1` mantido), e recalibra `Luz_Quarto_Cian` + `Luz_Abajur_Margaret` para chiaroscuro psicológico (Dia 1–3; Dia 3 Safe Brownout preservado).
-- **Status de verificação `v50`:** incorporado e **verificado ao vivo na reconstrução `v51`** (`MenuBuildResidence`, Umbra bake, `ValidateOpenScene`, `AuditSceneGeometry` 0 erros/0 avisos, 26/26 EditMode + 7/7 PlayMode PASS e inspeção visual URP de `Spawn_Dia1`).
-- **Remoções pós-revisão (pedido do usuário):** `Espelho_Penteadeira_Comoda`, `Quadro_Parede_Leste_Quarto`, `Lixeira_Quarto` (com `Cartela_Descartada_Lixo` e `Papel_Amassado_*`), `Cesto_Roupas_Quarto`, `Quadro_Virado_Quarto`, `Caixa_Guardada_1` e `Caixa_Topo_GuardaRoupa` saíram do builder e da `SampleScene.unity` reconstruída (`v51`), eliminando o lote `Lote_Casal_M_Folder_Kraft_On_1`. Validador (`AuditFurnitureGrounding`) e `Canal420LightingTests` (asserções de ausência + intensidades chiaroscuro do quarto nos Dias 1–3) aprovados ao vivo.
-- **Baseline visual histórico `v49`:** o [estudo de difusão por luminária](Docs/Difusao-v49/Canal420-difusao.html), a [revisão da iluminação](Docs/Luz-v49/Canal420-luz.html) e a [comparação visual](Docs/Visual-v49/Canal420-v49.html) continuam como referência histórica da `v49` até a captura de novas medições `v50` no Editor. A seção 5 distingue riscos remanescentes de divergências corrigidas.
+- **Room 1 Overhaul (`Quarto_Casal`) and Shared Systems (`SH-01`–`SH-10`):** recorded in [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md). Globally upgrades doors/hardware/hinges, doorframes/casings/strike plates, beveled thresholds, floor doorstops, opal ceiling plafons, windows/blinds/curtains, 2-step baseboards/crown moldings, light switches/outlets, and reusable props; details the Master Bedroom ("The Split Room": west side Cian vs. east side Margaret) with `Cadeira_Valet_Quarto`, `Porta_Casacos_Quarto`, `Crucifixo_Cabeceira`, `Manta_Peseira_Casal`, sculpted `Travesseiro_Cian`, `Chinelo_Margaret_Esq/Dir`, `Porta_Retrato_Criado_Margaret`, `Frasco_Cabeceira_Cian`, and `Caneta_Agenda_D3` (`M_Mirror_Glass == 1` preserved), and recalibrates `Luz_Quarto_Cian` + `Luz_Abajur_Margaret` for psychological chiaroscuro (Days 1–3; Day 3 Safe Brownout preserved).
+- **Verification status `v50`:** incorporated and **live-verified in the `v51` rebuild** (`MenuBuildResidence`, Umbra bake, `ValidateOpenScene`, `AuditSceneGeometry` 0 errors/0 warnings, 26/26 EditMode + 7/7 PlayMode PASS, and URP visual inspection of `Spawn_Dia1`).
+- **Post-review removals (user request):** `Espelho_Penteadeira_Comoda`, `Quadro_Parede_Leste_Quarto`, `Lixeira_Quarto` (with `Cartela_Descartada_Lixo` and `Papel_Amassado_*`), `Cesto_Roupas_Quarto`, `Quadro_Virado_Quarto`, `Caixa_Guardada_1`, and `Caixa_Topo_GuardaRoupa` were removed from the builder and the rebuilt `SampleScene.unity` (`v51`), eliminating the `Lote_Casal_M_Folder_Kraft_On_1` batch. Validator (`AuditFurnitureGrounding`) and `Canal420LightingTests` (absence assertions + master bedroom chiaroscuro intensities across Days 1–3) passed live.
+- **Historical visual baseline `v49`:** the [per-fixture diffusion study](Docs/Difusao-v49/Canal420-difusao.html), [lighting review](Docs/Luz-v49/Canal420-luz.html), and [visual comparison](Docs/Visual-v49/Canal420-v49.html) remain the historical `v49` reference until new Editor measurements are captured. Section 5 distinguishes remaining risks from resolved divergences.
 
-- Nas seções 1 e 2, consulte também [DayProgressionRules.cs](Assets/Scripts/Core/DayProgressionRules.cs) para as tarefas do Dia 1, o plantão do Dia 2 e os objetivos do Dia 3. A classe `DaughtersRoomVisit` nesse arquivo conta apenas o tempo dentro do quarto e permite o clímax sem inspecionar objetos.
-- Nas seções 3 e 4, confira [NarrativeTime.cs](Assets/Scripts/Core/NarrativeTime.cs). Os temporizadores que usam essa classe param quando o HUD bloqueia a entrada de jogo, mesmo com `Time.timeScale` igual a 1.
-- Para as seções 5 e 6, confira também `CheckProgressionTasks` em [Canal420SceneValidator.cs](Assets/Scripts/Editor/Canal420SceneValidator.cs). Separe sempre verificações de código dos resultados obtidos no Unity.
-
----
-
-**Referência arquitetural:** Unity 6 `6000.5.0f1` · URP `17.5.0` Forward+ · New Input System · UGUI · `Greybox_Arquitetura_v53` (cena editável, com lotes gerados na cópia do jogo).
-
-**Escopo do baseline visual v49** — A [comparação visual](Docs/Visual-v49/Canal420-v49.html) e as [amostras de execução](Docs/Visual-v49/amostras.csv) cobrem sete posições principais, seus ângulos alternativos e o epílogo. As medições foram feitas no Unity Editor com Metal.
+- For Sections 1 and 2, also consult [DayProgressionRules.cs](Assets/Scripts/Core/DayProgressionRules.cs) for Day 1 tasks, the Day 2 news bulletin unlock, and Day 3 objectives. The `DaughtersRoomVisit` class in that file tracks only time spent inside the room and allows the climax without inspecting objects.
+- For Sections 3 and 4, check [NarrativeTime.cs](Assets/Scripts/Core/NarrativeTime.cs). Timers using this class pause whenever the HUD blocks gameplay input, even while `Time.timeScale` equals 1.
+- For Sections 5 and 6, also check `CheckProgressionTasks` in [Canal420SceneValidator.cs](Assets/Scripts/Editor/Canal420SceneValidator.cs). Always distinguish static code checks from results obtained in live Unity runs.
 
 ---
 
-## 1. Arquitetura e Barramento de Fluxo Real
+**Architectural reference:** Unity 6 `6000.5.0f1` · URP `17.5.0` Forward+ · New Input System · UGUI · `Greybox_Arquitetura_v53` (editable scene, with batches generated on the playable copy).
 
-### 1.1. Inicialização
+**v49 visual baseline scope** — The [visual comparison](Docs/Visual-v49/Canal420-v49.html) and [runtime samples](Docs/Visual-v49/amostras.csv) cover seven main camera positions, their alternate angles, and the epilogue. Measurements were captured in the Unity Editor on Metal.
 
-Existem dois ciclos de inicialização independentes.
+---
 
-| Momento | Responsável | Operação |
+## 1. Architecture and Real Flow Bus
+
+### 1.1. Initialization
+
+There are two independent initialization cycles.
+
+| Phase | Owner | Operation |
 |---|---|---|
-| Carregamento do Editor | `Canal420GreyboxBuilder` | `[InitializeOnLoad]` registra `TryAutoBuildOnceOnLoad()` e `OnPlayModeStateChanged()`. Verifica versão, materiais, malhas, personagens, referências e áudio. Pode reconstruir e salvar automaticamente. |
-| `Awake` | `DayManager` | Define `Instance`, recupera preferências, resolve referências, garante HUD, áudio, lanterna, diretor de terror, opções e overlay. Prepara iluminação, spawns e transições. |
-| `Awake` | `PlayerController` | Inicializa `CharacterController`, câmera, postura e dimensões. Desabilita colisores adicionais do jogador. |
-| `Awake` | `InteractionSystem` | Inicializa origem do raycast, HUD procedural, retículos, preferências de legenda e assinatura do inventário. |
-| `Awake` | `Canal420AudioManager` | `InitializeBusStates()` → `AutoAssignImportedClips()` no Editor → `ApplyImportedOverrides()` → `SynthesizeMissingProceduralFallbacks()` → `SetupCoreAudioSources()`. |
-| `Awake` | `SanityEffects` | Resolve `Volume`, inicializa componentes de pós-processamento e recupera brilho e sombras. |
-| `Awake` | `GameSettingsUI` | Carrega `PlayerPrefs`, resoluções, VSync e constrói a interface. |
-| `OnEnable` | `DayManager` | Assina eventos globais e eventos específicos das portas. |
-| `AfterSceneLoad` | `MainMenuUI`, `DocumentJournalUI`, `InventoryInspectorUI` | `AutoBootstrap()` → `BootstrapForScene()` → `EnsureExists()`. Também registram `SceneManager.sceneLoaded`, com proteção contra duplicação. |
-| `Start` | `DayManager` | Aguarda o menu através de `StartOpeningAfterMainMenuRoutine()` ou inicia `BeginOpeningTransition()`. |
-| `Start` | `PlayerController`, `GameSettingsUI`, `TVController` | Aplicam preferências, cursor, configurações gráficas e conexão espacial do áudio da TV. |
+| Editor Load | `Canal420GreyboxBuilder` | `[InitializeOnLoad]` registers `TryAutoBuildOnceOnLoad()` and `OnPlayModeStateChanged()`. Checks version, materials, meshes, characters, references, and audio. Can auto-rebuild and save. |
+| `Awake` | `DayManager` | Sets `Instance`, restores preferences, resolves references, ensures HUD, audio, flashlight, horror director, settings, and overlay exist. Prepares lighting, spawns, and transitions. |
+| `Awake` | `PlayerController` | Initializes `CharacterController`, camera, stance, and dimensions. Disables extra colliders on the player. |
+| `Awake` | `InteractionSystem` | Initializes raycast origin, procedural HUD, reticles, subtitle preferences, and inventory subscription. |
+| `Awake` | `Canal420AudioManager` | `InitializeBusStates()` → `AutoAssignImportedClips()` in Editor → `ApplyImportedOverrides()` → `SynthesizeMissingProceduralFallbacks()` → `SetupCoreAudioSources()`. |
+| `Awake` | `SanityEffects` | Resolves `Volume`, initializes post-processing components, and restores brightness and shadow lift settings. |
+| `Awake` | `GameSettingsUI` | Loads `PlayerPrefs`, resolutions, VSync, and builds the UI. |
+| `OnEnable` | `DayManager` | Subscribes to global events and specific door events. |
+| `AfterSceneLoad` | `MainMenuUI`, `DocumentJournalUI`, `InventoryInspectorUI` | `AutoBootstrap()` → `BootstrapForScene()` → `EnsureExists()`. Also register `SceneManager.sceneLoaded`, with duplicate guards. |
+| `Start` | `DayManager` | Waits for main menu via `StartOpeningAfterMainMenuRoutine()` or starts `BeginOpeningTransition()`. |
+| `Start` | `PlayerController`, `GameSettingsUI`, `TVController` | Apply preferences, cursor state, graphics settings, and spatial TV audio hookup. |
 
-A ordem relativa entre os diferentes `Awake()` não deve ser presumida. As buscas alternativas por componentes e os métodos `EnsureExists()` fazem parte do contrato de inicialização.
+Relative execution order across different `Awake()` calls must never be assumed. Fallback component lookups and `EnsureExists()` helpers are part of the initialization contract.
 
-A criação de HUD, opções e menu pelo Editor usa uma hierarquia transitória. Evite salvar réplicas de `HUD_Objetivos_Auto` junto com a casa. A câmera de inspeção 3D usa a camada 31 e fica inativa sem item em exibição.
+Editor-time creation of HUD, settings, and menu uses a transient hierarchy. Avoid saving replicas of `HUD_Objetivos_Auto` inside the house scene. The 3D inventory inspection camera uses Layer 31 and stays disabled when no item is being inspected.
 
-### 1.2. Propriedade dos estados
+### 1.2. State Ownership
 
-| Classe | Estado sob responsabilidade |
+| Class | Owned State |
 |---|---|
-| `DayManager` | `currentDay`, `isTransitioning`, `demoEnded`, progressão, corrotinas narrativas, iluminação, grupos da cena, química e clímax. |
-| `InventoryState` | `heldItems`, `acquisitionOrder`, `acquiredDays`, `itemCatalog`. Estado estático compartilhado. |
-| `PlayerController` | Movimento, olhar, postura, FOV, passos, restrições, modificadores químicos e efeitos de câmera. |
-| `InteractionSystem` | Interagível atual, assistência de mira, prompts, fila de legendas, documentos e notificações de coleta. |
-| `TVController` | `currentState`, `day1ChannelIndex`, `canal420ResistanceStep`, resistência do plantão e sequência televisiva. |
-| `InspectableObject` | Uso individual, requisitos, concessão de itens, documentos, consumíveis e reprodução da secretária. |
-| `DoorInteractable` / `AnimatedContainerInteractable` | Trancas, pivôs, animações, acesso ao conteúdo e colisões temporárias. |
-| `SafeBoxPuzzle` | `SafeStage`, senha, energia, revelação, teclado, trava, porta e coleta da chave. |
-| `ObjectiveHUD` | Lista ordenada de objetivos, visibilidade, supressão por eventos e sinalização global de modais. |
-| `DocumentJournalUI` | Documentos e registros descobertos durante a sessão. |
-| `MainMenuUI` / `GameSettingsUI` | Checkpoint, apresentação do menu, opções e persistência das preferências. |
-| `Canal420AudioManager` | Buses, fontes, oclusão, reverberação, energia elétrica, ambientes e síntese procedural. |
-| `PsychologicalHorrorDirector` | Eventos psicológicos contextuais, temporizadores, anomalias e escalada de tensão. |
-| `SanityEffects` / `HorrorScreenOverlay` | Estado psicológico visual, modulação química, pânico e flashes subliminares. |
+| `DayManager` | `currentDay`, `isTransitioning`, `demoEnded`, progression, narrative coroutines, lighting, scene prop groups, chemical effects, and climax. |
+| `InventoryState` | `heldItems`, `acquisitionOrder`, `acquiredDays`, `itemCatalog`. Shared static state. |
+| `PlayerController` | Movement, look, stance, FOV, footsteps, movement restrictions, chemical modifiers, and camera effects. |
+| `InteractionSystem` | Current interactable, aim assist, prompts, subtitle queue, document reader, and pickup notifications. |
+| `TVController` | `currentState`, `day1ChannelIndex`, `canal420ResistanceStep`, news bulletin resistance, and television sequence. |
+| `InspectableObject` | Single-use state, requirements, item grants, documents, consumables, and answering machine playback. |
+| `DoorInteractable` / `AnimatedContainerInteractable` | Locks, pivots, animations, interior access gating, and temporary collisions. |
+| `SafeBoxPuzzle` | `SafeStage`, code entry, circuit power, reveal state, keypad, latch, door, and key pickup. |
+| `ObjectiveHUD` | Ordered objective list, visibility, event suppression ref-count, and global modal signaling. |
+| `DocumentJournalUI` | Documents and clue records discovered during the session. |
+| `MainMenuUI` / `GameSettingsUI` | Checkpoint, menu showcase, options, and preference persistence. |
+| `Canal420AudioManager` | Buses, sources, occlusion, reverb, power grid state, ambiences, and procedural synthesis. |
+| `PsychologicalHorrorDirector` | Contextual psychological events, timers, anomalies, and tension escalation. |
+| `SanityEffects` / `HorrorScreenOverlay` | Visual psychological state, chemical modulation, panic effects, and subliminal flashes. |
 
-### 1.3. Barramento de eventos
+### 1.3. Event Bus
 
 ```mermaid
 flowchart TD
@@ -91,106 +91,106 @@ flowchart TD
     I --> S["SafeBoxPuzzle"]
     O -->|OnTaskCompleted| M["DayManager"]
     O -->|AddItem| V["InventoryState"]
-    D -->|Eventos de porta| M
+    D -->|Door events| M
     T -->|TransitionToDay| M
     S -->|OnSafeUnlockedGlobal| M
     S -->|PlayerHasSafeKey| V
     H["HallucinationTrigger"] -->|OnHallucinationCompleted| M
     F["FallingPictureFrame"] -->|OnPictureFrameFell| M
-    V -->|OnItemAdded| J["Diário e notificações"]
+    V -->|OnItemAdded| J["Journal & notifications"]
     M --> U["ObjectiveHUD"]
-    M --> A["Áudio e iluminação"]
-    M --> E["Terror e pós-processamento"]
+    M --> A["Audio & lighting"]
+    M --> E["Horror & post-processing"]
     M --> P
 ```
 
-Contratos concretos de assinatura em `DayManager.OnEnable()` e `SubscribeDoorEvents()`.
+Concrete subscription contracts in `DayManager.OnEnable()` and `SubscribeDoorEvents()`:
 
-| Emissor / Evento | Método assinante | Efeito |
+| Emitter / Event | Subscriber Method | Effect |
 |---|---|---|
-| `InspectableObject.OnTaskCompleted` | `HandleTaskCompleted` | Atualiza progressão, HUD, pistas, química e eventos por dia. |
-| `InspectableObject.OnLockedRequirementAttempted` | `HandleLockedRequirementAttempted` | Revela objetivos relacionados à fita e ao fusível. |
-| `officeDoor.OnLockedAttemptEvent` | `HandleOfficeDoorLockedAttempt` | Revela `pegar_chave_escritorio`. |
-| `officeDoor.OnUnlockedAndOpenedEvent` | `HandleOfficeDoorUnlocked` | Conclui objetivos da chave e do escritório. |
-| `corridorLockedDoor.OnLockedAttemptEvent` | `HandleCorridorDoorLockedAttempt` | Processa tentativa no Dia 2 e registra `sussurros_porta_trancada`. |
-| `corridorLockedDoor.OnUnlockedAndOpenedEvent` | `HandleCorridorDoorUnlockedDay3` | Inicia a sequência de Margaret. |
-| `TVController.OnMissingRemoteBatteriesAttempted` | `HandleDay1MissingRemoteBatteries` | Revela `pilhas_controle_task`. |
-| `HallucinationTrigger.OnHallucinationCompleted` | `HandleHallucinationCompleted` | Arma o próximo gatilho e registra progresso. |
-| `FallingPictureFrame.OnPictureFrameFell` | `HandleDay3PictureFrameFell` | Conclui o retrato e revela o objetivo do cofre. |
-| `SafeBoxPuzzle.OnSafeNoPowerExamined` | `HandleDay3SafeNoPowerExamined` | Promove a restauração da energia. |
-| `SafeBoxPuzzle.OnSafeUnlockedGlobal` | `HandleDay3SafeUnlocked` | Escala tensão, prepara o quarto e inicia o cerco. |
+| `InspectableObject.OnTaskCompleted` | `HandleTaskCompleted` | Updates progression, HUD, clues, chemical state, and per-day events. |
+| `InspectableObject.OnLockedRequirementAttempted` | `HandleLockedRequirementAttempted` | Reveals objectives related to the cassette tape and spare fuse. |
+| `officeDoor.OnLockedAttemptEvent` | `HandleOfficeDoorLockedAttempt` | Reveals `pegar_chave_escritorio`. |
+| `officeDoor.OnUnlockedAndOpenedEvent` | `HandleOfficeDoorUnlocked` | Completes the key and office unlock objectives. |
+| `corridorLockedDoor.OnLockedAttemptEvent` | `HandleCorridorDoorLockedAttempt` | Handles Day 2 locked-door attempt and records `sussurros_porta_trancada`. |
+| `corridorLockedDoor.OnUnlockedAndOpenedEvent` | `HandleCorridorDoorUnlockedDay3` | Starts Margaret's climax sequence. |
+| `TVController.OnMissingRemoteBatteriesAttempted` | `HandleDay1MissingRemoteBatteries` | Reveals `pilhas_controle_task`. |
+| `HallucinationTrigger.OnHallucinationCompleted` | `HandleHallucinationCompleted` | Arms the next trigger and records progress. |
+| `FallingPictureFrame.OnPictureFrameFell` | `HandleDay3PictureFrameFell` | Completes the portrait beat and reveals the safe objective. |
+| `SafeBoxPuzzle.OnSafeNoPowerExamined` | `HandleDay3SafeNoPowerExamined` | Promotes the power restoration objective. |
+| `SafeBoxPuzzle.OnSafeUnlockedGlobal` | `HandleDay3SafeUnlocked` | Escalates tension, prepares the daughters' room, and begins the final pressure phase. |
 
-`InventoryState.OnItemAdded` possui três consumidores verificados.
+`InventoryState.OnItemAdded` has three verified consumers:
 
-- `InteractionSystem.HandleInventoryItemAdded()` — notificação de coleta.
-- `SafeBoxPuzzle.HandleItemStateChanged()` — atualização do visor.
-- `DocumentJournalUI.HandleItemAddedForClue()` — registros narrativos.
+- `InteractionSystem.HandleInventoryItemAdded()` — pickup toast notification.
+- `SafeBoxPuzzle.HandleItemStateChanged()` — safe visor power/state update.
+- `DocumentJournalUI.HandleItemAddedForClue()` — narrative clue logs.
 
-O diário também assina `InspectableObject.OnTaskCompleted` através de `HandleTaskCompletedForClue()`.
+The journal also subscribes to `InspectableObject.OnTaskCompleted` via `HandleTaskCompletedForClue()`.
 
-**Contrato fundamental:** a progressão reside no `DayManager`. O HUD representa essa progressão. Alterar apenas o estado visual de uma tarefa não garante o avanço do jogo.
+**Core contract:** progression lives in `DayManager`. The HUD only reflects that progression. Changing only a task's visual HUD state does not guarantee game advancement.
 
 ---
 
-## 2. Máquina de Estados dos Dias 1–4 e Acoplamentos Críticos
+## 2. Days 1–4 State Machine and Critical Couplings
 
-### 2.1. Transição centralizada
+### 2.1. Centralized Transition
 
-O fluxo principal passa por:
+The main flow passes through:
 
 `TransitionToDay()` → `TransitionRoutine()` → `ApplyDaySetupImmediate()` → `RestorePlayerControlForCurrentDay()`.
 
-Durante a transição, o sistema executa:
+During a transition, the system performs:
 
-1. Proteção contra transições simultâneas através de `isTransitioning`.
-2. Cancelamento das corrotinas temporárias por `StopTransientDayCoroutines()`.
-3. Fechamento de modais, limpeza de prompts e bloqueio dos controles.
-4. Fade, limpeza de efeitos e preparação do próximo dia.
-5. Reconfiguração dos objetos, iluminação, áudio, inventário e jogador.
-6. Despertar, restauração dos controles e exibição do HUD.
+1. Re-entrancy guard against simultaneous transitions via `isTransitioning`.
+2. Cancellation of temporary coroutines via `StopTransientDayCoroutines()`.
+3. Closing modals, clearing prompts, and locking controls.
+4. Fade out, effect cleanup, and next-day preparation.
+5. Reconfiguring scene objects, lighting, audio, inventory, and player state.
+6. Wakeup beat, restoring controls, and displaying the HUD.
 
-`ApplyDaySetupImmediate()` constitui o principal ponto de reconstrução do estado de gameplay.
+`ApplyDaySetupImmediate()` is the primary rebuild point for gameplay state.
 
-### 2.2. Dia 1 — Burnout
+### 2.2. Day 1 — Burnout
 
-**Estado psicológico:** `PsychologicalState.Day1_Burnout`.
+**Psychological state:** `PsychologicalState.Day1_Burnout`.
 
-`CanSitAtTVDay1()` exige efetivamente estas quatro tarefas em `completedDay1Tasks`:
+`CanSitAtTVDay1()` effectively requires these four tasks in `completedDay1Tasks`:
 
 - `lavar_rosto`
 - `checar_secretaria`
 - `olhar_papeis`
 - `checar_calendario`
 
-Também exige `InventoryState.HasItem("pilhas_controle")`.
+It also requires `InventoryState.HasItem("pilhas_controle")`.
 
-A chave `chave_escritorio` funciona como dependência física para acessar os documentos. `destrancar_escritorio_dia1` é controlado pelo HUD e pelos eventos da porta.
+`chave_escritorio` acts as the physical prerequisite to access the office documents. `destrancar_escritorio_dia1` is tracked by the HUD and door events.
 
-**Sequência televisiva real**
+**Actual TV channel sequence**
 
-| Índice | Estado visual |
+| Index | Visual State |
 |---|---|
-| 0 | Canal 04 |
-| 1 | Interferência |
-| 2 | Canal 09 |
-| 3 | Interferência |
-| 4 | Canal 17 |
-| 5 | Interferência |
-| 6 | Canal 420 |
+| 0 | Channel 04 |
+| 1 | Interference / Static |
+| 2 | Channel 09 |
+| 3 | Interference / Static |
+| 4 | Channel 17 |
+| 5 | Interference / Static |
+| 6 | Channel 420 |
 
-`SofaTVProxy` delega a interação exclusivamente quando `IsWaitingToSitDay1` está ativo.
+`SofaTVProxy` delegates interaction exclusively when `IsWaitingToSitDay1` is active.
 
-`RunSitDownAndTurnOnTVRoutine()` desativa colisões do sofá, posiciona o jogador e habilita olhar restrito. Após alcançar o índice 6, duas tentativas adicionais de sintonia conduzem a `RunDay1ChannelLockSequence()` e à transição para o Dia 2.
+`RunSitDownAndTurnOnTVRoutine()` disables sofa colliders, seats the player, and enables restricted look. After reaching index 6, two further tuning attempts trigger `RunDay1ChannelLockSequence()` and transition to Day 2.
 
-**Risco de softlock:** divergência entre `day1RequiredTaskIds` e `NormalizedTaskId`, pilhas inacessíveis, colisão do sofá não restaurada ou perda do input de sintonia.
+**Softlock risk:** mismatch between `day1RequiredTaskIds` and `NormalizedTaskId`, unreachable remote batteries, sofa collision not restored, or lost tuning input.
 
-### 2.3. Dia 2 — Efeito depressor
+### 2.3. Day 2 — Depressant Effect
 
-**Estado psicológico:** `PsychologicalState.Day2_Depressant`.
+**Psychological state:** `PsychologicalState.Day2_Depressant`.
 
-O despertar cinematográfico utiliza `Spawn_Sofa_Sentado` e `Spawn_Sofa_Levantar`. A configuração imediata utiliza `Spawn_Dia2`.
+The cinematic wakeup uses `Spawn_Sofa_Sentado` and `Spawn_Sofa_Levantar`. Immediate setup uses `Spawn_Dia2`.
 
-A cadeia de eventos é armada progressivamente:
+The event chain is armed progressively:
 
 ```mermaid
 flowchart TD
@@ -198,19 +198,19 @@ flowchart TD
     B --> C["vulto_corredor"]
     C --> D["quadros_familia_alterados"]
     D --> E["pre_sussurros_corredor"]
-    B --> F["Tentativa na porta trancada"]
+    B --> F["Attempt locked corridor door"]
     F --> G["sussurros_porta_trancada"]
-    H["frascos_calmantes_dia2"] --> I{"Pistas centrais completas?"}
+    H["frascos_calmantes_dia2"] --> I{"Core clues done?"}
     B --> I
-    I --> J{"Porta verificada ou contagem suficiente?"}
+    I --> J{"Door checked or event count met?"}
     G --> J
     E -.-> J
-    J -->|Sim| K["ActivateDay2AutonomousNews"]
-    K --> L["Interação com a TV"]
-    L --> M["Dia 3"]
+    J -->|Yes| K["ActivateDay2AutonomousNews"]
+    K --> L["Interact with TV"]
+    L --> M["Day 3"]
 ```
 
-A condição exata de `RegisterDay2LinearProgress()` equivale a:
+The exact condition in `RegisterDay2LinearProgress()` is equivalent to:
 
 ```csharp
 !day2NewsTriggered
@@ -221,43 +221,43 @@ A condição exata de `RegisterDay2LinearProgress()` equivale a:
 )
 ```
 
-Onde:
+Where:
 
-- `coreCluesDone` exige `frascos_calmantes_dia2` e `secretaria_fita_dia2`.
-- `requiredCount = Mathf.Max(3, day2EventsNeededForTV)`, configurado em `5`.
-- `corridorDoorCheckedAfterTape` exige a tentativa na porta após ouvir a fita.
-- `pre_sussurros_corredor` somente contribui para a contagem quando `notifyObjectiveCompletion` permite a emissão do evento.
+- `coreCluesDone` requires `frascos_calmantes_dia2` and `secretaria_fita_dia2`.
+- `requiredCount = Mathf.Max(3, day2EventsNeededForTV)`, configured to `5`.
+- `corridorDoorCheckedAfterTape` requires attempting the corridor door after playing the tape.
+- `pre_sussurros_corredor` only contributes to the count when `notifyObjectiveCompletion` permits emitting the event.
 
-`DelayedDay2TVActivationRoutine()` aguarda o fechamento do documento. A ativação utiliza atraso de 1,25 ou 3,20 segundos, ajustado para pelo menos 2,80 segundos quando houve espera pelo leitor.
+`DelayedDay2TVActivationRoutine()` waits for the document reader to close. Activation uses a `1.25 s` or `3.20 s` delay, clamped to at least `2.80 s` when it had to wait on the document reader.
 
-A TV entra em `Day2_AutonomousNewsWaiting`. O jogador precisa interagir para iniciar `RunDay2NewsAndInvasionSequence()`.
+The TV enters `Day2_AutonomousNewsWaiting`. The player must interact with it to start `RunDay2NewsAndInvasionSequence()`.
 
-A resistência ao botão Power é opcional e temporizada. Ao final, `RecordDay2EndPose()` registra a posição utilizada no despertar seguinte.
+Power button resistance is optional and timed. At the end, `RecordDay2EndPose()` stores the pose used for the next wakeup.
 
-**Lore opcional:** `vhs_nao_apagar_94_opc` → `vcr_visor_opc` → `RunDay2VcrMangledTapeTearRoutine()`. A fita utiliza flags locais do `DayManager`, flash `Date1009` e registro no diário.
+**Optional lore:** `vhs_nao_apagar_94_opc` → `vcr_visor_opc` → `RunDay2VcrMangledTapeTearRoutine()`. The tape uses local flags on `DayManager`, a `Date1009` flash, and a journal log entry.
 
-### 2.4. Dia 3 — Apagão, vertigem e revelação
+### 2.4. Day 3 — Blackout, Vertigo, and Revelation
 
-**Estado psicológico:** `PsychologicalState.Day3_Hallucinogen`.
+**Psychological state:** `PsychologicalState.Day3_Hallucinogen`.
 
-`ResolveDay3WakeupPose()` prioriza a posição registrada no Dia 2, com correção de proximidade da cadeira. `Spawn_Dia3` funciona como alternativa.
+`ResolveDay3WakeupPose()` prioritizes the pose recorded at the end of Day 2, with chair-proximity correction. `Spawn_Dia3` serves as fallback.
 
-O despertador congela em `03:12:00`. O relógio da estante permanece em `23:40:18`.
+The nightstand alarm clock freezes at `03:12:00`. The bookshelf clock remains stopped at `23:40:18`.
 
-#### Progressão química
+#### Chemical Progression
 
-- `pegar_lanterna_dia3` equipa e liga `FlashlightController`.
-- `UpdateDay3SystemicVertigo()` combina movimento, corrida, pistas e energia.
-- Batimentos começam em intensidade `0.45`.
-- Pensamentos de vertigem aparecem a partir de `0.48`.
-- `CanConsumeStimulantCapsule()` exige lanterna, contexto válido e ausência de efeito químico em andamento.
-- `engolir_capsula_dia3` dispara `RunStimulantDrySwallowRoutine()`.
-- `arquivo_metalico_opc` dispara `RunNewspaperChemicalCrashRoutine()`, com duração de 4,6 segundos.
-- A segunda fase de vertigem depende de `day3CapsulesConsumedCount < 2`.
+- `pegar_lanterna_dia3` equips and turns on `FlashlightController`.
+- `UpdateDay3SystemicVertigo()` combines movement, sprinting, discovered clues, and power state.
+- Heartbeat starts at intensity `0.45`.
+- Vertigo thoughts trigger starting at `0.48`.
+- `CanConsumeStimulantCapsule()` requires the flashlight, a valid context, and no chemical effect currently running.
+- `engolir_capsula_dia3` starts `RunStimulantDrySwallowRoutine()`.
+- `arquivo_metalico_opc` starts `RunNewspaperChemicalCrashRoutine()`, lasting `4.6` seconds.
+- Phase 2 vertigo depends on `day3CapsulesConsumedCount < 2`.
 
-`IsDay3PrePillGateBlocked()` retorna sempre `false`. O quadro de força e o retrato não dependem obrigatoriamente da ingestão.
+`IsDay3PrePillGateBlocked()` always returns `false`. The breaker panel and portrait do not strictly require taking pills first.
 
-#### Progressão elétrica e cofre
+#### Electrical and Safe Progression
 
 ```mermaid
 flowchart TD
@@ -265,112 +265,112 @@ flowchart TD
     B --> C["energia_corredor_ativa"]
     C --> D["RestoreDay3CorridorCircuitLightsRoutine"]
     E["FallingPictureFrame.FallRoutine"] --> F["SetRevealed(true)"]
-    F --> G{"Cofre revelado e energizado?"}
+    F --> G{"Safe revealed and powered?"}
     C --> G
-    G -->|Sim| H["Digitar 1009"]
+    G -->|Yes| H["Enter 1009"]
     H --> I["CodeAcceptedWaitingLatch"]
-    I --> J["Girar trava"]
+    I --> J["Turn latch"]
     J --> K["DoorOpenWaitingKeyPickup"]
     K --> L["CompleteSafeKeyPickup"]
     L --> M["chave_porta_corredor"]
-    M --> N["Abrir quarto das filhas"]
+    M --> N["Unlock daughters' room"]
 ```
 
-`SafeBoxPuzzle` possui cinco estágios:
+`SafeBoxPuzzle` has five stages:
 
 `LockedKeypad` → `CodeAcceptedWaitingLatch` → `LatchAndDoorAnimating` → `DoorOpenWaitingKeyPickup` → `Completed`.
 
-A coleta efetiva da chave executa:
+Actual key pickup executes:
 
 ```csharp
 DoorInteractable.PlayerHasSafeKey = true;
 OnSafeUnlockedGlobal?.Invoke();
 ```
 
-Digitar a senha correta, isoladamente, ainda não concede a chave.
+Entering the correct code alone does not grant the key yet.
 
-#### Pistas narrativas
+#### Narrative Clues
 
-`completedDay3Clues` controla as categorias descobertas. `calendario_d3_opc` e `calendario_folha_anterior_opc` compartilham a mesma categoria.
+`completedDay3Clues` tracks discovered categories. `calendario_d3_opc` and `calendario_folha_anterior_opc` share the same category.
 
-Ao aceitar `arquivo_metalico_opc` pela primeira vez, `DayManager` chama `NotifyDay3NewspaperRead()`. O diretor registra a descoberta imediatamente. `DrainDay3ClueReactions()` mantém a ordem das pistas. `RunDay3ClueReactionRoutine()` aguarda o fechamento do documento para aplicar os efeitos. P6 verifica a repetição sem disparos duplicados.
+When accepting `arquivo_metalico_opc` for the first time, `DayManager` calls `NotifyDay3NewspaperRead()`. The horror director registers the discovery immediately. `DrainDay3ClueReactions()` preserves clue ordering. `RunDay3ClueReactionRoutine()` waits for the document reader to close before applying reactions. P6 verifies replay without duplicate triggers.
 
-A cadeia `chave_arquivo_pessoal_dia3` → `chave_arquivo_pessoal` → `arquivo_metalico_opc` pertence à investigação narrativa. O cofre não verifica a quantidade de pistas descobertas.
+The chain `chave_arquivo_pessoal_dia3` → `chave_arquivo_pessoal` → `arquivo_metalico_opc` belongs to narrative investigation. The safe does not gate on how many clues were discovered.
 
-#### Clímax de Margaret
+#### Margaret's Climax
 
 `HandleCorridorDoorUnlockedDay3()` → `TriggerMargaretAttackSequence()` → `RunMargaretDoorTrapSequenceRoutine()`.
 
-A sequência interrompe efeitos químicos e eventos concorrentes, prepara o quarto e habilita seus cinco interagíveis.
+The sequence halts chemical effects and concurrent horror events, prepares the daughters' room, and enables its five interactables.
 
-| Condição | Resultado |
+| Condition | Result |
 |---|---|
-| Entrada em `X ≥ 2.74`, `Z ∈ [0.60, 6.10]` | Conclui `entrar_quarto_dia3` e oculta HUD. |
-| `X ≥ 4.45` durante 0,20 s dentro da faixa de Z | Dispara fechamento da porta. |
-| `qf_cama_filha_1` ou `qf_cama_filha_2` | Programa fechamento em 1,15 s. |
-| `qf_boneca_mesa` | Programa fechamento em 0,95 s. |
-| `qf_caixinha_musica` | Toca a melodia e programa fechamento em 2,35 s. |
-| `qf_desenho_parede_2` | Inspeção narrativa sem disparar diretamente o fechamento. |
-| Permanência acumulada de 18 s no quarto | Disparo alternativo da sequência. |
+| Entering `X ≥ 2.74`, `Z ∈ [0.60, 6.10]` | Completes `entrar_quarto_dia3` and hides HUD. |
+| `X ≥ 4.45` for `0.20 s` within Z bounds | Triggers door slam. |
+| `qf_cama_filha_1` or `qf_cama_filha_2` | Schedules door slam in `1.15 s`. |
+| `qf_boneca_mesa` | Schedules door slam in `0.95 s`. |
+| `qf_caixinha_musica` | Plays melody and schedules door slam in `2.35 s`. |
+| `qf_desenho_parede_2` | Narrative inspection without directly triggering the door slam. |
+| Accumulated `18 s` spent inside the room | Fallback trigger for the sequence. |
 
-Depois de `SlamShutAndLock()`, ocorre apagão, reposicionamento de Margaret por `ComputeSafeMargaretClimaxPosition()`, espera de até 3,20 segundos e ataque.
+After `SlamShutAndLock()`, a blackout occurs, Margaret is positioned via `ComputeSafeMargaretClimaxPosition()`, and the sequence waits up to `3.20 s` before the attack.
 
-O visor do cofre fica sem alimentação até `ResetSafeState()`. Na fase de breu de 0,80 s, `SetPitchBlackTrapDarkness()` corta as oito sondas e o fundo de sódio das janelas. `RestoreJumpscareBlackoutAmbient()` devolve o ambiente mínimo e as sondas a 0,08. A lanterna volta a tremer. Alterações de brilho respeitam a sequência em curso.
+The safe visor remains unpowered until `ResetSafeState()`. During the `0.80 s` pitch-black phase, `SetPitchBlackTrapDarkness()` zeroes all eight reflection probes and window sodium backdrops. `RestoreJumpscareBlackoutAmbient()` restores minimal ambient and sets probes to `0.08`, and the flashlight resumes flickering. Brightness adjustments respect the ongoing sequence.
 
-A espera termina antecipadamente quando o jogador olha para Margaret, respeitando `Vector3.Dot ≥ 0.70` após 0,14 segundo.
+The wait ends early when the player looks at Margaret, satisfying `Vector3.Dot ≥ 0.70` after `0.14 s`.
 
-### 2.5. Dia 4 — Epílogo
+### 2.5. Day 4 — Epilogue
 
-`GameDay.Day4_Prelude` utiliza:
+`GameDay.Day4_Prelude` uses:
 
 - `Spawn_Dia4_QuartoFilhas`.
 - `EnableRestrictedLook(130f, -28f, 28f, 1.30f)`.
 - `PsychologicalState.Day4_MelancholicPrelude`.
 - `RunDay4PreludeEndingRoutine()`.
 
-`BuildDay4GazeTargets()` registra `desenho_parede_2`, `caixinha_musica`, `porta_quarto` e `janela_lacrada`.
+`BuildDay4GazeTargets()` registers `desenho_parede_2`, `caixinha_musica`, `porta_quarto`, and `janela_lacrada`.
 
-`WaitForDay4GazeBeatRoutine()` aceita interação explícita ou olhar sustentado por `0.95s`, com alinhamento mínimo de `0.88` para conclusão automática.
+`WaitForDay4GazeBeatRoutine()` accepts either explicit interaction or sustained gaze for `0.95 s` with minimum dot-product alignment `0.88` for auto-completion.
 
-Existem duas esperas principais e uma terceira condicional para a janela. Todas possuem timeout.
+There are two main waits and a conditional third wait for the boarded window; all have timeouts.
 
-O encerramento define `demoEnded = true` e chama `MainMenuUI.ShowEndScreen()`.
+The ending sets `demoEnded = true` and calls `MainMenuUI.ShowEndScreen()`.
 
-### 2.6. Inventário e persistência
+### 2.6. Inventory and Persistence
 
-| ID | Dia | Dependência |
+| ID | Day | Dependency |
 |---|---:|---|
-| `chave_escritorio` | 1 | Porta do escritório |
+| `chave_escritorio` | 1 | Office door |
 | `pilhas_controle` | 1 | `CanSitAtTVDay1()` |
-| `fita_secretaria` | 2 | Secretária eletrônica |
-| `lanterna_dia3` | 3 | Lanterna, vertigem e cápsulas |
-| `fusivel_reserva` | 3 | Quadro de força |
-| `energia_corredor_ativa` | 3 | Circuito elétrico e `HasCircuitPower` |
-| `chave_arquivo_pessoal` | 3 | Arquivo metálico |
-| `chave_porta_corredor` | 3 | Porta do quarto das filhas |
+| `fita_secretaria` | 2 | Answering machine |
+| `lanterna_dia3` | 3 | Flashlight, vertigo, and stimulant capsules |
+| `fusivel_reserva` | 3 | Breaker panel (`Quadro_Forca`) |
+| `energia_corredor_ativa` | 3 | Power grid and `HasCircuitPower` |
+| `chave_arquivo_pessoal` | 3 | Metal filing cabinet (`Arquivo_Metalico`) |
+| `chave_porta_corredor` | 3 | Daughters' room door |
 
-`InventoryState.AddItem()` normaliza e impede duplicação. `GetOwnedItems(false)` exclui flags como `energia_corredor_ativa`.
+`InventoryState.AddItem()` normalizes IDs and prevents duplicates. `GetOwnedItems(false)` excludes non-physical flags such as `energia_corredor_ativa`.
 
-**Regras de reset**
+**Reset rules**
 
-- `InventoryState.ClearAll()` ocorre em toda configuração de dia.
-- Portas livres são fechadas por `ResetFreeInteriorDoors()`.
-- Interagíveis e contêineres são reiniciados por grupo.
-- Cofre e retrato possuem `ResetSafeState()` e `ResetFrameState()`.
-- TV, espelho, torneira, watchers, lanterna, química e iluminação são reconfigurados.
-- O diário permanece entre dias da mesma sessão.
-- Novo jogo e continuar executam `ClearRecords()`.
-- `Canal420_SavedDay` persiste exclusivamente o dia, entre 1 e 3. Continuar reconstrói o início daquele dia.
+- `InventoryState.ClearAll()` runs on every day setup.
+- Unlocked interior doors are closed by `ResetFreeInteriorDoors()`.
+- Interactables and containers reset per prop group.
+- Safe and portrait expose `ResetSafeState()` and `ResetFrameState()`.
+- TV, mirror, faucet, watchers, flashlight, chemical state, and lighting are all reconfigured.
+- The journal persists across days within the same session.
+- New Game and Continue execute `ClearRecords()`.
+- `Canal420_SavedDay` persists only the day index (`1` to `3`). Continuing rebuilds the start of that day.
 
 ---
 
-## 3. Contrato de Modais, Pausa e Input
+## 3. Modals, Pause, and Input Contract
 
-### 3.1. Coordenação global
+### 3.1. Global Coordination
 
-`ObjectiveHUD.IsBlockingModalOpen` é um booleano estático compartilhado.
+`ObjectiveHUD.IsBlockingModalOpen` is a shared static boolean.
 
-`InteractionSystem.HasAnyModalOpen` agrega:
+`InteractionSystem.HasAnyModalOpen` aggregates:
 
 ```csharp
 isDocumentOpen ||
@@ -382,56 +382,56 @@ InventoryInspectorUI.IsAnyOpen ||
 MainMenuUI.IsAnyOpen
 ```
 
-`ObjectiveHUD.IsAnyBlockingModalActive()` também consulta esses estados, incluindo `InteractionSystem.HasAnyModalOpen`.
+`ObjectiveHUD.IsAnyBlockingModalActive()` also queries all of these states, including `InteractionSystem.HasAnyModalOpen`.
 
-`NotifyModalClosedThisFrame()` registra `Time.frameCount`. `WasModalClosedRecently(2)` permanece verdadeiro enquanto a diferença for menor ou igual a dois frames.
+`NotifyModalClosedThisFrame()` records `Time.frameCount`. `WasModalClosedRecently(2)` remains `true` while the frame delta is `<= 2`.
 
-### 3.2. Matriz de comportamento real
+### 3.2. Actual Behavior Matrix
 
-Na tabela, **M** representa `IsBlockingModalOpen`, **T** representa `Time.timeScale` e **A** representa `AudioListener.pause`. O símbolo `—` indica que o componente não modifica diretamente aquele estado.
+In the table below, **M** stands for `IsBlockingModalOpen`, **T** for `Time.timeScale`, and **A** for `AudioListener.pause`. A dash (`—`) means the component does not directly modify that state.
 
-| Componente | Abertura / proteção | M | T / A | Cursor e controles | Fechamento normal |
+| Component | Open / Guards | M | T / A | Cursor & Controls | Normal Close |
 |---|---|---|---|---|---|
-| `MainMenuUI` | `ShowMainMenu()` | `true` | `1 / false` | Livre, visível, movimento e olhar bloqueados. Câmera de apresentação. | `HideMainMenu()` restaura câmera, bloqueia cursor, limpa M, notifica e suprime interação por 0,30 s. |
-| `MainMenuUI` — final | `ShowEndScreen()` | `true` | `— / —` | Livre, visível, movimento e olhar bloqueados. | Reinício ou retorno via `ResetSessionForSceneReload()`. |
-| `GameSettingsUI` — gameplay | `Esc`, `O`, `F1`. Verifica modais, transições, TV e janela de dois frames. | `true` | `0 / true` | Salva estado anterior e bloqueia movimento e olhar. Cursor livre. | `1 / false`, limpa M, recupera estado salvo, notifica e suprime interação por 0,20 s. |
-| `GameSettingsUI` — menu | `OnOptionsClicked()` | `true` | `1 / false` | Mantém apresentação e cursor livre. | Mantém M ativo e retorna ao menu com cursor livre. |
-| `ObjectiveHUD` | `Tab`, somente com objetivo pendente, sem modal, sem supressão e fora da janela recente. | Consulta | `— / —` | Não modifica controles. | Alterna expansão do objetivo. |
-| `DocumentJournalUI` | `J`, verifica modais, TV, transição, Dia 4 e janela recente. | `true` | `— / —` | Salva controles e cursor, bloqueia movimento e olhar. | `CloseJournal()` limpa M, notifica, restaura estado e suprime interação por 0,24 s. |
-| `InventoryInspectorUI` | `I`, mesmas proteções do diário. | `true` | `— / —` | Salva controles e cursor. Ativa palco 3D. | `CloseInspector()` desativa palco, limpa M, notifica e suprime interação por 0,24 s. |
-| `SafeBoxPuzzle` | `Interact()` → `OpenKeypad()`. Exige revelação e energia. | `true` | `— / —` | Cursor livre, controles bloqueados e `SmoothLookAtRoutine()` para enquadramento. | `CloseKeypad()` limpa M, notifica, restaura FOV, olhar e movimento permitido, com supressão de 0,26 s. |
-| `InteractionSystem` | `ShowDocument()` registra o documento e salva estado do jogador. | `true` | `— / —` | Cursor livre, movimento e olhar bloqueados. | `CloseDocument()` limpa M, notifica, restaura controles compatíveis, suprime interação por 0,26 s e executa callback. |
+| `MainMenuUI` | `ShowMainMenu()` | `true` | `1 / false` | Unlocked, visible; movement and look locked. Showcase camera active. | `HideMainMenu()` restores camera, locks cursor, clears M, notifies, and suppresses interaction for `0.30 s`. |
+| `MainMenuUI` — End Screen | `ShowEndScreen()` | `true` | `— / —` | Unlocked, visible; movement and look locked. | Restart or return via `ResetSessionForSceneReload()`. |
+| `GameSettingsUI` — Gameplay | `Esc`, `O`, `F1`. Checks modals, transitions, TV, and 2-frame window. | `true` | `0 / true` | Saves prior state and locks movement and look. Cursor unlocked. | `1 / false`, clears M, restores saved state, notifies, and suppresses interaction for `0.20 s`. |
+| `GameSettingsUI` — Menu | `OnOptionsClicked()` | `true` | `1 / false` | Preserves showcase camera and unlocked cursor. | Keeps M active and returns to main menu with cursor unlocked. |
+| `ObjectiveHUD` | `Tab`, only with a pending objective, no active modal, no suppression, and outside recent-close window. | Queries | `— / —` | Does not modify controls. | Toggles objective expansion. |
+| `DocumentJournalUI` | `J`, checks modals, TV, transition, Day 4, and recent-close window. | `true` | `— / —` | Saves controls and cursor; locks movement and look. | `CloseJournal()` clears M, notifies, restores state, and suppresses interaction for `0.24 s`. |
+| `InventoryInspectorUI` | `I`, same guards as Journal. | `true` | `— / —` | Saves controls and cursor. Enables 3D stage. | `CloseInspector()` disables stage, clears M, notifies, and suppresses interaction for `0.24 s`. |
+| `SafeBoxPuzzle` | `Interact()` → `OpenKeypad()`. Requires reveal and power. | `true` | `— / —` | Cursor unlocked, controls locked, and `SmoothLookAtRoutine()` frames keypad. | `CloseKeypad()` clears M, notifies, restores FOV, look, and allowed movement, with `0.26 s` suppression. |
+| `InteractionSystem` | `ShowDocument()` logs document and saves player state. | `true` | `— / —` | Cursor unlocked; movement and look locked. | `CloseDocument()` clears M, notifies, restores compatible controls, suppresses interaction for `0.26 s`, and invokes callback. |
 
-**Consequência operacional:** diário, inventário, documentos e teclado do cofre deixam o tempo do mundo avançar. Corrotinas que utilizam `WaitForSeconds` podem continuar durante esses modais.
+**Operational consequence:** Journal, Inventory, Document Reader, and Safe Keypad allow world time (`Time.timeScale = 1`) to keep running. Coroutines using plain `WaitForSeconds` can continue advancing while those modals are open (use `NarrativeTime` / `WaitForNarrativeTime` when timers must pause).
 
-### 3.3. Regras de input
+### 3.3. Input Rules
 
-| Entrada | Responsável | Restrição |
+| Input | Owner | Constraint |
 |---|---|---|
-| `E`, clique esquerdo, `buttonWest` | `InteractionSystem` | Exige alvo válido, cursor bloqueado e ausência de modal. |
-| `Tab` | `ObjectiveHUD` | Alterna o objetivo disponível. |
-| `Tab` dentro de opções ou diário | Respectiva interface | Alterna abas. Nunca fecha o modal. |
-| `Ctrl`, `C`, `buttonEast` | `PlayerController` | Agachamento com `CanStandUp()` e `SphereCastNonAlloc`. |
-| RMB, `Z`, gatilho esquerdo | `PlayerController` | Zoom de `-16°`, sensibilidade `0.55x`. |
-| `Shift`, botão do analógico esquerdo | `PlayerController` | Corrida frontal, incompatível com depressor, agachamento e zoom. |
-| `F` / `V` | `FlashlightController` | Liga e alterna foco. Zoom também ativa o feixe focado. |
-| `A/D`, `Q/E`, scroll e clique | `TVController` | Sintonia própria, com proteção de três frames após modal no Dia 1. |
+| `E`, LMB, `buttonWest` | `InteractionSystem` | Requires valid target, locked cursor, and no active modal. |
+| `Tab` | `ObjectiveHUD` | Toggles available objective display. |
+| `Tab` inside Options or Journal | Respective UI | Switches tabs. Never closes the modal. |
+| `Ctrl`, `C`, `buttonEast` | `PlayerController` | Crouch with `CanStandUp()` and `SphereCastNonAlloc`. |
+| RMB, `Z`, Left Trigger | `PlayerController` | `-16°` FOV zoom, `0.55x` look sensitivity. |
+| `Shift`, Left Stick Click | `PlayerController` | Forward sprint; disabled while in depressant state, crouching, or zooming. |
+| `F` / `V` | `FlashlightController` | Toggle flashlight and focused beam. Zoom also enables focused beam. |
+| `A/D`, `Q/E`, Scroll, LMB | `TVController` | Custom tuning input, with a 3-frame post-modal guard on Day 1. |
 
-O leitor exige mais de dois frames desde a abertura e pelo menos `0.25s` antes de aceitar fechamento. O cofre utiliza proteção equivalente de `0.22s`.
+The document reader requires more than 2 frames since opening and at least `0.25 s` before accepting close input. The safe keypad uses an equivalent `0.22 s` guard.
 
-`PlayerController.SetControlsEnabled()` preserva a restrição de movimento quando `IsRestrictedLook` está ativo.
+`PlayerController.SetControlsEnabled()` preserves movement locking whenever `IsRestrictedLook` is active.
 
-`PushEventHide()` e `PopEventHide()` controlam a supressão temporária do HUD por contador de referências, independentemente da flag global dos modais.
+`PushEventHide()` and `PopEventHide()` manage temporary HUD hiding via ref-counting, independently of the global modal flag.
 
 ---
 
-## 4. Matriz de Impacto para Edições Futuras ("Mexeu em X → Checar Y → Validar com Z")
+## 4. Impact Matrix for Future Edits ("Changed X → Check Y → Validate with Z")
 
-### Referências de validação
+### Validation References
 
-Os sete testes abaixo foram confirmados diretamente em `Canal420PlayModeTests.cs`.
+The seven tests below are confirmed directly in `Canal420PlayModeTests.cs`:
 
-| Referência | Teste exato |
+| Ref | Exact Test Name |
 |---|---|
 | **P1** | `PlayMode_MainMenuLiveShowcaseInputIsolationAndSettingsRoundTrip` |
 | **P2** | `PlayMode_AudioRainDesyncOcclusionSilenceAndPausedVolumeUpdates` |
@@ -441,218 +441,218 @@ Os sete testes abaixo foram confirmados diretamente em `Canal420PlayModeTests.cs
 | **P6** | `PlayMode_Day3CluesReplayAndProbeRefresh` |
 | **P7** | `PlayMode_Day3PortraitBeforePowerSafeAndRoomModal` |
 
-Os métodos de Editor utilizam o namespace `Canal420.EditorTools`.
+Editor methods live under namespace `Canal420.EditorTools`:
 
-| Referência | Método |
+| Ref | Method |
 |---|---|
 | **R** | `Canal420GreyboxBuilder.MenuBuildResidence()` |
 | **U** | `Canal420GreyboxBuilder.MenuBakeOcclusionCulling()` |
 | **V** | `Canal420SceneValidator.ValidateAllBatch()` |
 | **G** | `Canal420SceneValidator.AuditSceneGeometry()` |
 | **E** | `Canal420LightingTests.RunAllSuiteBatch()` |
-| **B** | Compilação serializada descrita na seção 6. |
+| **B** | Serialized compilation described in Section 6. |
 
-A suíte E contém 26 testes. Os sete métodos P1–P7 pertencem à assembly de Editor e entram em Play Mode com `EnterPlayMode`. Em batch, filtre `Canal420.EditorTools.Canal420PlayModeTests` sob `-testPlatform EditMode`. Capture o estado de cada caso após a recarga de domínio. A abertura do forno é verificada pelo estado da dobradiça com prazos de tempo de jogo e tempo real.
+Suite **E** contains 26 tests. Methods **P1–P7** belong to the Editor assembly and enter Play Mode via `EnterPlayMode`. In batchmode, filter `Canal420.EditorTools.Canal420PlayModeTests` under `-testPlatform EditMode`. Capture each case's result after domain reload. Oven opening is verified via hinge state with both game-time and real-time deadlines.
 
-### Matriz
+### Matrix
 
-| Mexeu em | Checar arquivos acoplados | Efeitos colaterais críticos | Validar |
+| Changed Area | Check Coupled Files | Critical Side Effects | Validate With |
 |---|---|---|---|
-| **Narrativa e lore** | `DayManager.cs`, `InspectableObject.cs`, `DocumentJournalUI.cs`, `TVController.cs`, roteiro | IDs, ordem de eventos, pensamentos pós-leitura, pistas, registros e repetição. | B, E/M4, P3, P5–P7 |
-| **Progressão e puzzles** | `DayManager.cs`, `InventoryState.cs`, `DoorInteractable.cs`, `SafeBoxPuzzle.cs`, `FallingPictureFrame.cs` | Trancas, requisitos, energia, callback de coleta, preparação do quarto e resets. | B, E/M4, P3, P5–P7 |
-| **Cena e props** | `Canal420GreyboxBuilder.cs`, partials de props e personagens, `PropSelectionRoot.cs`, `Canal420SceneValidator.cs` | Hierarquia, pivôs, malhas, colliders, spawns, acesso, flags estáticas e oclusão. | B, R, U, V, G, E, P1–P7 |
-| **Iluminação e shaders** | `DayManager.cs`, `SanityEffects.cs`, `ProceduralCRTFeed.cs`, `MirrorHauntController.cs`, `AtmosphericParticlesController.cs`, geradores visuais | Exposição, sombras, saturação, emissivos, cookies, reflexos e custo de renderização. | B, R, V, G, E/M1, P1–P7 |
-| **UI e modais** | Cinco scripts de UI, `InteractionSystem.cs`, `SafeBoxPuzzle.cs`, `PlayerController.cs` | Concorrência, cursor, pausa, FOV, comandos residuais e transições. | B, R, V, G, E/M3, P1–P4 |
-| **Player e controles** | `PlayerController.cs`, `FlashlightController.cs`, `GameSettingsUI.cs`, `InteractionSystem.cs`, `DayManager.cs` | Cápsula, teto, alcance, passos, zoom, corrida, sofá e câmera restrita. | B, E/M3, P1, P3, P4 |
-| **Áudio** | `Canal420AudioManager.cs`, builder, `DayManager.cs`, `TVController.cs`, `InspectableObject.cs`, `DoorInteractable.cs` | Oclusão, ganho, ducking, pausas, energia, reverberação e continuidade narrativa. | B, R, V, G, E/M2, P1–P4 |
-| **Terror e clímax** | `PsychologicalHorrorDirector.cs`, `HallucinationTrigger.cs`, `WatcherHallucination.cs`, `HumanoidSpasmAnimator.cs`, `DayManager.cs`, efeitos | Concorrência de sustos, controle de câmera, iluminação, linha de visão, áudio e saída do clímax. | B, E/Phase3, P3, P4, P6, P7, G e U se houver geometria |
+| **Narrative & Lore** | `DayManager.cs`, `InspectableObject.cs`, `DocumentJournalUI.cs`, `TVController.cs`, `roteiro_completo_canal_420.md` | IDs, event ordering, post-reading thoughts, clues, journal entries, and replay behavior. | B, E/M4, P3, P5–P7 |
+| **Progression & Puzzles** | `DayManager.cs`, `InventoryState.cs`, `DoorInteractable.cs`, `SafeBoxPuzzle.cs`, `FallingPictureFrame.cs` | Locks, item requirements, power state, pickup callbacks, room prep, and day resets. | B, E/M4, P3, P5–P7 |
+| **Scene & Props** | `Canal420GreyboxBuilder.cs`, prop & character partials, `PropSelectionRoot.cs`, `Canal420SceneValidator.cs` | Hierarchy, pivots, meshes, colliders, spawns, clearances, static flags, and occlusion culling. | B, R, U, V, G, E, P1–P7 |
+| **Lighting & Shaders** | `DayManager.cs`, `SanityEffects.cs`, `ProceduralCRTFeed.cs`, `MirrorHauntController.cs`, `AtmosphericParticlesController.cs`, visual generators | Exposure, shadows, saturation, emissives, cookies, reflections, and render cost. | B, R, V, G, E/M1, P1–P7 |
+| **UI & Modals** | Five UI scripts, `InteractionSystem.cs`, `SafeBoxPuzzle.cs`, `PlayerController.cs` | Concurrency, cursor state, pause, FOV, residual inputs, and day transitions. | B, R, V, G, E/M3, P1–P4 |
+| **Player & Controls** | `PlayerController.cs`, `FlashlightController.cs`, `GameSettingsUI.cs`, `InteractionSystem.cs`, `DayManager.cs` | Capsule dimensions, ceiling check, reach, footsteps, zoom, sprint, sofa seating, and restricted camera. | B, E/M3, P1, P3, P4 |
+| **Audio** | `Canal420AudioManager.cs`, builder, `DayManager.cs`, `TVController.cs`, `InspectableObject.cs`, `DoorInteractable.cs` | Occlusion, gain, ducking, pause handling, power state, reverb zones, and narrative continuity. | B, R, V, G, E/M2, P1–P4 |
+| **Horror & Climax** | `PsychologicalHorrorDirector.cs`, `HallucinationTrigger.cs`, `WatcherHallucination.cs`, `HumanoidSpasmAnimator.cs`, `DayManager.cs`, effects | Scare concurrency, camera control, lighting blackout, line of sight, audio, and climax exit. | B, E/Phase3, P3, P4, P6, P7, plus G and U if geometry changed |
 
-### Dependências gráficas
+### Graphics Dependencies
 
-| Shader | Consumidor ou contrato |
+| Shader | Consumer or Contract |
 |---|---|
-| `Canal420/CRTPhosphorDisplay` | `ProceduralCRTFeed` e `TVController` aplicam emissão linear, de 1,35 no plantão a no máximo 2,15 na interferência. Nos 2 s finais, `SetBroadcastCeilingDip` reduz o plafon de 0,504 a 0,18 no brilho padrão. |
-| `Canal420/LowPolyDirtyLit` | Superfícies retro, AO, normais, rugosidade e `DiffuserRadiance`. A máscara URP distingue o foco com sombra de `OpalReturn`. `_CanalRoomBounds` restringe a difusão ao cômodo, unificando o cotovelo aberto do corredor (`4`+`5`) e os vãos dos 3 arcos com fade suave e bloqueio de faces inferiores sob móveis (`Y ≤ 2,10 m`). O rebote de piso amostra a sombra no piso (`Y = 0,05 m`). Paredes, tetos, pisos e azulejos usam gradação contínua (`_PenumbraQuantBlend = 0`). |
-| `Canal420/NightWindowBackdrop` | Exterior de sódio com paralaxe. O `DayManager` zera a contribuição durante o breu com `_Canal420TrapBlackout` e alterna para céu frio de amanhecer sem postes de sódio no Dia 4 via `_Canal420DawnFactor`. |
-| `Canal420/RainyWindowGlass` | Transparência com alpha pré-multiplicado (`Blend One OneMinusSrcAlpha`, `_ALPHAPREMULTIPLY_ON`), preservando reflexos especulares e gotas de chuva sobre o exterior noturno, com neblina pré-multiplicada. |
-| `Canal420/PlanarMirror` | `MirrorHauntController` e `_ReflectionTex`. A névoa inferior depende da luminância refletida. |
-| `Canal420/VolumetricLightCone` | `AtmosphericParticlesController` usa a fase de Mie, a profundidade da cena e a altura dos tampos em `_Fixture`. O valor 1 em `_Fixture.w` seleciona o vidro opalino horizontal. Ele conserva o eixo vertical mesmo com o refletor inclinado. Os lóbulos do tecido e os cookies compartilham os valores de transmissão. A lanterna usa o ângulo entre o feixe e o observador. |
+| `Canal420/CRTPhosphorDisplay` | `ProceduralCRTFeed` and `TVController` apply linear emission, from `1.35` during the news bulletin up to a max of `2.15` during interference. In the final `2 s`, `SetBroadcastCeilingDip` dims the living room ceiling fixture from `0.504` to `0.18` at default brightness. |
+| `Canal420/LowPolyDirtyLit` | Retro surfaces, AO, normals, roughness, and `DiffuserRadiance`. The URP rendering layer mask distinguishes shadow-casting direct spots from `OpalReturn`. `_CanalRoomBounds` confines diffusion to each room, unifying the open corridor elbow (`4`+`5`) and all 3 arch openings with soft fade and blocking undersides beneath furniture (`Y ≤ 2.10 m`). Floor bounce samples shadows on the floor plane (`Y = 0.05 m`). Walls, ceilings, floors, and tiles use continuous shading (`_PenumbraQuantBlend = 0`). |
+| `Canal420/NightWindowBackdrop` | Sodium-lit exterior with parallax. `DayManager` zeroes its contribution during the climax blackout via `_Canal420TrapBlackout` and switches to a cold dawn sky without sodium streetlights on Day 4 via `_Canal420DawnFactor`. |
+| `Canal420/RainyWindowGlass` | Premultiplied-alpha transparency (`Blend One OneMinusSrcAlpha`, `_ALPHAPREMULTIPLY_ON`), preserving specular reflections and rain droplets over the night exterior, with premultiplied fog. |
+| `Canal420/PlanarMirror` | `MirrorHauntController` and `_ReflectionTex`. Lower condensation/fog responds to reflected luminance. |
+| `Canal420/VolumetricLightCone` | `AtmosphericParticlesController` uses Mie phase, scene depth, and tabletop clip height in `_Fixture`. Setting `_Fixture.w = 1` selects horizontal opal glass and preserves the vertical axis even when the reflector is tilted. Fabric lobes and cookies share transmission values. The flashlight uses the angle between beam and viewer. |
 
-`ProceduralCRTFeed` trabalha a 20 FPS e compartilha `Probe_Sala` com o sistema de reflexões do `DayManager` (`CurrentReflectionProbeBaseIntensity`, histerese `>= 0.012` em `Probe_Sala.intensity` para evitar re-blit contínuo do atlas octahedral Forward+ a cada quadro). O ganho adicional da TV é de até 0,10. A TV suspende esse ganho no corte de energia. Ambos possuem proteções contra renderizações simultâneas.
+`ProceduralCRTFeed` runs at 20 FPS and shares `Probe_Sala` with `DayManager`'s reflection system (`CurrentReflectionProbeBaseIntensity`, hysteresis `>= 0.012` on `Probe_Sala.intensity` to avoid continuous per-frame re-blits of the Forward+ octahedral atlas). Additional TV bounce gain is capped at `0.10` and suspended on power cuts. Both guard against concurrent probe renders.
 
-`FaucetWaterController.IsRunning` alimenta o vapor em `AtmosphericParticlesController.UpdateFaucetSteam()`.
+`FaucetWaterController.IsRunning` drives bathroom steam in `AtmosphericParticlesController.UpdateFaucetSteam()`.
 
-A v49 mantém os dados de superfície na mesma textura linear. R representa altura, GB são as diferenças centrais e A guarda a transmissão do pigmento nos azulejos, tapetes e colchas. As projeções triplanares de peso insignificante são descartadas após o cálculo das derivadas. As gravuras da baía e do porto são geradas sem texto por `Canal420PrintDetailsGenerator`.
+v49 keeps surface data packed into a single linear texture: R holds height, GB hold central differences, and A stores pigment transmission for tiles, rugs, and bedspreads. Negligible-weight triplanar projections are culled after derivative evaluation. Bay and port engravings are generated text-free by `Canal420PrintDetailsGenerator`.
 
-O espelho recorta a projeção aos limites do vidro. O alvo HDR tem 352 × 380 pixels. A câmera parada e visível atualiza a 20 Hz, com atualização imediata em movimento ou aparição. A TV trabalha a 20 FPS, com intervalo mínimo de 0,42 s entre atualizações regulares de sua sonda. O inspetor 3D compartilha materiais por cor e suspende a câmera quando vazio.
+The mirror clips projection to the glass bounds. Its HDR target is `352 × 380` px. A stationary visible mirror updates at 20 Hz, with immediate updates on camera motion or apparition events. The TV runs at 20 FPS with a minimum `0.42 s` interval between regular probe updates. The 3D inventory inspector shares materials by color and suspends its camera when empty.
 
-### Exportação
+### Export / Builds
 
-| Plataforma | Método confirmado | Configuração |
+| Platform | Confirmed Method | Configuration |
 |---|---|---|
 | Windows | `Canal420.Editor.Canal420BuildHelper.BuildWindowsStandalone()` | Windows64, Mono, `Builds/Windows/Canal420.exe` |
 | macOS | `Canal420.Editor.Canal420BuildHelper.BuildMacOSStandaloneBatch()` | ARM64, IL2CPP, `Builds/macOS/Canal 420.app` |
 
-Ambas exportam exclusivamente `SampleScene.unity` e restauram as configurações anteriores de backend. A exportação macOS também substitui a cópia do aplicativo na raiz, caso exista.
+Both export exclusively `SampleScene.unity` and restore prior scripting backend settings. The macOS export also replaces any existing `.app` copy in the workspace root.
 
 ---
 
-## 5. Lista Vermelha de Invariantes e Divergências Encontradas
+## 5. Red List of Invariants and Discovered Divergences
 
-### 5.1. Invariantes estruturais
+### 5.1. Structural Invariants
 
-| Domínio | Contrato obrigatório |
+| Domain | Mandatory Contract |
 |---|---|
-| Versão | `Casa_Base/Greybox_Arquitetura_v53`, com `Greybox_Arquitetura_v52` (e anteriores) somente em `LegacyVersionMarkers`. |
-| Residência | `13.20 × 12.20 m`, `X [-6.70, 6.50]`, `Z [-6.00, 6.20]`, altura `2.74 m`. |
-| Player | `CharacterController` com altura `1.80`, raio `0.30`, câmera em `1.65`. |
-| Spawns | Seis referências configuradas, incluindo `Spawn_Sofa_Levantar`. `Spawn_Dia4_QuartoFilhas.x ≤ 3.30`. |
-| Sofá | Pelo menos quatro colisores compostos, cobrindo aproximadamente `Z [-2.54, -1.66]`. |
-| Fogão | `Pano_Forno_Frente` diretamente sob `Fogao`, com `Mesh_Pano_Forno`. |
-| Forno | `Porta_Forno_Pivot`, ID `porta_forno_cozinha`, `SwingHinge`, collider habilitado e não-trigger. |
-| Interação | `Fogao_Interagir.minY ≥ 0.83` e `Estante_Sala_Interagir.maxY ≤ 1.66`. |
-| Rack | Cinco áreas de interação sem sobreposição tridimensional superior à tolerância de `0.001 m`. |
-| Clímax | Zona livre `X [3.08, 4.78]`, `Z [2.15, 4.48]`, `Y (0.025, 1.80)`. |
-| Contêineres | Pelo menos dez, com `movingPart` válido e `gaveta_margaret_trancada` permanentemente trancada. |
-| Alucinações | Pelo menos três gatilhos. `Trigger_3_SussurrosPorta` exige `pre_sussurros_corredor` e `OpenDoorway`. |
-| Personagens | Cinco silhuetas auditadas, malhas entre 1.200 e 2.500 triângulos, mínimo de 15 ossos, `Animator` e controller vinculados. |
-| Malhas | Volume assinado positivo, ausência de arestas abertas e normais invertidas. |
-| Transformações | Valores finitos, escalas positivas, ancoragem e ausência de Z-fighting detectável. |
+| Version | `Casa_Base/Greybox_Arquitetura_v53`, with `Greybox_Arquitetura_v52` (and older) only inside `LegacyVersionMarkers`. |
+| Residence | `13.20 × 12.20 m`, `X [-6.70, 6.50]`, `Z [-6.00, 6.20]`, height `2.74 m`. |
+| Player | `CharacterController` height `1.80`, radius `0.30`, camera at `Y = 1.65`. |
+| Spawns | Six configured references, including `Spawn_Sofa_Levantar`. `Spawn_Dia4_QuartoFilhas.x ≤ 3.30`. |
+| Sofa | At least four compound colliders covering roughly `Z [-2.54, -1.66]`. |
+| Stove | `Pano_Forno_Frente` directly under `Fogao`, using `Mesh_Pano_Forno`. |
+| Oven | `Porta_Forno_Pivot`, ID `porta_forno_cozinha`, `SwingHinge`, enabled non-trigger collider. |
+| Interaction | `Fogao_Interagir.minY ≥ 0.83` and `Estante_Sala_Interagir.maxY ≤ 1.66`. |
+| TV Rack | Five interaction volumes with no 3D overlap exceeding `0.001 m` tolerance. |
+| Climax | Clear zone `X [3.08, 4.78]`, `Z [2.15, 4.48]`, `Y (0.025, 1.80)`. |
+| Containers | At least ten, each with a valid `movingPart`, and `gaveta_margaret_trancada` permanently locked. |
+| Hallucinations | At least three triggers. `Trigger_3_SussurrosPorta` requires `pre_sussurros_corredor` and `OpenDoorway`. |
+| Characters | Five audited silhouettes, meshes between 1,200 and 2,500 triangles, at least 15 bones, linked `Animator` and controller. |
+| Meshes | Positive signed volume, zero open boundary edges, zero inverted normals. |
+| Transforms | Finite values, positive scales, proper grounding, and no detectable Z-fighting. |
 
-O acesso ao interior dos contêineres depende de:
+Access to container interiors depends on:
 
 ```csharp
 isOpen && !isDay2AjarActive && currentProgress >= 0.72f
 ```
 
-`RefreshInteriorAccess()` aplica essa restrição somente em runtime. Isso explica por que o validador exige os colliders interiores habilitados na cena gerada.
+`RefreshInteriorAccess()` enforces this restriction only at runtime, which is why the scene validator expects interior colliders to remain enabled in the generated scene.
 
-A v53 preserva os centros livres dos tapetes, as portas sem chapas de base, o guarda-chuva sozinho no cabideiro e o porta-retrato na estante voltado para a parede. O quarto usa duas instâncias de `Mesh_Travesseiro_Macio`. Cada folha do guarda-roupa leva três dobradiças. A auditoria do escritório exige a fita impressa da calculadora. O bloco removido não deve voltar por uma exigência de teste antiga.
+v53 preserves clear rug centers, doors without lower kickplates, the umbrella alone on the entryway coat stand, and the living-room bookshelf photo frame turned toward the wall. The master bedroom uses two instances of `Mesh_Travesseiro_Macio`. Each wardrobe door leaf carries three hinges. The office audit requires the printed calculator paper tape; the previously removed notepad must not be re-added for an outdated test expectation.
 
 ### 5.2. Static Batching
 
-**Preservar `BatchingStatic` nas malhas estáticas**, incluindo os cinco objetos interativos do quarto das filhas.
+**Preserve `BatchingStatic` on static meshes**, including the five interactive objects inside the daughters' room.
 
-**Remover das hierarquias móveis**, especialmente:
+**Remove `BatchingStatic` from movable hierarchies**, especially:
 
-- Portas, maçanetas, gavetas e respectivas peças sincronizadas.
+- Doors, handles, drawers, and their synchronized child parts.
 - `Porta_Forno_Pivot`.
-- `Fita_VHS_2_Grp` e `Visor_VCR`.
+- `Fita_VHS_2_Grp` and `Visor_VCR`.
 - `Tecla_Cofre_*`.
-- Cadeiras sujeitas a anomalias.
+- Chairs subject to anomaly movement.
 - `Secretaria_Eletronica_D3/LED_Mensagens`.
 
-`ConfigureStaticFlagsAndBatching()` exclui pivôs móveis e ignora o marcador de seleção. `MarkPropSelectionRoots` marca conjuntos com posição local própria e pelo menos duas peças visuais diretas. O clique na Scene seleciona o conjunto mais próximo. Escolha o filho na Hierarchy para ajustar uma peça. Use Pivot para preservar o ponto de suspensão e Center para girar pelo centro visual.
+`ConfigureStaticFlagsAndBatching()` excludes moving pivots and ignores the selection marker. `MarkPropSelectionRoots` marks assemblies that have their own local position and at least two direct visual child parts. Clicking in the Scene view selects the nearest marked assembly; select a child in the Hierarchy to adjust an individual piece. Use Pivot mode to preserve suspension points and Center mode to rotate around visual center.
 
-`Canal420ProcessGameScene` usa `IProcessSceneWithReport` na cópia do jogo. `PrepareGameGeometry` remove os marcadores de seleção e chama `BatchRoomDetails` na arquitetura e em `Ambiente_QuartoFilhas_Greybox`. Os lotes usam as transformações atuais e malhas em memória, separados por ambiente, material, projeção e recepção de sombras. Só a cópia desliga os renderers combinados. Após o agrupamento estático nativo, P1 verifica o intervalo de submalhas do renderer em `m_StaticBatchInfo`. O total de submalhas da malha compartilhada inclui outros objetos. M1 rejeita lotes na cena editável e testa a conversão em prévia isolada. M1 e P1 verificam nomes únicos, limites, material, submalha, flags e ausência de colisores.
+`Canal420ProcessGameScene` implements `IProcessSceneWithReport` on the playable copy. `PrepareGameGeometry` removes selection markers and calls `BatchRoomDetails` on the architecture and `Ambiente_QuartoFilhas_Greybox`. Batches use current transforms and in-memory meshes, grouped by room, material, cast-shadow, and receive-shadow flags. Only the playable copy disables the combined source renderers. After Unity's native static batching, P1 inspects the renderer's submesh range via `m_StaticBatchInfo` (the shared mesh's total submesh count includes other objects). M1 rejects `Lote_*` objects in the editable scene and tests conversion in an isolated preview. M1 and P1 verify unique names, bounds, materials, submesh integrity, flags, and absence of colliders on batch objects.
 
-Limpe os canais antigos com `Mesh.Clear(false)` antes de atualizar uma malha gerada. Compare duas reconstruções, inclusive pesos, índices, poses de referência, controlador e seis clipes. As quatro malhas têm 17 ossos por rig. A máscara de mandíbula de Cian e ShadowDash difere da usada por Margaret e ChildWatcher.
+Clear stale vertex channels with `Mesh.Clear(false)` before updating any generated mesh. Compare two consecutive rebuilds including bone weights, indices, bind poses, animator controller, and all six clips. All four character meshes have 17 bones per rig; the jaw mask of Cian and ShadowDash differs from Margaret and ChildWatcher.
 
-### 5.3. Iluminação e materiais
+### 5.3. Lighting and Materials
 
-| Elemento | Invariante |
+| Element | Invariant |
 |---|---|
 | `RenderSettings.skybox` / `sun` | `null` |
-| `Directional Light` / `houseMainLight` | Desabilitadas e zeradas quando presentes |
+| `Directional Light` / `houseMainLight` | Disabled and zeroed when present |
 | `houseInteriorLights` | 9 |
 | `secondaryMotivatedLights` | 3 |
 | `architecturalFillLights` | 1 |
 | `interiorReflectionProbes` | 8, `Realtime`, `SolidColor`, `boxProjection = true` |
-| Saturação | Máximo `0.45` em todas as luzes, inclusive as inativas, após aplicar cada dia |
-| `_SurfaceTexStrength` | `[0.08, 0.30]` nos materiais retro aplicáveis |
-| `M_Mirror_Glass` | Somente a lâmina do espelho do banheiro. Os painéis dos armários recebem `M_Vidro_Espelhado_Armarios` sem câmera planar adicional. |
-| `M_Clear_Glass` | Mínimo de oito vidros transparentes |
-| `M_Clear_Glass` e `M_Frosted_Glass` | `CreateTransparentGlassMat` preserva o reflexo especular do URP Lit com `_ALPHAPREMULTIPLY_ON` e origem `One`. O teste M1 verifica os dois materiais após a reconstrução. |
-| ShadowBoxes | Aberturas físicas e painéis de fechamento `TwoSided` |
-| `SanityEffects` | `safeLift` mínimo `0.0008`, preservando leitura das áreas escuras |
+| Saturation | Max `0.45` across all lights, including inactive ones, after applying each day |
+| `_SurfaceTexStrength` | `[0.08, 0.30]` on applicable retro materials |
+| `M_Mirror_Glass` | Exclusive to the bathroom mirror sheet (`Lamina_Espelho`). Cabinet glass panels use `M_Vidro_Espelhado_Armarios` without any extra planar camera. |
+| `M_Clear_Glass` | At least eight transparent glass panes |
+| `M_Clear_Glass` and `M_Frosted_Glass` | `CreateTransparentGlassMat` preserves URP Lit specular reflections using `_ALPHAPREMULTIPLY_ON` and `SrcBlend = One`. Test M1 verifies both materials after rebuild. |
+| ShadowBoxes | Physical openings and `TwoSided` enclosure panels |
+| `SanityEffects` | `safeLift` minimum `0.0008`, keeping dark areas legible |
 
-O entardecer do Dia 1 destaca a coluna da sala, o abajur de Margaret, a bancada do escritório e a arandela do espelho. O Dia 2 esfria a casa e dá destaque à TV. No Dia 3, o corredor leste oscila com mudança de cor do filamento. A luz restaurada alcança o retrato e o teclado. O quarto amanhece frio no Dia 4.
+Day 1 dusk highlights the living room floor lamp, Margaret's bedside lamp, the office desk lamp, and the bathroom mirror sconce. Day 2 cools the house and emphasizes the TV. On Day 3, the east corridor flickers with filament color shift, and restored power illuminates both the portrait and the safe keypad. On Day 4, the daughters' room opens to a cold dawn.
 
-- Cada plafon conserva o spot com sombra dentro do vidro (alinhado verticalmente, com inclinação máxima `<= 8°` apenas nos dois trechos longos) e reaproveita o único `_HaloLight` em `Estado_Ligado`. Este representa a difusão próxima e o primeiro retorno, sem brilho especular adicional. `SyncLampFixtureVisual` aplica a mesma cor e 19,8% da intensidade instantânea ao retorno. Alcance de 2,26 m nos dois trechos do corredor e 3,36 m nos cômodos. `OpalReturn` une os dois braços do corredor em `Z = 2,02 m`, cobre os vãos dos 3 arcos sem vazar em paredes sólidas (`smoothstep(-0,055, -0,005, d)`), reduz o wrap junto ao piso e bloqueia faces inferiores abaixo de `2,10 m`. O rebote de piso (`floorReturn`, abaixo de `78 cm`) amostra a sombra no piso (`Y = 0,05 m`, deslocado `14 cm` na normal horizontal). A cerâmica usa resposta mais neutra que a madeira.
-- `DayManager.RoomBounds` é a fonte dos oito retângulos XZ para `DecorationRoom` e o shader. Na recriação, ajuste os limites junto com a planta e as sondas. Mantenha `PC_RPAsset.useRenderingLayers` ativo. O retorno usa bit 4 e os bits 1–3 para a célula, sem o bit 0. O foco usa bits 0 e 5, com bit 6 para piso frio. Reserve essas combinações para os plafons. Materiais opacos de livros, plantas, sabonete, metal pintado da luminária e pele/vestuário de personagens usam `LowPolyDirtyLit` limpo para resposta indireta coerente; `M_Office_Cabinet_Metal` permanece em `URP/Lit` com `metallic = 0,04` (esmalte dielétrico).
-- O gerador reconstrói sete cookies. O rebote do arco (`Fill_Spill_ArcoCozinha_Sala`, `72°`) e a contraluz de Margaret (`Luz_Contraluz_Margaret`) projetam sombras respeitando a qualidade gráfica (`Hard`/`Soft`). O rebote do arco herda a cor da cozinha e fica desligado no menu. A 50% de brilho, as intensidades são 0,15 no Dia 1, 0,11 no Dia 2, zero no apagão, 0,10 depois do disjuntor e 0,09 depois do cofre. A neblina interna exponencial usa densidades contidas (`0,0040–0,0062`) para preservar profundidade sem lavar sombras escuras.
-- O visor usa um spot de 18,5 cm inclinado sobre as teclas. Os LEDs, luminárias e a TV recebem emissão linear via `SetVector`. As cúpulas acompanham a potência da fonte. O controlador limita a dispersão do abajur e da luminária do escritório à parte acima do tampo. O foco da lanterna usa 24°, 14,5 m e ganho de 1,75, com recuo contra paredes (`SphereCastNonAlloc`) e rebote hemisférico indireto orientado pela normal de impacto (`Lanterna_Rebote_Indireto`, runtime-only).
-- `SanityEffects.ConfigureOpticalBloom` define limiar 1,28 em gama, dispersão 0,58, limite 5,2, filtro de alta qualidade e cor branca. O PC usa correção de cor HDR com tonemapping Neutral, buffer de 32 bits e dithering mesmo em Baixo. A referência de 50% acrescenta 1,25 EV à exposição de cada dia. O contraste em LogC é 2,25 / 2,75 / 2 / 1,5. O perfil salvo inclui o grão Medium3 do Dia 1. O SSAO por profundidade usa raio 0,21 e intensidade 0,54.
-- O builder configura cada sonda inativa antes de registrá-la em tempo real. As sondas usam `ViaScripting` e `IndividualFaces`, sem as camadas 30 e 31. No Dia 1, a base é 0,64. A maioria avança 7,5 cm em cada parede e 12 cm no piso e no teto, com transição de 7 cm. Os limites voltados para os dois arcos se sobrepõem em 15 cm. A sonda norte começa em Z = 1,84 m, com transição de 14 cm e margem vertical de 16 cm. Ao terminar a abertura/fechamento de portas internas, `DoorInteractable` chama `DayManager.NotifyInteriorDoorSettled` (com cooldown `0,90 s`) para atualizar somente as 1–2 sondas adjacentes ao vão. Confira a cobertura no piso, nos arcos e na curva, sem levar essa sonda ao cofre.
-- **Revisão de realismo de iluminação (código + compilação verificados; reconstrução/execução no Editor pendentes enquanto a ponte Unity MCP estiver desconectada):** corrigidos vazamentos de `Fill_Spill_ArcoCozinha_Sala` e `Luz_Contraluz_Margaret`, costuras e vazamento sob móveis de `OpalReturn`, amostragem de sombra no piso de `floorReturn`, inclinação excessiva dos plafons, alpha pré-multiplicado em `RainyWindowGlass`, amanhecer sem sódio em `NightWindowBackdrop` (`_Canal420DawnFactor`), metallicidade dielétrica em pintados, neblina interna, recuo e rebote hemisférico da lanterna e atualização de sondas ao mover portas. Ao abrir/focar o Unity Editor, executar `R`, `U`, `V`, `G`, `E` e `P1–P7` para materializar os novos parâmetros na cena e validar os shaders compilados no Metal/Editor.
-- **Overhaul Cômodo 1 (`Quarto_Casal`, `v50`) — recalibração chiaroscuro (código + compilação verificados; execução no Editor pendente):** `Luz_Quarto_Cian` ajustado para `range = 3,80 m`, `spotAngle = 118°`, `innerSpotAngle = 54°` e curvas reduzidas no `DayManager` (Dia 1 `0,64x` com leve arrefecimento de burnout, Dia 2 `0,56x` frio depressor, Dia 3 Restaurado `0,34x`, Dia 3 Safe Brownout preservado em `0,22x`); `Luz_Abajur_Margaret` elevado para `range = 2,75 m`, `shadowBias = 0,012`, `shadowNormalBias = 0,10` e intensidades `0,62 / 0,44 / 0,68` (Safe Brownout preservado em `0,26`), com `AtmosphericParticlesController` recalibrado mantendo `Z_max = 6,13 m < 6,20 m` e recorte em `Tampo_Criado`. `Espelho_Penteadeira_Comoda` foi removido a pedido; `M_Print_Espelho_Envelhecido` permanece disponível no gerador, sem uso na cena, e `M_Mirror_Glass == 1` segue exclusivo do Banheiro. Referência completa em [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md).
-- **Overhaul Cômodo 3 (`Corredor_AlaLeste`, `v51`) — chiaroscuro dos 3 focos em L (verificado ao vivo no Editor — 33/33 testes + URP):** `Luz_Corredor_Oeste` (`range = 3,35 m`, `spotAngle = 122°`, `innerSpotAngle = 48°`, Dia 1 `1,34 × 0,68 = 0,911`, Dia 2 `0,90 × 0,60 = 0,540`, Dia 3 Restaurado `0,48`, Dia 3 Safe Brownout preservado em `0,18`), `Luz_Corredor_Centro` (`range = 4,25 m`, `spotAngle = 140°`, `innerSpotAngle = 48°`, inclinação `7,97°` preservada cobrindo os 3 pontos de `AssertBeamCoverage`, Dia 1 `1,34 × 0,56 = 0,750`, Dia 2 `0,90 × 0,48 = 0,432`, Dia 3 Restaurado `0,56`, Safe Brownout `0,56 × 0,42 = 0,235`), e `Luz_Corredor_Leste` (`range = 3,70 m`, `spotAngle = 114°`, `innerSpotAngle = 44°`, Dia 1 `0,48`, Dia 2 `0,36` mais frio, Dia 3 Restaurado `0,46` com sputter/resfriamento de filamento). Dispersão `hall` em `AtmosphericParticlesController` ajustada para `radius = 0,68`, `length = 0,92`, `density = 0,0076`, `halo = 0,28` e `Corredor_AlaNorte` restrita a `Z ∈ [2,13..5,93]`. Referência completa em [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md).
+- Each ceiling plafon keeps its shadow-casting spot inside the glass dome (vertically aligned, with max tilt `<= 8°` only on the two long spans) and reuses the single `_HaloLight` under `Estado_Ligado`. This represents near-field diffusion and first bounce without extra specular glare. `SyncLampFixtureVisual` applies the same color and `19.8%` of instantaneous intensity to the return light. Range is `2.26 m` on the two corridor spans and `3.36 m` in rooms. `OpalReturn` joins both corridor arms at `Z = 2.02 m`, bridges all 3 arch openings without bleeding through solid walls (`smoothstep(-0.055, -0.005, d)`), tapers wrap near the floor, and masks undersides below `2.10 m`. Floor bounce (`floorReturn`, below `78 cm`) samples shadows on the floor plane (`Y = 0.05 m`, offset `14 cm` along the horizontal normal). Ceramic tile uses a more neutral response than wood.
+- `DayManager.RoomBounds` is the single source of the eight XZ rectangles for `DecorationRoom` and the shader. When modifying the floor plan, update bounds alongside architecture and reflection probes. Keep `PC_RPAsset.useRenderingLayers` enabled. Diffuse return uses bit 4 and bits 1–3 for the room cell, without bit 0. Direct spots use bits 0 and 5, plus bit 6 for tile floors. Reserve these bit combinations exclusively for ceiling fixtures. Opaque materials for books, plants, soap, painted lamp metal, and character skin/clothing use clean `LowPolyDirtyLit` for coherent indirect response; `M_Office_Cabinet_Metal` stays on `URP/Lit` with `metallic = 0.04` (dielectric enamel).
+- The generator rebuilds seven light cookies. The arch spill (`Fill_Spill_ArcoCozinha_Sala`, `72°`) and Margaret's backlight (`Luz_Contraluz_Margaret`) cast shadows respecting graphics quality (`Hard`/`Soft`). The arch spill inherits the kitchen light color and stays off in the main menu. At 50% brightness, its intensities are `0.15` on Day 1, `0.11` on Day 2, `0` during blackout, `0.10` after breaker restoration, and `0.09` after the safe. Exponential interior fog uses restrained densities (`0.0040–0.0062`) to preserve depth without washing out dark shadows.
+- The safe visor uses an `18.5 cm` spot tilted over the keypad. LEDs, fixtures, and the TV receive linear emission via `SetVector`. Lamp shades track source power. `AtmosphericParticlesController` clips bedside and office lamp scattering above their respective tabletops. The focused flashlight uses `24°`, `14.5 m`, and `1.75x` gain, with wall pullback (`SphereCastNonAlloc`) and impact-normal-oriented indirect hemispherical bounce (`Lanterna_Rebote_Indireto`, runtime-only).
+- `SanityEffects.ConfigureOpticalBloom` sets threshold `1.28` (gamma), scatter `0.58`, clamp `5.2`, high-quality filter, and white tint. `PC_RPAsset` uses HDR color grading with Neutral tonemapping, 32-bit buffer, and camera dithering even on Low quality. The 50% brightness reference adds `+1.25 EV` to each day's exposure. LogC contrast values are `2.25 / 2.75 / 2.0 / 1.5`. The saved profile includes Day 1 `Medium3` film grain. Depth-based SSAO uses radius `0.21` and intensity `0.54`.
+- The builder configures each probe while inactive before registering it in realtime mode. Probes use `ViaScripting` and `IndividualFaces`, excluding Layers 30 and 31. Day 1 base intensity is `0.64`. Most probes inset `7.5 cm` into walls and `12 cm` into floor/ceiling with `7 cm` blend distance. Bounds facing the two arches overlap by `15 cm`. The north corridor probe begins at `Z = 1.84 m` with `14 cm` blend distance and `16 cm` vertical margin. When an interior door finishes opening or closing, `DoorInteractable` calls `DayManager.NotifyInteriorDoorSettled` (`0.90 s` cooldown) to refresh only the 1–2 adjacent probes. Verify coverage on the floor, through the arches, and around the corridor bend without extending the north probe into the safe.
+- **Lighting realism pass (code + compilation verified; live rebuild/tests pending whenever Unity MCP bridge is offline):** fixed leaks on `Fill_Spill_ArcoCozinha_Sala` and `Luz_Contraluz_Margaret`, seams and under-furniture bleed in `OpalReturn`, floor shadow sampling in `floorReturn`, excessive ceiling spot tilt, premultiplied alpha on `RainyWindowGlass`, sodium-free dawn in `NightWindowBackdrop` (`_Canal420DawnFactor`), dielectric metallic on painted surfaces, interior fog density, flashlight pullback and hemispherical bounce, and door-settled probe refreshes. Whenever opening/focusing Unity Editor after shader/lighting edits, run `R`, `U`, `V`, `G`, `E`, and `P1–P7` to materialize parameters in the scene and validate Metal/Editor shader compilation.
+- **Room 1 Overhaul (`Quarto_Casal`, `v50`) — chiaroscuro recalibration (code + compilation verified; live-verified in `v51`):** `Luz_Quarto_Cian` tuned to `range = 3.80 m`, `spotAngle = 118°`, `innerSpotAngle = 54°` and reduced `DayManager` curves (Day 1 `0.64x` with slight burnout cooling, Day 2 `0.56x` cold depressant, Day 3 Restored `0.34x`, Day 3 Safe Brownout preserved at `0.22x`); `Luz_Abajur_Margaret` raised to `range = 2.75 m`, `shadowBias = 0.012`, `shadowNormalBias = 0.10`, intensities `0.62 / 0.44 / 0.68` (Safe Brownout preserved at `0.26`), with `AtmosphericParticlesController` recalibrated to keep `Z_max = 6.13 m < 6.20 m` and clip at `Tampo_Criado`. `Espelho_Penteadeira_Comoda` was removed on request; `M_Print_Espelho_Envelhecido` remains available in the generator but unused in-scene, and `M_Mirror_Glass == 1` stays exclusive to the Bathroom. Full reference in [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md).
+- **Room 3 Overhaul (`Corredor_AlaLeste`, `v51`) — L-corridor 3-spot chiaroscuro (live-verified in Editor — 33/33 tests + URP):** `Luz_Corredor_Oeste` (`range = 3.35 m`, `spotAngle = 122°`, `innerSpotAngle = 48°`, Day 1 `1.34 × 0.68 = 0.911`, Day 2 `0.90 × 0.60 = 0.540`, Day 3 Restored `0.48`, Day 3 Safe Brownout preserved at `0.18`), `Luz_Corredor_Centro` (`range = 4.25 m`, `spotAngle = 140°`, `innerSpotAngle = 48°`, `7.97°` tilt preserved covering all 3 `AssertBeamCoverage` points, Day 1 `1.34 × 0.56 = 0.750`, Day 2 `0.90 × 0.48 = 0.432`, Day 3 Restored `0.56`, Safe Brownout `0.56 × 0.42 = 0.235`), and `Luz_Corredor_Leste` (`range = 3.70 m`, `spotAngle = 114°`, `innerSpotAngle = 44°`, Day 1 `0.48`, Day 2 `0.36` cooler, Day 3 Restored `0.46` with filament sputter/cooling). `hall` scattering in `AtmosphericParticlesController` set to `radius = 0.68`, `length = 0.92`, `density = 0.0076`, `halo = 0.28` with `Corredor_AlaNorte` restricted to `Z ∈ [2.13..5.93]`. Full reference in [Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md](Docs/RoomOverhaul/SHARED_OVERHAUL_MEMORY.md).
 
-### 5.4. Áudio e narrativa
+### 5.4. Audio and Narrative
 
-- Oito `AudioBus` e 21 slots de oclusão.
-- Quatro fontes de chuva com fases `0.00 / 0.27 / 0.53 / 0.79`.
-- Pitches distintos, rolloff customizado e camada exterior 2D a `580 Hz`.
-- `Canal420MasterLimiter.ProcessBuffer()` sanitiza valores não finitos.
-- `ComputeOcclusionWeight()` considera portas abaixo de `8°` totalmente oclusivas e abaixo de `35°` parcialmente oclusivas.
-- `ObjectiveStepTick` ignora overrides importados e utiliza síntese procedural.
-- `EerieLullabyHum` aponta para `Foley/eerie_lullaby_vocals`.
-- `CassetteTapeHauntD2` aponta para `Foley/cassette_tape_haunt_d2`.
-- `PhoneHalfRingAborted` permanece definido e sintetizável, sem chamada de reprodução encontrada nos scripts de runtime.
-- `UpdateDay3UnpluggedMachineContinuityBeat()` utiliza `LED_Mensagens` e `LightSwitchClick`, condicionado à leitura do jornal.
-- `preloadAudioData: 1` permanece como requisito documental. Os `.meta` não foram examinados.
+- Eight `AudioBus` channels and 21 occlusion slots.
+- Four rain sources with phase offsets `0.00 / 0.27 / 0.53 / 0.79`.
+- Distinct pitches, custom rolloff, and a 2D exterior rain bed low-passed at `580 Hz`.
+- `Canal420MasterLimiter.ProcessBuffer()` sanitizes non-finite values.
+- `ComputeOcclusionWeight()` treats doors below `8°` as fully occluding and below `35°` as partially occluding.
+- `ObjectiveStepTick` ignores imported overrides and uses procedural synthesis.
+- `EerieLullabyHum` maps to `Foley/eerie_lullaby_vocals`.
+- `CassetteTapeHauntD2` maps to `Foley/cassette_tape_haunt_d2`.
+- `PhoneHalfRingAborted` remains defined and synthesizable, with zero playback calls anywhere in runtime scripts.
+- `UpdateDay3UnpluggedMachineContinuityBeat()` uses only `LED_Mensagens` and `LightSwitchClick`, gated on reading the newspaper.
+- `preloadAudioData: 1` remains a documented requirement across all `.meta` files under `Assets/Audio/`.
 
-**Contrato narrativo:** falas breves, cansadas e defensivas. A cronologia reprimida de `10/09/1994` deve emergir gradualmente. Os nove documentos, registros, prompts e textos impressos precisam permanecer sincronizados com o roteiro.
+**Narrative contract:** brief, exhausted, defensive lines (in PT-BR). The repressed `10/09/1994` timeline must surface gradually. All nine documents, journal logs, prompts, and printed textures must stay synchronized with `roteiro_completo_canal_420.md`.
 
-### 5.5. Divergências e fragilidades técnicas
+### 5.5. Divergences and Technical Fragilities
 
-| Prioridade | Achado verificado | Consequência |
+| Priority | Verified Finding | Consequence |
 |---|---|---|
-| **Alta** | O clímax possui cinco objetos disponíveis, mas permite disparo por profundidade, tempo ou inspeção individual. | O fluxo resumido do `AGENTS.md` pode induzir à interpretação incorreta de que os cinco são obrigatórios. |
-| **Alta** | `RegisterDay2LinearProgress()` aceita tentativa na porta ou contagem suficiente após as pistas centrais. | Tornar a cadeia de alucinações obrigatoriamente linear altera a progressão existente. |
-| **Alta** | `InspectableObject.Interact()` emite `OnTaskCompleted` antes de abrir o documento e no início da reprodução da fita. | Novas reações narrativas precisam considerar o tempo de leitura e reprodução. |
-| **Alta** | `ObjectiveHUD.IsBlockingModalOpen` é um booleano global. Métodos públicos como `OpenJournal()`, `OpenInspector()` e `OpenSettingsMenu()` não reproduzem todas as proteções dos atalhos. | Chamadas programáticas concorrentes podem sobrescrever estados de controles e liberar o bloqueio prematuramente. |
-| **Alta** | `HallucinationTrigger` pode bloquear o jogador durante câmera roteirizada e só restaurá-lo quando `IsBlockingModalOpen` estiver falso. | Existe risco de controles permanecerem bloqueados se outro modal capturar o estado durante a sequência. Requer reprodução em PlayMode. |
-| **Alta** | O teste de progressão utiliza reflexão, chama `ApplyDaySetupImmediate()` e injeta itens e eventos diretamente. | A aprovação do teste não comprova que todos os puzzles são alcançáveis e concluíveis pela interação normal. |
-| Corrigido | A pose do fim do Dia 2 é consumida uma vez ao acordar e limpa nos demais dias. | Conferir as transições de P3 e P5. |
-| Revisto | `DisarmAndHide()` preserva o disparo no mesmo dia. `ResetForDay()` o limpa na preparação do dia e do menu. | Testar reinício sem recarregar a cena. |
-| Corrigido | `RefreshProbePasses()` termina a passagem ativa e agrupa novos pedidos. | P6 cobre jornal, estimulante e atualização de sondas. |
-| Corrigido | `InventoryState.AddItem()` admite apenas o catálogo. | M4 e `CheckInventoryIds` cobrem também os emissores inativos. |
-| **Média** | A mensagem do cofre para `1992`, `1994` e `1995` informa explicitamente “Dia e mês”. | Existe tensão entre o texto atual, também registrado no roteiro, e a orientação de evitar dicas explícitas de puzzle. |
-| **Média** | `DayManager` coordena progressão, luzes, química, interfaces e cinematografia. | Elevado acoplamento, especialmente em resets e cancelamento de corrotinas. |
+| **High** | The climax room has five interactive objects, yet can trigger via depth, time spent, or individual inspections. | The summary flow in `AGENTS.md` could be misread as requiring all five objects. |
+| **High** | `RegisterDay2LinearProgress()` accepts either checking the locked door or reaching the event threshold after core clues. | Enforcing a strictly linear hallucination chain would alter existing progression behavior. |
+| **High** | `InspectableObject.Interact()` emits `OnTaskCompleted` before opening the document reader and at the start of tape playback. | New narrative reactions must account for document reading time and tape playback duration. |
+| **High** | `ObjectiveHUD.IsBlockingModalOpen` is a global boolean. Public methods such as `OpenJournal()`, `OpenInspector()`, and `OpenSettingsMenu()` do not replicate all shortcut guards. | Concurrent programmatic calls can overwrite saved control states and prematurely release the modal lock. |
+| **High** | `HallucinationTrigger` can lock the player during a scripted camera turn and only restores control when `IsBlockingModalOpen` is false. | Controls could remain stuck if another modal captures state mid-sequence. Requires PlayMode reproduction. |
+| **High** | The progression test uses reflection, calls `ApplyDaySetupImmediate()`, and injects items/events directly. | Passing the test does not prove every puzzle is physically reachable and completable through normal player interaction. |
+| Fixed | Day 2 end pose is consumed once on Day 3 wakeup and cleared on all other days. | Verify P3 and P5 transitions. |
+| Reviewed | `DisarmAndHide()` preserves the triggered state within the same day; `ResetForDay()` clears it during day/menu setup. | Test restarting without reloading the scene. |
+| Fixed | `RefreshProbePasses()` finishes the active pass and coalesces new requests into one additional pass. | P6 covers newspaper crash, stimulant, and probe refreshes. |
+| Fixed | `InventoryState.AddItem()` accepts only catalog IDs. | M4 and `CheckInventoryIds` also cover inactive emitters. |
+| **Medium** | The safe hint message for `1992`, `1994`, and `1995` explicitly says `"Dia e mês"` ("Day and month"). | Tension between the current text (also in the script) and the rule against explicit puzzle hints. |
+| **Medium** | `DayManager` coordinates progression, lighting, chemistry, UI, and cinematics. | High coupling, especially during resets and coroutine cancellations. |
 
-### 5.6. Limites da cobertura de validação
+### 5.6. Validation Coverage Limits
 
-`ValidateAllBatch()` executa internamente tanto `ValidateOpenSceneInternal()` quanto `AuditSceneGeometryInternal()`. Lança exceção quando existem erros, permitindo avisos.
+`ValidateAllBatch()` internally runs both `ValidateOpenSceneInternal()` and `AuditSceneGeometryInternal()`. It throws on errors while allowing warnings.
 
-Diferenças relevantes entre o contrato do projeto e a implementação do validador:
+Notable gaps between the project contract and validator implementation:
 
-- A ausência de `FallingPictureFrame` gera aviso.
-- Desvio da câmera superior a `0.05 m` gera aviso.
-- `AuditWalkwayAndSpawnClearance()` verifica cinco spawns por nome e envelope. `Spawn_Sofa_Levantar` é conferido como referência serializada.
-- A auditoria de circulação não simula uma travessia completa com o jogador.
-- `AuditGroupZFighting()` usa tolerância de 1,9 mm e ordena os volumes no eixo X. A triagem não substitui a inspeção visual das superfícies curvas.
-- A auditoria de saturação identificada no validador cobre materiais específicos. A garantia integral das luzes pertence também à suíte EditMode.
-- `PlayMode_ModalConcurrencyAndReturnToMainMenuCleanup()` exercita abertura e fechamento sequencial, sem simular diretamente todas as combinações simultâneas de teclas.
-- `PlayMode_AudioRainDesyncOcclusionSilenceAndPausedVolumeUpdates()` verifica chuva, silêncio, energia e volumes. Não realiza uma comparação explícita da oclusão com portas abertas e fechadas.
+- Missing `FallingPictureFrame` produces a warning rather than an error.
+- Camera height offset exceeding `0.05 m` produces a warning.
+- `AuditWalkwayAndSpawnClearance()` checks five spawns by name and envelope; `Spawn_Sofa_Levantar` is checked only as a serialized reference.
+- Circulation audit does not simulate a full player walkthrough.
+- `AuditGroupZFighting()` uses a `1.9 mm` tolerance and sweeps AABBs along X; this triage does not replace visual inspection of curved surfaces.
+- The saturation check inside the validator targets specific materials; full light saturation guarantees also rely on the EditMode suite.
+- `PlayMode_ModalConcurrencyAndReturnToMainMenuCleanup()` exercises sequential open/close cycles without directly simulating every simultaneous key chord.
+- `PlayMode_AudioRainDesyncOcclusionSilenceAndPausedVolumeUpdates()` verifies rain, silence, power state, and volumes, but does not explicitly compare occlusion values between open and closed doors.
 
-Esses pontos representam riscos identificados por análise estática. Nenhum deles foi classificado como falha reproduzida em execução.
+These points represent risks identified through static analysis rather than confirmed runtime failures.
 
 ---
 
-## 6. Protocolo de Execução para as Próximas Tarefas
+## 6. Execution Protocol for Future Tasks
 
-Antes de uma próxima passagem manual, guarde uma cópia da última cena gerada para comparar com a edição. O arquivo da v52 é histórico e não deve servir de referência para detectar novas mudanças na v53.
+Before a future manual pass, keep a backup copy of the last generated scene to diff against manual edits. The v52 archive is historical and must not be used as a baseline for detecting new changes on v53.
 
-**1. Delimitar o impacto**
+**1. Scope the impact**
 
-Consultar o mapa, o `AGENTS.md`, o estado atual do repositório e os símbolos diretamente relacionados à tarefa. Antes de reconstruir ou executar testes que reabrem a cena, comparar a cena aberta com a salva e preservar o trabalho manual. Salvar no Unity não altera o builder. Incorporar as mudanças desejadas ao código antes da reconstrução. Preservar alterações preexistentes e expandir a leitura dos geradores somente quando necessário.
+Consult this map, `AGENTS.md`, the current repository state, and the exact symbols related to the task. Before rebuilding or running tests that reopen the scene, diff the open scene against the saved one and preserve manual work. Saving in Unity does not update the builder; port desired edits into C# code before rebuilding. Preserve preexisting changes and expand generator reads only as needed.
 
-**2. Verificar contratos e dependências**
+**2. Verify contracts and dependencies**
 
-Rastrear emissores, assinantes, IDs normalizados, referências serializadas, condições de progressão, resets, corrotinas concorrentes e efeitos sobre os quatro dias.
+Trace emitters, subscribers, normalized IDs, serialized references, progression conditions, resets, concurrent coroutines, and cross-day effects across all four days.
 
-**3. Implementar na fonte de verdade**
+**3. Implement in the source of truth**
 
-Modificar o C# responsável. Alterações estruturais serão refletidas no builder ou nos partials correspondentes. Mudanças de geometria/layout exigirão atualização de `LegacyVersionMarkers`, incremento de `VersionMarkerName` (`v53 -> v54`) e sincronização dos validadores.
+Edit the owning C# scripts. Structural changes must be reflected in the builder or its partial classes. Geometry/layout changes require updating `LegacyVersionMarkers`, incrementing `VersionMarkerName` (`v53 -> v54`), and synchronizing the validators.
 
-**4. Sincronizar documentação e cena**
+**4. Synchronize documentation and scene**
 
-Atualizar `roteiro_completo_canal_420.md` para qualquer texto visível alterado e `AGENTS.md` para mudanças arquiteturais. Reconstruir a residência com `MenuBuildResidence()`. Após alterar geometria ou lotes, executar `MenuBakeOcclusionCulling()` e conferir o vínculo da cena ao arquivo de oclusão.
+Update `roteiro_completo_canal_420.md` for any player-visible text change and `AGENTS.md` for architectural changes. Rebuild the residence with `MenuBuildResidence()`. After geometry or batching changes, run `MenuBakeOcclusionCulling()` and confirm the scene's occlusion data link.
 
-**5. Compilar e validar**
+**5. Build and validate**
 
-Executar obrigatoriamente a compilação serializada:
+Always run the serialized build:
 
 ```bash
 while ! mkdir "${TMPDIR:-/tmp}/canal420_build.lock" 2>/dev/null
@@ -666,16 +666,16 @@ dotnet build "Assembly-CSharp.csproj" &&
 dotnet build "Assembly-CSharp-Editor.csproj"
 ```
 
-Exigir **0 erros e 0 avisos**. Em seguida, executar os validadores e testes correspondentes à matriz de impacto, incluindo validação de gameplay real quando os testes automatizados não cobrirem o comportamento alterado.
+Require **0 errors and 0 warnings**. Then execute the validators and test suites required by the impact matrix, including real gameplay validation whenever automated tests do not cover the changed behavior.
 
-**6. Revisar e entregar**
+**6. Review and deliver**
 
-Inspecionar o diff final, confirmar invariantes, verificar regressões nos sistemas acoplados e informar arquivos alterados, resultados dos testes, limitações e riscos residuais.
+Inspect the final diff, confirm invariants, check coupled systems for regressions, and report changed files, test results, limitations, and residual risks.
 
 ---
 
-**Verificação da v49** — Compare a mesma câmera a 1,65 m, com FOV de 60° em 1280 × 720. Registre os contadores disponíveis separadamente. Chamadas de desenho, lotes e interrupções do SRP Batcher representam medições distintas. Os dados do Editor não substituem medições do executável final.
+**v49 verification methodology** — Compare the same camera at `1.65 m` height, `60°` FOV, `1280 × 720`. Record available counters separately: draw calls, batches, and SRP Batcher breaks are distinct metrics. Editor numbers do not substitute for standalone executable measurements.
 
-Para verificar a difusão, use a câmera em (−5,63, 1,65, 1,28) olhando na direção (1, 0,115, 0). No Dia 1, repita com a mesma exposição, sem bloom e sem camada 30, isolando cada plafon e o retorno. Observe os batentes de frente, faça a ida e volta até o quadro e confira o lado oposto da parede do banheiro. Diferencie o escurecimento de perspectiva e o contato na sanca de uma quebra abrupta de intensidade. Compare GPU e CPU no mesmo percurso.
+To inspect diffusion, place the camera at `(-5.63, 1.65, 1.28)` looking along `(1, 0.115, 0)`. On Day 1, repeat with fixed exposure, no bloom, and Layer 30 hidden, isolating each ceiling fixture and its diffuse return. Check doorframes head-on, walk down to the portrait and back, and inspect the far side of the bathroom wall. Distinguish perspective darkening and crown-molding contact shadow from abrupt intensity steps. Compare GPU and CPU along the same path.
 
-Para revisar a iluminação, registre o brilho e a opção de sombras claras. Confira a 50% e no limite superior. Compare o retrato, o teclado, o papel sob a lanterna, a TV vista do sofá, a porta fechada e o quarto antes, durante e depois do breu. Inclua ângulos baixos nos dois tampos. Os testes de iluminação verificam os cookies, a cobertura geométrica, os pesos das sondas nas passagens, o perfil HDR e o corte no clímax. A inspeção visual continua necessária para detectar halos e manchas.
+To review lighting, record the brightness setting and brighter-shadows toggle. Check both `50%` and the upper limit. Compare the portrait, safe keypad, paper under the flashlight, TV viewed from the sofa, closed door, and daughters' room before, during, and after the pitch-black phase, including low angles on both tabletops. Lighting tests validate cookies, geometric coverage, probe weights across openings, HDR profile, and climax blackout, while visual inspection remains necessary to catch halos and blotches.
