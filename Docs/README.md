@@ -36,13 +36,13 @@
 ### 1. New Developer (Onboarding)
 1. [AGENTS.md](../AGENTS.md) (§0–§4) -> 2. [PROJECT_STATUS.md](Production/PROJECT_STATUS.md) -> 3. [DECISIONS.md](Production/DECISIONS.md) -> 4. [ARCHITECTURE.md](../ARCHITECTURE.md) -> 5. [TESTING.md](QA/TESTING.md) (§1–§2) -> 6. [ROADMAP.md](Production/ROADMAP.md)
 
-### 2. AI Coding Agent (General Session)
-1. [AGENTS.md](../AGENTS.md) *(mandatory)* -> 2. [DECISIONS.md](Production/DECISIONS.md) -> 3. [MAPA_MENTAL_OPERACIONAL.md](../MAPA_MENTAL_OPERACIONAL.md) -> 4. Domain-specific doc from `AGENTS.md` §0.4 Routing Map -> 5. [TESTING.md](QA/TESTING.md) (before running any command)
+### 2. AI Coding Agent (General Session — Matches `AGENTS.md` §0.2)
+1. [AGENTS.md](../AGENTS.md) *(mandatory)* -> 2. [MAPA_MENTAL_OPERACIONAL.md](../MAPA_MENTAL_OPERACIONAL.md) -> 3. [DECISIONS.md](Production/DECISIONS.md) -> 4. Domain-specific doc from `AGENTS.md` §0.4 Routing Map -> 5. [TESTING.md](QA/TESTING.md) (before running any command)
 
-### 3. Stage 2 Boost Agent (Implementation)
-1. [AGENTS.md](../AGENTS.md) -> 2. [BOOST_HANDOFF.md](Production/BOOST_HANDOFF.md) *(complete A–J + Block `B0-01`)* -> 3. [DECISIONS.md](Production/DECISIONS.md) *(verify PDR approvals)* -> 4. [RESTRUCTURING_PROGRESS.md](Production/RESTRUCTURING_PROGRESS.md) -> 5. [RESTRUCTURING_PLAN.md](Production/RESTRUCTURING_PLAN.md) *(assigned block)*
+### 3. Stage 2 Implementation Agent (`BOOST_HANDOFF.md` — Canonical Filename)
+1. [AGENTS.md](../AGENTS.md) -> 2. [MAPA_MENTAL_OPERACIONAL.md](../MAPA_MENTAL_OPERACIONAL.md) -> 3. [DECISIONS.md](Production/DECISIONS.md) *(verify PDR approvals; never infer approval!)* -> 4. [BOOST_HANDOFF.md](Production/BOOST_HANDOFF.md) *(complete A–J + Block `B0-01`)* -> 5. [RESTRUCTURING_PROGRESS.md](Production/RESTRUCTURING_PROGRESS.md) -> 6. [RESTRUCTURING_PLAN.md](Production/RESTRUCTURING_PLAN.md) *(assigned block)*
 
-### 4. Stage 3 Independent Verification Reviewer
+### 4. Stage 3 Independent Verification Reviewer (Fresh, Independent, No Swarm — `ADR-009`)
 1. [BOOST_HANDOFF.md](Production/BOOST_HANDOFF.md) (§K) -> 2. [TECHNICAL_AUDIT.md](Audit/TECHNICAL_AUDIT.md) -> 3. [TESTING.md](QA/TESTING.md) (§9 Replays 1–5) -> 4. [PERFORMANCE_BASELINE.md](Performance/PERFORMANCE_BASELINE.md) (§6–§8) -> 5. [PREFLIGHT_MANIFEST.json](Audit/Evidence/PREFLIGHT_MANIFEST.json) & [RESTRUCTURING_PROGRESS.md](Production/RESTRUCTURING_PROGRESS.md)
 
 ### 5. Gameplay & Narrative Programmer

@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEditor.Animations;
@@ -11,6 +13,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
 using Canal420.Audio;
 using Canal420.Core;
 using Canal420.Effects;
@@ -30,6 +33,13 @@ namespace Canal420.EditorTools
         private const string SessionKey = "Canal420_LightingTests_Verified_v71";
         private static int pendingRebuildRetries = 10;
 
+        internal const string EnableAutoTestsPrefKey = "Canal420_EnableAutoTests";
+
+        internal static bool IsDeferredAutoCheckAllowedForState(bool isBatchMode, bool optInPref)
+        {
+            return !isBatchMode && optInPref;
+        }
+
         static Canal420LightingTests()
         {
             EditorApplication.delayCall += TryRunDeferredEditorCheck;
@@ -47,6 +57,9 @@ namespace Canal420.EditorTools
 
         private static void TryRunDeferredEditorCheck()
         {
+            if (Application.isBatchMode || !EditorPrefs.GetBool(EnableAutoTestsPrefKey, false))
+                return;
+
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isCompiling)
                 return;
 
@@ -157,7 +170,7 @@ namespace Canal420.EditorTools
         public static void RunAllSuiteBatch()
         {
             EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
-            int failed = RunAllSuiteAndValidators(fromAutoHook: false);
+            int failed = RunAllSuiteAndValidators(fromAutoHook: false, runValidators: false);
             Canal420SceneValidator.ValidateAllBatch();
             if (failed > 0)
             {
@@ -165,7 +178,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        private static int RunAllSuiteAndValidators(bool fromAutoHook)
+        private static int RunAllSuiteAndValidators(bool fromAutoHook, bool runValidators = true)
         {
             var tests = new Canal420LightingTests();
             Action[] cases =
@@ -223,12 +236,15 @@ namespace Canal420.EditorTools
                 Debug.LogError($"[Canal 420 LightingTests] RESUMO: {passed}/{cases.Length} passaram, {failed} falharam.");
             }
 
-            Canal420SceneValidator.ValidateOpenScene();
-            Canal420SceneValidator.AuditSceneGeometry();
+            if (runValidators)
+            {
+                Canal420SceneValidator.ValidateOpenScene();
+                Canal420SceneValidator.AuditSceneGeometry();
+            }
             return failed;
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void ZeroExternalLightAndZeroSkyboxInScene()
         {
             GameObject casa = GameObject.Find("Casa_Base");
@@ -270,7 +286,7 @@ namespace Canal420.EditorTools
                    (n.EndsWith("_Fundo") || n.EndsWith("_Sup") || n.EndsWith("_Inf") || n.EndsWith("_Min") || n.EndsWith("_Max"));
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void TwoSidedWallsAndNonOccludingLampShades()
         {
             GameObject casa = GameObject.Find("Casa_Base");
@@ -317,7 +333,7 @@ namespace Canal420.EditorTools
             Assert.GreaterOrEqual(shadesChecked, 40, "Expected >= 40 ON/OFF lamp shade, bulb & diffuser meshes with shadows disabled.");
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void AllMotivatedLightsCastContainedShadowsAndLowSaturation()
         {
             DayManager dm = Object.FindAnyObjectByType<DayManager>();
@@ -466,7 +482,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void InternalBoxProjectedReflectionProbesConfigured()
         {
             DayManager dm = Object.FindAnyObjectByType<DayManager>();
@@ -719,7 +735,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void SanityEffectsPreventsCrushedBlacksAndProfileIsValid()
         {
             SanityEffects sanity = Object.FindAnyObjectByType<SanityEffects>();
@@ -864,7 +880,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void GeometryAnchorsAndDoorsRemainUntouched()
         {
             AssertWorldPosApprox("Teto_Residencia", new Vector3(-0.10f, 2.81f, 0.10f));
@@ -1313,7 +1329,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void AudioAssetsAllHavePreloadAudioDataEnabled()
         {
             string audioRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "Audio"));
@@ -1995,7 +2011,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        [Test]
+        [Test, Category("ReadOnly")]
         public void Phase4VisualBugFixesAndWholeHouse3DModelOverhaul()
         {
             GameObject casa = GameObject.Find("Casa_Base");
@@ -3329,7 +3345,7 @@ namespace Canal420.EditorTools
             Assert.IsTrue(rpAsset.useSRPBatcher, "The PC pipeline must keep the SRP Batcher enabled.");
             AssertEditablePropsAndGameBatches();
 
-            // 2. All custom M1 shaders compile and exist
+            // 2. All custom M1 shaders compile, exist, and satisfy SRP Batcher UnityPerMaterial layout invariants
             MethodInfo checkSrp = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityCode",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { typeof(Shader), typeof(int) }, null);
             Assert.IsNotNull(checkSrp, "Recheck the shader compatibility API after a Unity upgrade.");
@@ -3342,12 +3358,56 @@ namespace Canal420.EditorTools
                 "Canal420/VolumetricLightCone",
                 "Canal420/PlanarMirror"
             };
+            var compiledShaders = new Shader[requiredShaders.Length];
             for (int i = 0; i < requiredShaders.Length; i++)
             {
                 Shader sh = Shader.Find(requiredShaders[i]);
                 Assert.IsNotNull(sh, $"Required custom shader missing: {requiredShaders[i]}");
                 Assert.IsFalse(ShaderUtil.ShaderHasError(sh), sh.name);
-                Assert.AreEqual(0, (int)checkSrp.Invoke(null, new object[] { sh, 0 }), $"{sh.name} is not SRP Batcher compatible.");
+                compiledShaders[i] = sh;
+            }
+
+            bool isNullGraphicsDevice = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null;
+            if (isNullGraphicsDevice)
+            {
+                Debug.Log("[Canal 420 M1] GraphicsDeviceType.Null (-nographics): executing static HLSL UnityPerMaterial CBUFFER consistency audit only (NOT GPU proof).");
+            }
+            else
+            {
+                bool needsWarmup = false;
+                for (int i = 0; i < compiledShaders.Length; i++)
+                {
+                    if ((int)checkSrp.Invoke(null, new object[] { compiledShaders[i], 0 }) != 0)
+                    {
+                        needsWarmup = true;
+                        break;
+                    }
+                }
+
+                if (needsWarmup)
+                {
+                    WarmUpCustomShadersForSrpBatcher(requiredShaders);
+                }
+
+                for (int i = 0; i < compiledShaders.Length; i++)
+                {
+                    int srpCode = (int)checkSrp.Invoke(null, new object[] { compiledShaders[i], 0 });
+                    Assert.AreEqual(0, srpCode,
+                        $"{compiledShaders[i].name} is not SRP Batcher compatible on {SystemInfo.graphicsDeviceType} after GPU warmup (code={srpCode}).");
+                }
+                Debug.Log($"[Canal 420 M1] Warmed GPU ({SystemInfo.graphicsDeviceType}) verified ShaderUtil.GetSRPBatcherCompatibilityCode == 0 across all {compiledShaders.Length} custom shaders.");
+            }
+
+            string projectRoot = Canal420GreyboxBuilder.ResolveProjectRootPath();
+            for (int i = 0; i < compiledShaders.Length; i++)
+            {
+                string shaderAssetPath = AssetDatabase.GetAssetPath(compiledShaders[i]);
+                Assert.IsFalse(string.IsNullOrEmpty(shaderAssetPath), $"Missing asset path for shader {compiledShaders[i].name}.");
+                string shaderDiskPath = Path.Combine(projectRoot, shaderAssetPath);
+                Assert.IsTrue(File.Exists(shaderDiskPath), $"Missing shader file on disk: {shaderDiskPath}");
+                string shaderSource = File.ReadAllText(shaderDiskPath);
+                bool staticOk = AuditShaderSourceUnityPerMaterialStatic(shaderSource, compiledShaders[i].name, out string staticDetail);
+                Assert.IsTrue(staticOk, $"Static HLSL UnityPerMaterial CBUFFER audit failed for {compiledShaders[i].name}: {staticDetail}");
             }
 
             // 3. Generated M1 light cookies exist
@@ -4211,6 +4271,692 @@ namespace Canal420.EditorTools
             FieldInfo fi = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
             Assert.IsNotNull(fi, $"Field '{fieldName}' not found on {target.GetType().Name}.");
             return (T)fi.GetValue(target);
+        }
+
+        [Test, Category("B0_01")]
+        public void B0_01_AutoHookGuardsRequireOptInAndBatchModeDisarmsAutoRun()
+        {
+            Assert.IsFalse(Canal420GreyboxBuilder.IsAutoRebuildAllowedForState(isBatchMode: true, optInPref: false));
+            Assert.IsFalse(Canal420GreyboxBuilder.IsAutoRebuildAllowedForState(isBatchMode: true, optInPref: true));
+            Assert.IsFalse(Canal420GreyboxBuilder.IsAutoRebuildAllowedForState(isBatchMode: false, optInPref: false));
+            Assert.IsTrue(Canal420GreyboxBuilder.IsAutoRebuildAllowedForState(isBatchMode: false, optInPref: true));
+
+            Assert.IsFalse(IsDeferredAutoCheckAllowedForState(isBatchMode: true, optInPref: false));
+            Assert.IsFalse(IsDeferredAutoCheckAllowedForState(isBatchMode: true, optInPref: true));
+            Assert.IsFalse(IsDeferredAutoCheckAllowedForState(isBatchMode: false, optInPref: false));
+            Assert.IsTrue(IsDeferredAutoCheckAllowedForState(isBatchMode: false, optInPref: true));
+
+            Assert.IsFalse(EditorPrefs.GetBool(Canal420GreyboxBuilder.EnableAutoRebuildPrefKey, false),
+                "Canal420_EnableAutoRebuild must default to false.");
+            Assert.IsFalse(EditorPrefs.GetBool(EnableAutoTestsPrefKey, false),
+                "Canal420_EnableAutoTests must default to false.");
+        }
+
+        [Test, Category("B0_01")]
+        public void B0_01_RebuildGuardsBlockWrongSceneDirtyCancelDivergenceAndUnwritableBackup()
+        {
+            string projectRoot = Canal420GreyboxBuilder.ResolveProjectRootPath();
+            string projectParent = Path.GetDirectoryName(projectRoot);
+            Assert.IsFalse(string.IsNullOrEmpty(projectParent));
+            string scratchDir = Path.Combine(projectParent, "Canal420_B0_01_UnitScratch_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(scratchDir);
+
+            try
+            {
+                string defaultBackupDir = Canal420GreyboxBuilder.ResolveDefaultBackupProjectDir(projectRoot);
+                Assert.IsFalse(defaultBackupDir.StartsWith(Path.GetFullPath(Application.dataPath), StringComparison.OrdinalIgnoreCase),
+                    "Default backup dir must be outside Assets/.");
+                Assert.IsFalse(defaultBackupDir.StartsWith(Path.GetFullPath(Path.Combine(projectRoot, "Temp")), StringComparison.OrdinalIgnoreCase),
+                    "Default backup dir must be outside Temp/.");
+                Assert.IsFalse(defaultBackupDir.StartsWith("/tmp", StringComparison.OrdinalIgnoreCase),
+                    "Default backup dir must be outside /tmp.");
+
+                // 1. Wrong / untitled scene must abort cleanly (both MenuBuildResidenceWithOptions and direct BuildAndFixCompleteResidence)
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                LogAssert.Expect(LogType.Error, new Regex("Reconstrução bloqueada por segurança: Active scene"));
+                bool wrongSceneBuilt = Canal420GreyboxBuilder.MenuBuildResidenceWithOptions(new Canal420GreyboxBuilder.RebuildGuardOptions
+                {
+                    interactivePrompt = false,
+                    acknowledgeDivergence = true,
+                    backupRootOverride = Path.Combine(scratchDir, "backups_wrong_scene"),
+                    manifestPathOverride = Path.Combine(scratchDir, "manifest_wrong.json")
+                });
+                Assert.IsFalse(wrongSceneBuilt, "Wrong/untitled scene must block rebuild.");
+                Assert.IsNull(GameObject.Find("Casa_Base"), "Untitled scene must remain untouched.");
+
+                LogAssert.Expect(LogType.Error, new Regex("BuildAndFixCompleteResidence bloqueado por segurança: Active scene"));
+                Canal420GreyboxBuilder.BuildAndFixCompleteResidence(saveScene: true, logBanner: true);
+                Assert.IsNull(GameObject.Find("Casa_Base"), "Direct BuildAndFixCompleteResidence must not bypass wrong-scene guard.");
+
+                // Reopen SampleScene.unity without modifying it on disk
+                Scene sample = EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+                GameObject casa = GameObject.Find("Casa_Base");
+                Assert.IsNotNull(casa);
+                Assert.IsNotNull(casa.transform.Find("Greybox_Arquitetura_v53"));
+
+                // 2. Dirty state + interactive Cancel must abort with zero mutation
+                EditorSceneManager.MarkSceneDirty(sample);
+                LogAssert.Expect(LogType.Error, new Regex("Reconstrução bloqueada por segurança: Active scene has unsaved changes"));
+                bool dirtyCancelled = Canal420GreyboxBuilder.MenuBuildResidenceWithOptions(new Canal420GreyboxBuilder.RebuildGuardOptions
+                {
+                    interactivePrompt = false,
+                    simulateDirtyDialogConfirm = false,
+                    acknowledgeDivergence = true,
+                    backupRootOverride = Path.Combine(scratchDir, "backups_dirty"),
+                    manifestPathOverride = Path.Combine(scratchDir, "manifest_dirty.json")
+                });
+                Assert.IsFalse(dirtyCancelled, "Dirty scene cancellation must block rebuild.");
+                Assert.IsNotNull(GameObject.Find("Casa_Base")?.transform.Find("Greybox_Arquitetura_v53"));
+
+                // Reload clean SampleScene (isDirty == false)
+                sample = EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+                Assert.IsFalse(sample.isDirty);
+
+                // 3a. Unknown divergence (missing manifest) must block when unacknowledged
+                string missingManifest = Path.Combine(scratchDir, "nonexistent_manifest.json");
+                LogAssert.Expect(LogType.Error, new Regex("Reconstrução bloqueada por segurança: .*Unknown divergence"));
+                bool unknownBlocked = Canal420GreyboxBuilder.MenuBuildResidenceWithOptions(new Canal420GreyboxBuilder.RebuildGuardOptions
+                {
+                    interactivePrompt = false,
+                    acknowledgeDivergence = false,
+                    simulateDivergenceDialogConfirm = false,
+                    backupRootOverride = Path.Combine(scratchDir, "backups_unknown"),
+                    manifestPathOverride = missingManifest
+                });
+                Assert.IsFalse(unknownBlocked, "Unknown divergence must block unacknowledged rebuild.");
+
+                // 3b. Saved-but-uncaptured divergence (mismatched SampleScene.unity manifest entry) must block when unacknowledged
+                string divergedManifest = Path.Combine(scratchDir, "diverged_manifest.json");
+                Canal420GreyboxBuilder.WriteBuilderGenerationManifestForCurrentDiskState(projectRoot, divergedManifest);
+                string rawJson = File.ReadAllText(divergedManifest);
+                string patchedJson = Regex.Replace(
+                    rawJson,
+                    "(\"relativePath\"\\s*:\\s*\"Assets/Scenes/SampleScene\\.unity\"[\\s\\S]*?\"sha256\"\\s*:\\s*\")[0-9a-fA-F]+(\")",
+                    "${1}0000000000000000000000000000000000000000000000000000000000000000${2}");
+                Assert.AreNotEqual(rawJson, patchedJson, "Expected to tamper SampleScene.unity hash in test manifest.");
+                File.WriteAllText(divergedManifest, patchedJson);
+
+                LogAssert.Expect(LogType.Error, new Regex("Reconstrução bloqueada por segurança: .*Assets/Scenes/SampleScene\\.unity"));
+                bool divergedBlocked = Canal420GreyboxBuilder.MenuBuildResidenceWithOptions(new Canal420GreyboxBuilder.RebuildGuardOptions
+                {
+                    interactivePrompt = false,
+                    acknowledgeDivergence = false,
+                    simulateDivergenceDialogConfirm = false,
+                    backupRootOverride = Path.Combine(scratchDir, "backups_diverged"),
+                    manifestPathOverride = divergedManifest
+                });
+                Assert.IsFalse(divergedBlocked, "Saved-but-uncaptured divergence must block unacknowledged rebuild.");
+
+                // 4. Backup inside volatile Temp/ or Assets/ must abort
+                string validManifest = Path.Combine(scratchDir, "valid_manifest.json");
+                Canal420GreyboxBuilder.WriteBuilderGenerationManifestForCurrentDiskState(projectRoot, validManifest);
+                LogAssert.Expect(LogType.Error, new Regex("Reconstrução bloqueada por segurança: Failed to resolve durable backup"));
+                bool volatileBackupBlocked = Canal420GreyboxBuilder.MenuBuildResidenceWithOptions(new Canal420GreyboxBuilder.RebuildGuardOptions
+                {
+                    interactivePrompt = false,
+                    acknowledgeDivergence = false,
+                    backupRootOverride = Path.Combine(projectRoot, "Temp", "bad_backup"),
+                    manifestPathOverride = validManifest
+                });
+                Assert.IsFalse(volatileBackupBlocked, "Backup inside Temp/ must be rejected before rebuild.");
+
+                // 5. Unwritable backup target (regular file path instead of directory) must abort with zero mutation
+                string unwritableTarget = Path.Combine(scratchDir, "unwritable_file_as_dir");
+                File.WriteAllText(unwritableTarget, "locked");
+                LogAssert.Expect(LogType.Error, new Regex("Reconstrução bloqueada por segurança: Durable backup creation/verification failed"));
+                bool unwritableBlocked = Canal420GreyboxBuilder.MenuBuildResidenceWithOptions(new Canal420GreyboxBuilder.RebuildGuardOptions
+                {
+                    interactivePrompt = false,
+                    acknowledgeDivergence = true,
+                    backupRootOverride = unwritableTarget,
+                    manifestPathOverride = validManifest
+                });
+                Assert.IsFalse(unwritableBlocked, "Unwritable backup target must abort rebuild before destroying scene roots.");
+                Assert.IsNotNull(GameObject.Find("Casa_Base")?.transform.Find("Greybox_Arquitetura_v53"));
+            }
+            finally
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+                if (Directory.Exists(scratchDir))
+                {
+                    Directory.Delete(scratchDir, recursive: true);
+                }
+            }
+        }
+
+        [Test, Category("B0_01")]
+        public void B0_01_PrepareGameGeometryStripsReparentedPropSelectionRootsAndKeeps126Batches()
+        {
+            Scene sample = EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+            try
+            {
+                GameObject casaBase = GameObject.Find("Casa_Base");
+                Assert.IsNotNull(casaBase);
+                Transform arch = casaBase.transform.Find("Greybox_Arquitetura_v53");
+                Assert.IsNotNull(arch);
+
+                Transform ashtray = arch.Find("Cinzeiro_MesaCentro");
+                Assert.IsNotNull(ashtray, "Cinzeiro_MesaCentro must exist under Greybox_Arquitetura_v53.");
+                Assert.IsNotNull(ashtray.GetComponent<PropSelectionRoot>(), "Cinzeiro_MesaCentro should carry PropSelectionRoot in editable scene.");
+
+                // Simulate QA-005 reparenting outside arch/daughters directly under Casa_Base
+                ashtray.SetParent(casaBase.transform, worldPositionStays: true);
+
+                Canal420GreyboxBuilder.PrepareGameGeometry(sample);
+
+                int remainingMarkers = 0;
+                int loteCount = 0;
+                foreach (GameObject rootGo in sample.GetRootGameObjects())
+                {
+                    remainingMarkers += rootGo.GetComponentsInChildren<PropSelectionRoot>(true).Length;
+                    foreach (Transform tr in rootGo.GetComponentsInChildren<Transform>(true))
+                    {
+                        if (tr.name.StartsWith("Lote_", StringComparison.Ordinal))
+                            loteCount++;
+                    }
+                }
+
+                Assert.AreEqual(0, remainingMarkers, "PrepareGameGeometry must strip all PropSelectionRoot markers across every scene root (QA-005).");
+                Assert.AreEqual(126, loteCount, "PrepareGameGeometry must preserve 126 Lote_* room batches.");
+            }
+            finally
+            {
+                EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+            }
+        }
+
+        private static void WarmUpCustomShadersForSrpBatcher(string[] shaderNames)
+        {
+            RenderTexture prevActive = RenderTexture.active;
+            RenderTexture rt = null;
+            GameObject camObj = null;
+            GameObject lightObj = null;
+            var tempObjects = new List<GameObject>();
+            var tempMaterials = new List<Material>();
+            Mesh quadMesh = null;
+
+            try
+            {
+                rt = new RenderTexture(64, 64, 24, RenderTextureFormat.ARGB32)
+                {
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                rt.Create();
+
+                camObj = new GameObject("__Test_SRP_Warmup_Cam")
+                {
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                camObj.transform.position = new Vector3(0f, -450f, -4f);
+                camObj.transform.rotation = Quaternion.identity;
+                Camera cam = camObj.AddComponent<Camera>();
+                cam.enabled = false;
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = Color.black;
+                cam.nearClipPlane = 0.1f;
+                cam.farClipPlane = 20f;
+                cam.cullingMask = 1;
+                cam.targetTexture = rt;
+
+                lightObj = new GameObject("__Test_SRP_Warmup_Light")
+                {
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                lightObj.transform.position = new Vector3(0f, -448f, -3f);
+                lightObj.transform.rotation = Quaternion.Euler(35f, 15f, 0f);
+                Light dirLight = lightObj.AddComponent<Light>();
+                dirLight.type = LightType.Directional;
+                dirLight.shadows = LightShadows.Hard;
+                dirLight.intensity = 1f;
+
+                quadMesh = Resources.GetBuiltinResource<Mesh>("Quad.fbx");
+                if (quadMesh == null)
+                {
+                    GameObject tmpPrim = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                    quadMesh = tmpPrim.GetComponent<MeshFilter>().sharedMesh;
+                    Object.DestroyImmediate(tmpPrim);
+                }
+
+                for (int i = 0; i < shaderNames.Length; i++)
+                {
+                    Shader sh = Shader.Find(shaderNames[i]);
+                    if (sh == null) continue;
+
+                    Material mat = new Material(sh)
+                    {
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                    tempMaterials.Add(mat);
+
+                    GameObject quad = new GameObject($"__Test_SRP_Quad_{i}")
+                    {
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                    quad.layer = 0;
+                    quad.transform.position = new Vector3((i - 2.5f) * 0.4f, -450f, 0f);
+                    quad.transform.localScale = Vector3.one * 0.35f;
+                    MeshFilter mf = quad.AddComponent<MeshFilter>();
+                    mf.sharedMesh = quadMesh;
+                    MeshRenderer mr = quad.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = mat;
+                    mr.shadowCastingMode = ShadowCastingMode.On;
+                    mr.receiveShadows = true;
+                    tempObjects.Add(quad);
+                }
+
+                cam.Render();
+            }
+            finally
+            {
+                RenderTexture.active = prevActive;
+                if (camObj != null) Object.DestroyImmediate(camObj);
+                if (lightObj != null) Object.DestroyImmediate(lightObj);
+                for (int i = 0; i < tempObjects.Count; i++)
+                {
+                    if (tempObjects[i] != null) Object.DestroyImmediate(tempObjects[i]);
+                }
+                for (int i = 0; i < tempMaterials.Count; i++)
+                {
+                    if (tempMaterials[i] != null) Object.DestroyImmediate(tempMaterials[i]);
+                }
+                if (rt != null)
+                {
+                    rt.Release();
+                    Object.DestroyImmediate(rt);
+                }
+            }
+        }
+
+        internal static bool AuditShaderSourceUnityPerMaterialStatic(string shaderSource, string shaderName, out string detail)
+        {
+            if (string.IsNullOrWhiteSpace(shaderSource))
+            {
+                detail = "Shader source is empty.";
+                return false;
+            }
+
+            string stripped = StripHlslComments(shaderSource);
+            var macros = new Dictionary<string, string>(StringComparer.Ordinal);
+            var includeCbuffers = new List<string>();
+
+            var includeMatches = Regex.Matches(stripped, @"\bHLSLINCLUDE\b([\s\S]*?)\bENDHLSL\b");
+            for (int i = 0; i < includeMatches.Count; i++)
+            {
+                string includeBody = includeMatches[i].Groups[1].Value;
+                string withoutDefines = ExtractMacrosFromHlslBlock(includeBody, macros);
+                ExtractUnityPerMaterialBlocks(withoutDefines, includeCbuffers);
+            }
+
+            List<string> passBlocks = ExtractPassBlocks(stripped);
+            if (passBlocks.Count == 0)
+            {
+                detail = $"No Pass blocks found in shader '{shaderName}'.";
+                return false;
+            }
+
+            List<string> baselineFields = null;
+            string baselinePassName = null;
+
+            for (int p = 0; p < passBlocks.Count; p++)
+            {
+                string passText = passBlocks[p];
+                Match nameMatch = Regex.Match(passText, @"\bName\s+""([^""]+)""");
+                string passName = nameMatch.Success ? nameMatch.Groups[1].Value : $"Pass#{p}";
+
+                var hlslMatches = Regex.Matches(passText, @"\bHLSLPROGRAM\b([\s\S]*?)\bENDHLSL\b");
+                if (hlslMatches.Count == 0)
+                {
+                    detail = $"Pass '{passName}' in '{shaderName}' has no HLSLPROGRAM/ENDHLSL block.";
+                    return false;
+                }
+
+                var passCbuffers = new List<string>(includeCbuffers);
+                for (int h = 0; h < hlslMatches.Count; h++)
+                {
+                    string hlslBody = ExpandHlslMacros(hlslMatches[h].Groups[1].Value, macros);
+                    ExtractUnityPerMaterialBlocks(hlslBody, passCbuffers);
+                }
+
+                if (passCbuffers.Count == 0)
+                {
+                    detail = $"Pass '{passName}' in '{shaderName}' is missing CBUFFER_START(UnityPerMaterial).";
+                    return false;
+                }
+
+                if (passCbuffers.Count > 1)
+                {
+                    detail = $"Pass '{passName}' in '{shaderName}' has {passCbuffers.Count} UnityPerMaterial CBUFFER blocks (expected exactly 1).";
+                    return false;
+                }
+
+                List<string> fields = ParseCbufferFieldDeclarations(passCbuffers[0]);
+                if (fields.Count == 0)
+                {
+                    detail = $"Pass '{passName}' in '{shaderName}' has an empty UnityPerMaterial CBUFFER.";
+                    return false;
+                }
+
+                if (baselineFields == null)
+                {
+                    baselineFields = fields;
+                    baselinePassName = passName;
+                }
+                else
+                {
+                    if (baselineFields.Count != fields.Count)
+                    {
+                        detail = $"Pass '{passName}' in '{shaderName}' has {fields.Count} UnityPerMaterial field(s), while '{baselinePassName}' has {baselineFields.Count}.";
+                        return false;
+                    }
+
+                    for (int f = 0; f < fields.Count; f++)
+                    {
+                        if (!string.Equals(baselineFields[f], fields[f], StringComparison.Ordinal))
+                        {
+                            detail = $"Pass '{passName}' in '{shaderName}' differs at UnityPerMaterial field #{f}: '{fields[f]}' vs '{baselinePassName}' '{baselineFields[f]}'.";
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            detail = $"Verified {passBlocks.Count} pass(es) with {baselineFields.Count} identical UnityPerMaterial field(s).";
+            return true;
+        }
+
+        private static string StripHlslComments(string src)
+        {
+            var sb = new StringBuilder(src.Length);
+            bool inString = false;
+            bool inLineComment = false;
+            bool inBlockComment = false;
+
+            for (int i = 0; i < src.Length; i++)
+            {
+                char c = src[i];
+                char next = i + 1 < src.Length ? src[i + 1] : '\0';
+
+                if (inLineComment)
+                {
+                    if (c == '\r' || c == '\n')
+                    {
+                        inLineComment = false;
+                        sb.Append(c);
+                    }
+                    continue;
+                }
+
+                if (inBlockComment)
+                {
+                    if (c == '*' && next == '/')
+                    {
+                        inBlockComment = false;
+                        i++;
+                    }
+                    else if (c == '\r' || c == '\n')
+                    {
+                        sb.Append(c);
+                    }
+                    continue;
+                }
+
+                if (inString)
+                {
+                    sb.Append(c);
+                    if (c == '\\' && i + 1 < src.Length)
+                    {
+                        sb.Append(src[++i]);
+                    }
+                    else if (c == '"')
+                    {
+                        inString = false;
+                    }
+                    continue;
+                }
+
+                if (c == '"')
+                {
+                    inString = true;
+                    sb.Append(c);
+                    continue;
+                }
+
+                if (c == '/' && next == '/')
+                {
+                    inLineComment = true;
+                    i++;
+                    continue;
+                }
+
+                if (c == '/' && next == '*')
+                {
+                    inBlockComment = true;
+                    i++;
+                    continue;
+                }
+
+                sb.Append(c);
+            }
+
+            return sb.ToString();
+        }
+
+        private static string ExtractMacrosFromHlslBlock(string block, Dictionary<string, string> macros)
+        {
+            string normalized = block.Replace("\r\n", "\n");
+            string[] lines = normalized.Split('\n');
+            var remaining = new StringBuilder();
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                Match defMatch = Regex.Match(line, @"^\s*#define\s+([A-Za-z_][A-Za-z0-9_]*)\s*(.*)$");
+                if (defMatch.Success)
+                {
+                    string macroName = defMatch.Groups[1].Value;
+                    var body = new StringBuilder();
+                    string tail = defMatch.Groups[2].Value;
+                    while (true)
+                    {
+                        string trimmedEnd = tail.TrimEnd();
+                        bool continues = trimmedEnd.EndsWith("\\", StringComparison.Ordinal);
+                        if (continues)
+                        {
+                            body.AppendLine(trimmedEnd.Substring(0, trimmedEnd.Length - 1));
+                            if (i + 1 < lines.Length)
+                            {
+                                i++;
+                                tail = lines[i];
+                                continue;
+                            }
+                        }
+                        else
+                        {
+                            body.AppendLine(tail);
+                        }
+                        break;
+                    }
+                    macros[macroName] = body.ToString();
+                }
+                else
+                {
+                    remaining.AppendLine(line);
+                }
+            }
+
+            return remaining.ToString();
+        }
+
+        private static string ExpandHlslMacros(string hlsl, Dictionary<string, string> macros)
+        {
+            string expanded = hlsl;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                bool changed = false;
+                foreach (var kv in macros)
+                {
+                    string next = Regex.Replace(expanded, $@"\b{Regex.Escape(kv.Key)}\b", kv.Value);
+                    if (!string.Equals(next, expanded, StringComparison.Ordinal))
+                    {
+                        expanded = next;
+                        changed = true;
+                    }
+                }
+                if (!changed) break;
+            }
+            return expanded;
+        }
+
+        private static void ExtractUnityPerMaterialBlocks(string hlsl, List<string> target)
+        {
+            var matches = Regex.Matches(hlsl, @"CBUFFER_START\s*\(\s*UnityPerMaterial\s*\)([\s\S]*?)CBUFFER_END");
+            for (int i = 0; i < matches.Count; i++)
+            {
+                target.Add(matches[i].Groups[1].Value);
+            }
+        }
+
+        private static List<string> ExtractPassBlocks(string shaderSource)
+        {
+            var passes = new List<string>();
+            var passMatches = Regex.Matches(shaderSource, @"\bPass\b\s*\{");
+            for (int i = 0; i < passMatches.Count; i++)
+            {
+                int openBraceIdx = passMatches[i].Index + passMatches[i].Length - 1;
+                int depth = 0;
+                int endIdx = -1;
+                for (int k = openBraceIdx; k < shaderSource.Length; k++)
+                {
+                    char c = shaderSource[k];
+                    if (c == '{') depth++;
+                    else if (c == '}')
+                    {
+                        depth--;
+                        if (depth == 0)
+                        {
+                            endIdx = k;
+                            break;
+                        }
+                    }
+                }
+
+                if (endIdx > openBraceIdx)
+                {
+                    passes.Add(shaderSource.Substring(openBraceIdx + 1, endIdx - openBraceIdx - 1));
+                }
+            }
+            return passes;
+        }
+
+        private static List<string> ParseCbufferFieldDeclarations(string cbufferBody)
+        {
+            var fields = new List<string>();
+            string[] statements = cbufferBody.Split(';');
+            for (int i = 0; i < statements.Length; i++)
+            {
+                string stmt = Regex.Replace(statements[i], @"\s+", " ").Trim();
+                if (string.IsNullOrEmpty(stmt) || stmt.StartsWith("#", StringComparison.Ordinal))
+                    continue;
+                fields.Add(stmt);
+            }
+            return fields;
+        }
+
+        [Test, Category("B0_02")]
+        public void B0_02_StaticHlslUnityPerMaterialAuditDetectsMismatchesAndValidatesAllShaders()
+        {
+            string projectRoot = Canal420GreyboxBuilder.ResolveProjectRootPath();
+            string[] shaderFiles =
+            {
+                "Assets/Shaders/LowPolyDirtyLit.shader",
+                "Assets/Shaders/CRTPhosphorDisplay.shader",
+                "Assets/Shaders/RainyWindowGlass.shader",
+                "Assets/Shaders/NightWindowBackdrop.shader",
+                "Assets/Shaders/VolumetricLightCone.shader",
+                "Assets/Shaders/PlanarMirror.shader"
+            };
+            for (int i = 0; i < shaderFiles.Length; i++)
+            {
+                string abs = Path.Combine(projectRoot, shaderFiles[i]);
+                Assert.IsTrue(File.Exists(abs), $"Missing shader {abs}");
+                string src = File.ReadAllText(abs);
+                Assert.IsTrue(AuditShaderSourceUnityPerMaterialStatic(src, shaderFiles[i], out string okDetail),
+                    $"Expected valid UnityPerMaterial layout for {shaderFiles[i]}: {okDetail}");
+            }
+
+            const string validMacroShader = @"
+Shader ""Test/Valid"" {
+    SubShader {
+        HLSLINCLUDE
+            #define DECLARE_TEST_CB \
+            CBUFFER_START(UnityPerMaterial) \
+                half4 _BaseColor; \
+                float _Strength; \
+            CBUFFER_END
+        ENDHLSL
+        Pass { Name ""Fwd"" HLSLPROGRAM DECLARE_TEST_CB ENDHLSL }
+        Pass { Name ""Shadow"" HLSLPROGRAM DECLARE_TEST_CB ENDHLSL }
+    }
+}";
+            Assert.IsTrue(AuditShaderSourceUnityPerMaterialStatic(validMacroShader, "Test/Valid", out string validDetail), validDetail);
+
+            const string mismatchExtraField = @"
+Shader ""Test/Mismatch"" {
+    SubShader {
+        HLSLINCLUDE
+            #define DECLARE_TEST_CB \
+            CBUFFER_START(UnityPerMaterial) \
+                half4 _BaseColor; \
+                float _Strength; \
+            CBUFFER_END
+        ENDHLSL
+        Pass { Name ""Fwd"" HLSLPROGRAM DECLARE_TEST_CB ENDHLSL }
+        Pass {
+            Name ""Shadow""
+            HLSLPROGRAM
+                CBUFFER_START(UnityPerMaterial)
+                    half4 _BaseColor;
+                    float _Strength;
+                    float _ExtraMismatch;
+                CBUFFER_END
+            ENDHLSL
+        }
+    }
+}";
+            Assert.IsFalse(AuditShaderSourceUnityPerMaterialStatic(mismatchExtraField, "Test/Mismatch", out string mismatchDetail));
+            Assert.IsTrue(mismatchDetail.Contains("Shadow"), mismatchDetail);
+
+            const string duplicateCbuffer = @"
+Shader ""Test/Duplicate"" {
+    SubShader {
+        HLSLINCLUDE
+            CBUFFER_START(UnityPerMaterial)
+                half4 _BaseColor;
+            CBUFFER_END
+        ENDHLSL
+        Pass { Name ""Fwd"" HLSLPROGRAM float4 x; ENDHLSL }
+        Pass {
+            Name ""DepthOnly""
+            HLSLPROGRAM
+                CBUFFER_START(UnityPerMaterial)
+                    float _Extra;
+                CBUFFER_END
+            ENDHLSL
+        }
+    }
+}";
+            Assert.IsFalse(AuditShaderSourceUnityPerMaterialStatic(duplicateCbuffer, "Test/Duplicate", out string dupDetail));
+            Assert.IsTrue(dupDetail.Contains("DepthOnly"), dupDetail);
+
+            const string missingCbuffer = @"
+Shader ""Test/Missing"" {
+    SubShader {
+        Pass { Name ""Fwd"" HLSLPROGRAM CBUFFER_START(UnityPerMaterial) half4 _BaseColor; CBUFFER_END ENDHLSL }
+        Pass { Name ""DepthOnly"" HLSLPROGRAM half4 _Other; ENDHLSL }
+    }
+}";
+            Assert.IsFalse(AuditShaderSourceUnityPerMaterialStatic(missingCbuffer, "Test/Missing", out string missingDetail));
+            Assert.IsTrue(missingDetail.Contains("DepthOnly"), missingDetail);
         }
     }
 }

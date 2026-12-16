@@ -12,7 +12,10 @@
   - [WAVE1_RENDER_D04_D06.md](../Audit/Evidence/WAVE1_RENDER_D04_D06.md) & [WAVE1_RUNTIME_D03_D07_D08.md](../Audit/Evidence/WAVE1_RUNTIME_D03_D07_D08.md)
   - Captured PNGs: `Docs/Performance/Evidence/Captures/VIS-01..VIS-10*.png` (`10` genuine `1920×1080` Metal 4 renders)
 
-> **Epistemic Integrity Rule:** Every metric in this baseline is tagged as **`VERIFIED`** (exact disk/config fact), **`MEASURED`** (empirical run on Apple M5 Metal 4 in isolated disposable copy), **`ANALYTICAL`** (exact mathematical/VRAM model derived from importers/URP formulas), or **`N/A (UNAVAILABLE)`** (requires active PlayMode/Standalone `PlayerLoop` capture). Missing `ProfilerRecorder` counters reported `0` during synchronous EditMode `cam.Render()` and are **never** reported as zero or fabricated.
+> **Epistemic Integrity & Immutability Rule (Stage 1.5):** Every metric in this baseline is tagged as **`VERIFIED`** (exact disk/config fact), **`MEASURED`** (empirical run on Apple M5 Metal 4 in isolated disposable copy), **`ANALYTICAL`** (exact mathematical/VRAM model derived from importers/URP formulas), or **`N/A (UNAVAILABLE)`** (requires active PlayMode/Standalone `PlayerLoop` capture). Missing `ProfilerRecorder` counters reported `0` during synchronous EditMode `cam.Render()` and are **never** reported as zero or fabricated.
+> - **Original Baseline Immutability:** NEVER overwrite `Docs/Performance/Evidence/RENDER_TELEMETRY_AND_CAPTURES.json`, `Docs/Performance/Evidence/BASELINE_METRICS_SUMMARY.csv`, or `Docs/Performance/Evidence/Captures/VIS-01..VIS-10*.png` (`C420-AUDIT-20261216-5c74d55`).
+> - **Pre-Change Runtime Baseline Requirement:** Before landing any affected optimization (`B1-03`, `B2-02`, `B3-01`..`B3-05`), collect **pre-change PlayMode `PlayerLoop` measurements** (`PROF-CPU-01..04`, runtime `VIS-01..12` timings & `VIS-11`/`VIS-12` captures) on an isolated, equivalent pre-optimization baseline and store them in **separate dated/tagged files** (e.g., `Docs/Performance/Evidence/Stage2_PreOpt_Runtime_*.json` and `Docs/Performance/Evidence/Captures_Stage2_Runtime/`) — keeping actual PlayMode runtime timings and `VIS-11`/`VIS-12` strictly separate from historical Stage 1 EditMode Check B4 captures.
+> - **No Unsupported Improvement Claims:** If runtime `PlayerLoop` telemetry is unavailable for any metric, **retain `N/A`** and do NOT claim runtime speedup from analytical estimates or EditMode `Camera.Render()` timings alone.
 
 ---
 
@@ -119,14 +122,14 @@ Measured in Check B4 (`RENDER_TELEMETRY_AND_CAPTURES.json`) before and after `Ca
 ### 5.2. Explicitly Unavailable (`N/A`) PlayMode / Standalone Counters
 > **Why `N/A`:** During Check B4, `ProfilerRecorder` (`SetPass Calls Count`, `Draw Calls Count`, `Batches Count`, `Triangles Count`, `Shadow Casters Count`, `Total Used Memory`) returned `0` because synchronous `Camera.Render()` inside `-executeMethod` does not advance Unity's main `PlayerLoop` frame boundary. **These values are `N/A`, never zero.**
 
-| Metric ID | Counter / Telemetry | Current Status | Exact Collection Procedure (Stage 2 Block `B6-01` / Stage 3) |
+| Metric ID | Counter / Telemetry | Current Status | Exact Collection Procedure (Pre-Change Isolated Baseline Before `B2-02`/`B3-01..05` & Post-Change in `B6-01` / Stage 3) |
 |---|---|---|---|
-| `RUN-FPS` | Average, 1%-Low, and 0.1%-Low FPS across all 4 tiers (`Baixo..Ultra`) & resolutions (`1080p`, `1664p`) | **`N/A`** | Run `Unity.PerformanceTesting` (`Measure.Frames()`, 60s warm-up + 300-frame samples) in PlayMode & Standalone builds on `VIS-01..VIS-12`. |
-| `RUN-CPU-FRAME` | Main Thread CPU Frame Time (Avg / P95 / P99 / Max) & `ApplyDaySetupImmediate` transition spike | **`N/A`** | Capture `PROF-CPU-01..04` via `ProfilerRecorder(ProfilerCategory.Internal, "Main Thread")` + `Canvas.BuildBatch` + `ProceduralCRTFeed.Update`. |
-| `RUN-GPU-FRAME` | GPU Frame Time (Avg / P95 / P99) & Pass Breakdown (Depth, SSAO, Shadow Atlas, Forward+, Post, Mirror) | **`N/A`** | Capture `FrameTimingManager` + Xcode Metal System Trace (macOS) / RenderDoc or PIX (Windows DX11) on `VIS-01..VIS-12`. |
-| `RUN-COUNTERS` | Per-Frame Draw Calls, Batches, SetPass Calls, Visible Triangles, Active Shadow Casters | **`N/A`** | `ProfilerRecorder(ProfilerCategory.Render, ...)` inside active PlayMode `PlayerLoop` on `VIS-01..VIS-12`. |
-| `RUN-GC` | Steady-State `GC.Alloc` (B/frame) & Managed Heap Growth across 3× Day 1->4->Menu->Day 1 Soak | **`N/A`** | `PROF-CPU-01` & `PROF-CPU-02` via `ProfilerRecorder(ProfilerCategory.Memory, "GC Allocated In Frame")` + `Resources.FindObjectsOfTypeAll` counts. |
-| `RUN-AUDIO-DSP` | `Audio.DSPLoad` (%) & `Canal420MasterLimiter` Callback Cost at Day 3 Peak Load | **`N/A`** | `PROF-CPU-04` via Unity Audio Profiler on Day 3 Corridor (flashlight + rain + vertigo + mirror + sputter + stinger). |
+| `RUN-FPS` | Average, 1%-Low, and 0.1%-Low FPS across all 4 tiers (`Baixo..Ultra`) & resolutions (`1080p`, `1664p`) | **`N/A`** | Collect **before** `B3-01` (pre-change isolated baseline) and **after** optimization (`B3-01..05`/`B6-01`) via `Unity.PerformanceTesting` (`Measure.Frames()`, 60s warm-up + 300-frame samples) in PlayMode & Standalone builds on `VIS-01..VIS-12` (stored separately from Stage 1 EditMode files). Retain `N/A` if unavailable. |
+| `RUN-CPU-FRAME` | Main Thread CPU Frame Time (Avg / P95 / P99 / Max) & `ApplyDaySetupImmediate` transition spike | **`N/A`** | Collect pre-change isolated baseline before `B2-02`/`B3-04` and post-change via `PROF-CPU-01..04` (`ProfilerRecorder(ProfilerCategory.Internal, "Main Thread")` + `Canvas.BuildBatch` + `ProceduralCRTFeed.Update`). |
+| `RUN-GPU-FRAME` | GPU Frame Time (Avg / P95 / P99) & Pass Breakdown (Depth, SSAO, Shadow Atlas, Forward+, Post, Mirror) | **`N/A`** | Collect pre-change isolated baseline before `B3-01`/`B3-02` and post-change via `FrameTimingManager` + Xcode Metal System Trace (macOS) / RenderDoc or PIX (Windows DX11) on `VIS-01..VIS-12`. |
+| `RUN-COUNTERS` | Per-Frame Draw Calls, Batches, SetPass Calls, Visible Triangles, Active Shadow Casters | **`N/A`** | Collect pre-change and post-change via `ProfilerRecorder(ProfilerCategory.Render, ...)` inside active PlayMode `PlayerLoop` on `VIS-01..VIS-12` (never compared directly against EditMode `cam.Render()`). |
+| `RUN-GC` | Steady-State `GC.Alloc` (B/frame) & Managed Heap Growth across 3× Day 1->4->Menu->Day 1 Soak | **`N/A`** | Collect pre-change before `B2-02`/`B3-04` and post-change via `PROF-CPU-01` & `PROF-CPU-02` (`ProfilerRecorder(ProfilerCategory.Memory, "GC Allocated In Frame")` + `Resources.FindObjectsOfTypeAll` counts). |
+| `RUN-AUDIO-DSP` | `Audio.DSPLoad` (%) & `Canal420MasterLimiter` Callback Cost at Day 3 Peak Load | **`N/A`** | Collect pre-change before `B3-05` and post-change via `PROF-CPU-04` Unity Audio Profiler on Day 3 Corridor (flashlight + rain + vertigo + mirror + sputter + stinger). |
 
 ---
 
@@ -151,7 +154,7 @@ All 10 captures were rendered at `1920×1080` (`Alto`, `Brightness=50%`, `Bright
 > **EditMode-vs-PlayMode Capture Caveat:** Because Check B4 ran in EditMode without entering Play Mode, (1) `MirrorHauntController` did not render `RT_Espelho_Banheiro` in `VIS-06`, (2) `ProceduralCRTFeed` and `AtmosphericParticlesController` did not run in `VIS-01`, and (3) Unity's Static Batcher did not run on `Vidro_Janela_*` / `ShadowBox_*_Backdrop` (masking `LIGHT-001` in EditMode!).
 
 ### 6.2. Planned PlayMode / Standalone Runtime Extension Captures (`VIS-11` & `VIS-12`)
-To close EditMode blind spots during Stage 2 (`B1-03`, `B3-01`, `B3-03`, `B6-01`) and Stage 3:
+To close EditMode blind spots, capture a **pre-change PlayMode baseline** on an isolated pre-optimization copy BEFORE landing `B1-03`/`B3-01`..`B3-03` (saving into a separate `Captures_Stage2_Runtime/` folder — **never** overwriting historical Stage 1 EditMode `VIS-01..VIS-10` PNGs or mixing EditMode vs PlayMode timings):
 - **`VIS-11` — Day 2 News Bulletin + TV Takeover (Seated):** Pos `(-0.84, 1.14, -2.14)`, Look `(-0.84, 0.90, -5.13)`, `FOV = 60°`, `Day2` (`News1994Broadcast` -> `Canal420Bleed`, `SetBroadcastCeilingDip`). Tests peak CRT emission (`1.35 -> 2.15`), `Spot_Light_TV`, `Probe_Sala` live refresh, and `MotionBlur`.
 - **`VIS-12` — PlayMode Parity Trio (Mirror + Flashlight + Static-Batched Windows):**
   - `VIS-12a`: Bathroom Mirror in PlayMode (`(-4.45, 1.65, 3.65)` -> `(-4.02, 1.48, 6.02)`, `Day1` & `Day2` Discrepancy Armed) — measures worst-case dual-camera GPU cost (`PERF-GPU-004`).
@@ -179,7 +182,7 @@ To close EditMode blind spots during Stage 2 (`B1-03`, `B3-01`, `B3-03`, `B6-01`
 
 ## 8. Stage 2 / Stage 3 Comparison & Acceptance Criteria
 
-Every Stage 2 performance or rendering block (`B1-03`, `B3-01`..`B3-05`) MUST be compared against this locked baseline (`C420-AUDIT-20261216-5c74d55`) using identical camera transforms (`VIS-01..VIS-12`), identical quality preset (`Alto`, `Brightness=50%`, `BrightShadows=OFF`), and identical host hardware:
+Every Stage 2 performance or rendering block (`B1-03`, `B2-02`, `B3-01`..`B3-05`) MUST be compared against BOTH the immutable Stage 1 baseline (`C420-AUDIT-20261216-5c74d55` for EditMode/memory/static telemetry) AND a **separate pre-change PlayMode `PlayerLoop` baseline** captured on an isolated equivalent revision before the optimization lands (using identical camera transforms `VIS-01..VIS-12`, identical quality preset `Alto`, `Brightness=50%`, `BrightShadows=OFF`, and identical host hardware). **Never overwrite the original Stage 1 baseline files, never mix EditMode and PlayMode timings, and retain `N/A` (with zero improvement claim) for any runtime counter that cannot be measured.**
 
 1. **Zero Shadow Atlas Downgrades:** `0` occurrences of `Reduced additional punctual light shadows resolution` in Metal/DX11 PlayMode logs across `VIS-01..VIS-12`.
 2. **Visual & Aesthetic Fidelity Guard (`ADR-006`):**
@@ -192,8 +195,8 @@ Every Stage 2 performance or rendering block (`B1-03`, `B3-01`..`B3-05`) MUST be
    - Loaded `Texture2D` runtime memory drops from `73.49 MB` to **`<= 35 MB`** (after `B3-02` BC7 compression & `KENOMA` sizing).
    - Light Cookie Atlas drops from `16.0 MB` to **`<= 2.0 MB`** (`1024² Grayscale`).
    - Repeated 3-cycle soak (`PROF-CPU-02`) shows `0` monotonic growth in live `Material`, `Texture2D`, `RenderTexture`, or `AudioClip` counts.
-4. **CPU & Frame-Pacing Gates (PlayMode `PlayerLoop`, Block `B6-01`):**
-   - `PROF-CPU-01`: `0` `Canvas.BuildBatch` calls/frame during steady idle gaze and `0 B/frame` steady `GC.Alloc` in `InteractionSystem.Update`.
+4. **CPU & Frame-Pacing Gates (PlayMode `PlayerLoop` — Pre-Change Baseline vs Post-Change `B2-02`/`B3-04`/`B6-01`):**
+   - `PROF-CPU-01`: `0` `Canvas.BuildBatch` calls/frame during steady idle gaze and `0 B/frame` steady `GC.Alloc` in `InteractionSystem.Update` (compared against pre-change PlayMode baseline; retain `N/A` if unmeasured).
    - `PROF-CPU-03`: `0` `ProceduralCRTFeed.RenderFrameNow` calls and `0` `Probe_Sala.RenderProbe` calls while occluded in `Banheiro`.
-   - Warm `VIS-03` corridor render time stays `<= 3.738 ms` (target improvement post-`B3-01`/`B3-02`); cold `VIS-01` PSO hitch reduced via traced `GraphicsStateCollection`.
+   - Warm `VIS-03` EditMode `Camera.Render()` timing stays `<= 3.738 ms` (EditMode-to-EditMode parity only); actual PlayMode CPU/GPU frame-time improvement MUST be proved strictly against the separate pre-change PlayMode `PlayerLoop` baseline (`N/A` if uncaptured); cold `VIS-01` PSO hitch reduced via traced `GraphicsStateCollection`.
 5. **Rejection / Rollback Trigger:** Any controlled experiment (`B3-03` corridor gradient, `B3-03` 64-bit HDR, `B3-01` MSAA/SMAA/SSAO decoupling, `B3-02` `DepthPriming = Auto`) that introduces visible shadow acne, dark banding, doorframe aliasing regressions, or >5% GPU frame-time regression MUST be rejected and rolled back immediately.

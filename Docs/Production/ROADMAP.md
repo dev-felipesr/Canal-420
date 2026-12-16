@@ -27,7 +27,7 @@ This roadmap defines the milestone-based execution path from the locked Stage 1 
    - **Audio Identity Preservation (`ADR-005`):** Zero artistic overhaul, remastering, or replacement of the 76 restored audio clips under `Assets/Audio/`.
    - **1990s Coastal Brazilian Identity (`ADR-006`):** Preserve authentic 1994–1995 Santos/SP (Baixada Santista) domestic aesthetics, material culture, and dry/exhausted psychological tone.
    - **Narrative Restraint & Non-Invention (`ADR-007`, `ADR-008`):** Preserve intentional ambiguity around `10/09/1994` and keep [roteiro_completo_canal_420.md](../../roteiro_completo_canal_420.md) verbatim until developer-authored changes are approved. Zero story content is invented in this roadmap for Days 5–12.
-   - **Three-Stage Governance & Branch Safety (`ADR-009`, `ADR-010`, `ADR-011`, `ADR-012`):** `main` (`a585949`) remains untouched; Stage 2 executes approved blocks tracked in [RESTRUCTURING_PROGRESS.md](RESTRUCTURING_PROGRESS.md); Stage 3 executes with a fresh verification swarm.
+   - **Three-Stage Governance & Branch Safety (`ADR-009`, `ADR-010`, `ADR-011`, `ADR-012`):** `main` (`a585949`) remains untouched; Stage 2 executes approved blocks tracked in [RESTRUCTURING_PROGRESS.md](RESTRUCTURING_PROGRESS.md) (may use Teamwork only if the owner selects it and the exact local workspace is verified); Stage 3 executes as a fresh, independent verification pass using **no Swarm** (historical `ADR-009` framing preserved in [DECISIONS.md](DECISIONS.md)).
 
 ---
 
@@ -38,7 +38,7 @@ flowchart TD
     B0(["Stage 1 Audit Complete\nBaseline C420-AUDIT-20261216-5c74d55"]) --> M01
 
     M01["M01: Stage 2 Technical Restructuring\n(Phases 0–6)"]
-    M01 --> M02["M02: Stage 3 Independent Validation\n(Fresh Verification Swarm)"]
+    M01 --> M02["M02: Stage 3 Independent Validation\n(Fresh Independent Review — No Swarm)"]
 
     M02 --> M03["M03: Demo Consolidation\n(Days 1–4)"]
     M02 --> M08["M08: Audio Preservation &\nTechnical Efficiency"]
@@ -69,7 +69,7 @@ flowchart TD
 | Milestone | Title | Primary Track | Key Upstream Gates | Primary Finding IDs Addressed |
 |---|---|---|---|---|
 | **M01** | Stage 2 Technical Restructuring (Phases 0–6) | Core Engineering | Stage 1 sign-off & developer approval | `GRAYBOX-001..009`, `HYGIENE-001..011`, `BUILD-001..010`, `ARCH-001..009`, `GAMEPLAY-001..008`, `QA-001..010`, `PERF-GPU-001..012`, `LIGHT-001..008`, `PERF-CPU-001..009`, `PHYSICS-001..008`, `AUDIO-001..008` |
-| **M02** | Stage 3 Independent Validation (Fresh Swarm) | Independent QA | M01 Phase 0–6 exit | `QA-001..010`, `LIGHT-001..003`, `PERF-GPU-001..004`, `GAMEPLAY-001..005`, `BUILD-001`, `BUILD-007` |
+| **M02** | Stage 3 Independent Validation (Fresh Independent Review — No Swarm) | Independent QA | M01 Phase 0–6 exit | `QA-001..010`, `LIGHT-001..003`, `PERF-GPU-001..004`, `GAMEPLAY-001..005`, `BUILD-001`, `BUILD-007` |
 | **M03** | Demo Consolidation (Days 1–4) | Playable Product | M02 sign-off | `GAMEPLAY-001..004`, `BUILD-002`, `BUILD-005`, `BUILD-006`, `QA-002`, `REG-01..27` |
 | **M04** | Final Vertical Slice | Visual & Technical Benchmark | M03 | `GRAYBOX-008`, `LIGHT-001..003`, `LIGHT-006`, `PERF-GPU-001..006` |
 | **M05** | Art Direction, 3D Models & Materials (Hybrid Strategy) | Art Production | M04 (M01 Phase 3 override ledger) | `GRAYBOX-003..008`, `HYGIENE-003..007`, `PERF-GPU-005`, `LIGHT-007` |
@@ -96,7 +96,7 @@ Execute the developer-approved, phase-gated technical stabilization and architec
 #### Phased Scope (Phases 0–6)
 - **Phase 0 — Safety Nets, Test Isolation & Auto-Hook Guards:**
   - Disarm destructive silent auto-rebuild and auto-save inside `Canal420GreyboxBuilder.TryAutoBuildOnceOnLoad()` (`GRAYBOX-001`, `GRAYBOX-002`, `BUILD-008`) and convert `Canal420LightingTests` `[InitializeOnLoad]` auto-execution to an off-by-default opt-in guard (`QA-007`, `BUILD-008`).
-  - Add a pre-rebuild divergence detector + automatic scene backup outside `Assets/` before `MenuBuildResidence()` (`GRAYBOX-001`, `QA-005`).
+  - Add a pre-rebuild divergence detector, unsafe-regeneration blocker, and unique non-overwriting durable recovery backup outside `Assets/` and volatile directories (`Temp/`, `/tmp/`) before `MenuBuildResidence()` (`GRAYBOX-001`, `QA-005`).
   - Fix cold-batchmode deterministic CI failure in `M1VisualShadersCookiesWindowsAndParticlesInvariants` without weakening shader assertions (`QA-003`), eliminate duplicate validator calls in `RunAllSuiteBatch()` (`QA-008`), and add `try/finally` + in-memory test storage injection so zero tests mutate OS `PlayerPrefs` (`QA-004`).
   - Repair `DefaultVolumeProfile.asset` (5 missing scripts, 4 broken GUIDs) and re-serialize `PC_Renderer.asset` (`HYGIENE-001`, `PERF-GPU-012`), remove 131 verified-safe orphaned `Mesh_Lote_*.asset` files (`6.68 MiB` / `7.00 MB` decimal, `HYGIENE-002`), and add pre-extraction characterization tests.
 - **Phase 1 — Critical Correctness, Visual Parity & Gameplay Fixes:**
@@ -113,7 +113,7 @@ Execute the developer-approved, phase-gated technical stabilization and architec
 - **Phase 3 — Environment, Graybox Manual-Override Persistence & Controlled Directory Hygiene:**
   - Implement semantic `stableId` anchors, `Canal420SceneOverrides.asset`, and `Canal 420/Capturar Edições Manuais` so manual transforms, material swaps, deletions, and prefab replacements survive `MenuBuildResidence()` indefinitely (`ADR-003`, `GRAYBOX-001`, `QA-005`).
   - Fix `PropSelectionRoot` gaps on `TV_Sala`, `Porta_Quarto_Pivot`, and `Props_Dia1..3` (`GRAYBOX-003`), re-pivot `(0,0,0)` furniture containers (`Balcao_Cozinha_Sul`, `Gabinete_Pia_Banheiro`, `Bancada_Porcelana`, `GRAYBOX-004`), group `Porta_Rua_Folha` (`GRAYBOX-005`), fix `BatchRoomDetails` shadow-off mutation before `filters.Count < 3` (`GRAYBOX-006`), and document/separate shared meshes (`GRAYBOX-007`, `GRAYBOX-009`).
-  - Centralize all 153 hardcoded `"Assets/..."` strings into `Canal420AssetPaths.cs` (`HYGIENE-006`), resolve approved orphan/duplicate/unused assets (`HYGIENE-003`, `HYGIENE-004`, `HYGIENE-005`, `HYGIENE-009`, `HYGIENE-010`, `BUILD-010`), name Layers 30 & 31 in `TagManager.asset`, and execute approved atomic batches of [MIGRATION_MANIFEST_DRAFT.json](../Audit/Evidence/MIGRATION_MANIFEST_DRAFT.json) if `Assets/_Project/` migration is approved (`PDR-P08`).
+  - Centralize hardcoded path sites across all `11` scripts (`141` unique per-asset triples / `162` non-comment sites, reconciled in [RESTRUCTURING_PLAN.md](RESTRUCTURING_PLAN.md) §3.1) into Runtime-visible `Assets/Scripts/Core/Canal420AssetPaths.cs` (`HYGIENE-006`), resolve approved orphan/duplicate/unused assets (`HYGIENE-003`, `HYGIENE-004`, `HYGIENE-005`, `HYGIENE-009`, `HYGIENE-010`, `BUILD-010`), name Layers 30 & 31 in `TagManager.asset` (`PDR-P11`), and defer optional `Assets/_Project/` folder moves (`Batches 1–7`) while manifest discrepancies remain or until `PDR-P08` is approved.
 - **Phase 4 — GPU/URP Rendering, Lighting, CPU/Memory & Audio Engineering:**
   - Fix 23-slice shadow atlas oversubscription (`PERF-GPU-003`, `QA-010`), decouple MSAA from FXAA/SMAA and tier SSAO (`PERF-GPU-001`), apply the zero-visual-change back-face shadow guard in `LowPolyDirtyLit.shader` (`PERF-GPU-002`), assign `PC_Renderer_NoSSAO` to `Camera_Reflexo_Espelho` & `previewCamera` and fix `isMirrorDoorDiscrepancyArmed` -> `Showing` (`PERF-GPU-004`, `PERF-GPU-010`, `LIGHT-004`).
   - Optimize texture VRAM & crispness (`BC7` + `nPOTScale = None` on printed details, `aniso = 4`, `KENOMA.png` sizing, `1024²` grayscale Light Cookie Atlas; `PERF-GPU-005`, `PERF-GPU-006`), tighten camera/shadow distances and strip unused URP variants + trace `GraphicsStateCollection` (`PERF-GPU-007`, `PERF-GPU-008`, `PERF-GPU-011`, `PERF-GPU-012`, `LIGHT-008`), externalize `LowPolyDirtyLit` portal boxes into C# (`LIGHT-005`), run controlled visual experiments for corridor midpoint/portrait (`LIGHT-003`) and 64-bit HDR (`LIGHT-006`), and execute verified Domain 03/07/08 CPU/Physics/Audio optimizations (`PERF-CPU-001..009`, `PHYSICS-001..008`, `AUDIO-001..008`) strictly preserving `ADR-005`.
@@ -149,10 +149,10 @@ Execute the developer-approved, phase-gated technical stabilization and architec
 
 ---
 
-### Milestone 02 — Stage 3 Independent Validation (Fresh Verification Swarm)
+### Milestone 02 — Stage 3 Independent Validation (Fresh Independent Review — No Swarm)
 
 #### Objectives
-Conduct an unbiased, independent verification of all Stage 2 changes using a fresh swarm (`ADR-009`) that authored none of the Stage 2 code, validating functional, visual, photometric, architectural, persistence, and standalone-build parity against the locked Stage 1 baseline `C420-AUDIT-20261216-5c74d55`.
+Conduct an unbiased, independent verification of all Stage 2 changes using a fresh, independent reviewer session with **no Swarm** (`ADR-009`) that authored none of the Stage 2 code, validating functional, visual, photometric, architectural, persistence, and standalone-build parity against the locked Stage 1 baseline `C420-AUDIT-20261216-5c74d55`.
 
 #### Deliverables
 - Stage 3 Independent Verification Report comparing post-Stage-2 metrics directly against `PREFLIGHT_MANIFEST.json`, `Docs/Performance/PERFORMANCE_BASELINE.md`, and [RENDER_TELEMETRY_AND_CAPTURES.json](../Performance/Evidence/RENDER_TELEMETRY_AND_CAPTURES.json).

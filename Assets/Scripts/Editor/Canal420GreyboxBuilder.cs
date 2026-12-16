@@ -150,6 +150,73 @@ namespace Canal420.EditorTools
             public Transform boardedWindow;
         }
 
+        internal const string EnableAutoRebuildPrefKey = "Canal420_EnableAutoRebuild";
+        internal const string AcknowledgeRebuildDivergencePrefKey = "Canal420_AcknowledgeRebuildDivergence";
+        internal const string RebuildBackupRootOverridePrefKey = "Canal420_RebuildBackupRootOverride";
+
+        internal sealed class RebuildGuardOptions
+        {
+            public bool interactivePrompt = !Application.isBatchMode;
+            public bool? simulateDirtyDialogConfirm = null;
+            public bool? simulateDivergenceDialogConfirm = null;
+            public bool acknowledgeDivergence = false;
+            public string backupRootOverride = null;
+            public string manifestPathOverride = null;
+        }
+
+        private sealed class RebuildAuthToken
+        {
+            public string BackupDirectory { get; }
+            public string ManifestPath { get; }
+
+            public RebuildAuthToken(string backupDirectory, string manifestPath)
+            {
+                BackupDirectory = backupDirectory;
+                ManifestPath = manifestPath;
+            }
+        }
+
+        [System.Serializable]
+        private sealed class ManifestFileEntry
+        {
+            public string relativePath;
+            public long length;
+            public string sha256;
+        }
+
+        [System.Serializable]
+        private sealed class BuilderGenerationManifest
+        {
+            public int schemaVersion = 1;
+            public string versionMarker;
+            public string generatedAtUtc;
+            public string projectRoot;
+            public List<ManifestFileEntry> files = new List<ManifestFileEntry>();
+        }
+
+        [System.Serializable]
+        private sealed class BackupRunManifest
+        {
+            public int schemaVersion = 1;
+            public string createdAtUtc;
+            public string projectRoot;
+            public string backupDirectory;
+            public int fileCount;
+            public List<ManifestFileEntry> files = new List<ManifestFileEntry>();
+        }
+
+        internal static bool IsAutoRebuildAllowedForState(bool isBatchMode, bool optInPref)
+        {
+            return !isBatchMode && optInPref;
+        }
+
+        private static bool IsAutoRebuildOptInEnabled()
+        {
+            return IsAutoRebuildAllowedForState(
+                Application.isBatchMode,
+                EditorPrefs.GetBool(EnableAutoRebuildPrefKey, false));
+        }
+
         static Canal420GreyboxBuilder()
         {
             EditorApplication.delayCall += TryAutoBuildOnceOnLoad;
@@ -284,10 +351,17 @@ namespace Canal420.EditorTools
                         Canal420AudioManager existingAudio = existingDm.GetComponent<Canal420AudioManager>();
                         if (existingAudio != null && NeedsAudioClipReassign(existingAudio))
                         {
-                            existingAudio.AutoAssignImportedClips();
-                            EditorSceneManager.MarkSceneDirty(activeScene);
-                            EditorSceneManager.SaveScene(activeScene);
-                            Debug.Log("[Canal 420] Clipes de áudio (passos .wav, fita cassete Dia 2 e canção de ninar) reconectados e salvos na cena.");
+                            if (IsAutoRebuildOptInEnabled())
+                            {
+                                existingAudio.AutoAssignImportedClips();
+                                EditorSceneManager.MarkSceneDirty(activeScene);
+                                EditorSceneManager.SaveScene(activeScene);
+                                Debug.Log("[Canal 420] Clipes de áudio (passos .wav, fita cassete Dia 2 e canção de ninar) reconectados e salvos na cena.");
+                            }
+                            else
+                            {
+                                Debug.LogWarning("[Canal 420] Audio clips need reassignment, but silent auto-assign/auto-save is disabled for safety (GRAYBOX-002).");
+                            }
                         }
                         EnsureKenomaLogoAndAppIconOptimized();
                         return;
@@ -295,14 +369,37 @@ namespace Canal420.EditorTools
                 }
             }
 
-            BuildAndFixCompleteResidence(saveScene: true, logBanner: true);
+            if (IsAutoRebuildOptInEnabled())
+            {
+                BuildAndFixCompleteResidence(saveScene: true, logBanner: true);
+            }
+            else
+            {
+                Debug.LogWarning($"[Canal 420] Scene sentinel mismatch detected on '{activeScene.path}', but silent auto-rebuild is disabled for safety (GRAYBOX-001). Existing scene edits were preserved.");
+            }
         }
 
         private static void EnsureKenomaLogoAndAppIconOptimized()
         {
             const string kenomaPath = "Assets/Resources/UI/KENOMA.png";
             TextureImporter ti = AssetImporter.GetAtPath(kenomaPath) as TextureImporter;
-            if (ti != null && (ti.maxTextureSize > 2048 || ti.textureCompression == TextureImporterCompression.Uncompressed))
+            bool needsReimport = ti != null && (ti.maxTextureSize > 2048 || ti.textureCompression == TextureImporterCompression.Uncompressed);
+
+            Texture2D[] existingIcons = PlayerSettings.GetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, IconKind.Any);
+            bool hasDefaultIcon = existingIcons != null && existingIcons.Length > 0 && existingIcons[0] != null;
+            Texture2D kenomaTex = !hasDefaultIcon ? AssetDatabase.LoadAssetAtPath<Texture2D>(kenomaPath) : null;
+            bool needsIcon = !hasDefaultIcon && kenomaTex != null;
+
+            if (!needsReimport && !needsIcon)
+                return;
+
+            if (!IsAutoRebuildOptInEnabled())
+            {
+                Debug.LogWarning("[Canal 420] KENOMA.png import or default app icon needs optimization, but silent asset/PlayerSettings mutation on load is disabled for safety (GRAYBOX-001/002).");
+                return;
+            }
+
+            if (needsReimport)
             {
                 ti.maxTextureSize = 2048;
                 ti.textureCompression = TextureImporterCompression.CompressedHQ;
@@ -310,16 +407,10 @@ namespace Canal420.EditorTools
                 Debug.Log("[Canal 420] Assets/Resources/UI/KENOMA.png reimportada (2048px CompressedHQ) para reduzir ~23 MB da build.");
             }
 
-            Texture2D[] existingIcons = PlayerSettings.GetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, IconKind.Any);
-            bool hasDefaultIcon = existingIcons != null && existingIcons.Length > 0 && existingIcons[0] != null;
-            if (!hasDefaultIcon)
+            if (needsIcon)
             {
-                Texture2D kenomaTex = AssetDatabase.LoadAssetAtPath<Texture2D>(kenomaPath);
-                if (kenomaTex != null)
-                {
-                    PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { kenomaTex }, IconKind.Any);
-                    Debug.Log("[Canal 420] Ícone padrão do aplicativo configurado com KENOMA.png.");
-                }
+                PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { kenomaTex }, IconKind.Any);
+                Debug.Log("[Canal 420] Ícone padrão do aplicativo configurado com KENOMA.png.");
             }
         }
 
@@ -365,13 +456,554 @@ namespace Canal420.EditorTools
         [MenuItem("Canal 420/Construir e Corrigir Residência Greybox Completa", priority = 1)]
         public static void MenuBuildResidence()
         {
+            MenuBuildResidenceWithOptions(null);
+        }
+
+        internal static bool MenuBuildResidenceWithOptions(RebuildGuardOptions options)
+        {
             if (EditorApplication.isPlaying)
             {
                 Debug.LogWarning("[Canal 420] Saia do Play Mode antes de reconstruir a cena Greybox.");
+                return false;
+            }
+
+            if (!TryValidateAndBackupBeforeRebuild(options, out RebuildAuthToken authToken, out string abortReason))
+            {
+                Debug.LogError($"[Canal 420] Reconstrução bloqueada por segurança: {abortReason}");
+                return false;
+            }
+
+            BuildAndFixCompleteResidenceInternal(saveScene: true, logBanner: true, authToken: authToken);
+            return true;
+        }
+
+        internal static string ResolveProjectRootPath()
+        {
+            return System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, ".."));
+        }
+
+        internal static string ResolveDefaultBackupProjectDir(string projectRoot)
+        {
+            string projectParent = System.IO.Path.GetDirectoryName(projectRoot);
+            if (string.IsNullOrEmpty(projectParent))
+                throw new System.InvalidOperationException("Unable to resolve parent directory outside project root.");
+
+            string folderName = SanitizePathToken(System.IO.Path.GetFileName(projectRoot));
+            string pathHash8 = ComputeUtf8Sha256Hex(projectRoot).Substring(0, 8);
+            return System.IO.Path.GetFullPath(System.IO.Path.Combine(
+                projectParent,
+                "Canal420_Rebuild_Backups",
+                $"{folderName}_{pathHash8}"));
+        }
+
+        private static string ResolveBackupProjectDir(string projectRoot, RebuildGuardOptions options)
+        {
+            string overrideRoot = options != null && !string.IsNullOrEmpty(options.backupRootOverride)
+                ? options.backupRootOverride
+                : EditorPrefs.GetString(RebuildBackupRootOverridePrefKey, string.Empty);
+
+            string resolved = !string.IsNullOrEmpty(overrideRoot)
+                ? System.IO.Path.GetFullPath(overrideRoot)
+                : ResolveDefaultBackupProjectDir(projectRoot);
+
+            EnsurePathOutsideVolatileAndAssets(resolved, projectRoot);
+            return resolved;
+        }
+
+        private static string ResolveManifestPath(string projectRoot, string backupProjectDir, RebuildGuardOptions options)
+        {
+            string overridePath = options != null ? options.manifestPathOverride : null;
+            string resolved = !string.IsNullOrEmpty(overridePath)
+                ? System.IO.Path.GetFullPath(overridePath)
+                : System.IO.Path.Combine(backupProjectDir, "builder_generation_manifest.json");
+
+            EnsurePathOutsideVolatileAndAssets(resolved, projectRoot);
+            return resolved;
+        }
+
+        private static void EnsurePathOutsideVolatileAndAssets(string candidatePath, string projectRoot)
+        {
+            string assetsDir = System.IO.Path.Combine(projectRoot, "Assets");
+            string tempDir = System.IO.Path.Combine(projectRoot, "Temp");
+            string sysTemp = System.IO.Path.GetTempPath();
+
+            if (IsPathInsideOrEqual(candidatePath, assetsDir) ||
+                IsPathInsideOrEqual(candidatePath, tempDir) ||
+                IsPathInsideOrEqual(candidatePath, "/tmp") ||
+                IsPathInsideOrEqual(candidatePath, "/private/tmp") ||
+                (!string.IsNullOrEmpty(sysTemp) && IsPathInsideOrEqual(candidatePath, sysTemp)))
+            {
+                throw new System.InvalidOperationException(
+                    $"Backup/manifest path '{candidatePath}' must reside outside Assets/, Temp/, and volatile system temp directories.");
+            }
+        }
+
+        private static bool IsPathInsideOrEqual(string candidatePath, string parentPath)
+        {
+            string normCandidate = System.IO.Path.GetFullPath(candidatePath)
+                .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            string normParent = System.IO.Path.GetFullPath(parentPath)
+                .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            if (string.Equals(normCandidate, normParent, System.StringComparison.OrdinalIgnoreCase))
+                return true;
+            return normCandidate.StartsWith(normParent + System.IO.Path.DirectorySeparatorChar, System.StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool TryValidateAndBackupBeforeRebuild(
+            RebuildGuardOptions options,
+            out string backupDirectory,
+            out string abortReason)
+        {
+            bool ok = TryValidateAndBackupBeforeRebuild(options, out RebuildAuthToken token, out abortReason);
+            backupDirectory = ok && token != null ? token.BackupDirectory : null;
+            return ok;
+        }
+
+        private static bool TryValidateAndBackupBeforeRebuild(
+            RebuildGuardOptions options,
+            out RebuildAuthToken authToken,
+            out string abortReason)
+        {
+            authToken = null;
+            abortReason = null;
+            options ??= new RebuildGuardOptions();
+
+            // Guard 1: Wrong / unloaded / wrong-project scene
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid() || !activeScene.isLoaded ||
+                !string.Equals(activeScene.path, "Assets/Scenes/SampleScene.unity", System.StringComparison.Ordinal))
+            {
+                abortReason = $"Active scene '{(activeScene.IsValid() ? activeScene.path : "<invalid>")}' is not 'Assets/Scenes/SampleScene.unity'.";
+                return false;
+            }
+
+            string projectRoot = ResolveProjectRootPath();
+            string sceneDiskPath = System.IO.Path.Combine(projectRoot, "Assets", "Scenes", "SampleScene.unity");
+            if (!System.IO.File.Exists(sceneDiskPath) ||
+                !string.Equals(PlayerSettings.productName, "Canal 420", System.StringComparison.Ordinal) ||
+                FindInScene(activeScene, "Casa_Base") == null)
+            {
+                abortReason = "Project/scene identity check failed (missing SampleScene.unity on disk, productName != 'Canal 420', or Casa_Base missing).";
+                return false;
+            }
+
+            // Guard 2: Dirty state & interactive cancellation
+            if (activeScene.isDirty)
+            {
+                bool confirmedDirty;
+                if (options.simulateDirtyDialogConfirm.HasValue)
+                {
+                    confirmedDirty = options.simulateDirtyDialogConfirm.Value;
+                }
+                else if (options.interactivePrompt && !Application.isBatchMode)
+                {
+                    confirmedDirty = EditorUtility.DisplayDialog(
+                        "Canal 420 — Cena com alterações não salvas",
+                        "SampleScene.unity possui alterações não salvas (isDirty == true). Reconstruir a residência apagará edições manuais não portadas.\n\nDeseja continuar mesmo assim?",
+                        "Continuar",
+                        "Cancelar");
+                }
+                else
+                {
+                    confirmedDirty = false;
+                }
+
+                if (!confirmedDirty)
+                {
+                    abortReason = "Active scene has unsaved changes (isDirty == true) and rebuild was cancelled/blocked.";
+                    return false;
+                }
+            }
+
+            // Guard 3 & 4 & 5: Divergence detection + durable non-overwriting backup + verification inside try/catch
+            string backupProjectDir;
+            string manifestPath;
+            try
+            {
+                backupProjectDir = ResolveBackupProjectDir(projectRoot, options);
+                manifestPath = ResolveManifestPath(projectRoot, backupProjectDir, options);
+            }
+            catch (System.Exception ex)
+            {
+                abortReason = $"Failed to resolve durable backup/manifest location: {ex.Message}";
+                return false;
+            }
+
+            List<string> trackedFiles;
+            List<ManifestFileEntry> currentEntries;
+            try
+            {
+                trackedFiles = CollectGeneratedDependencyFiles(projectRoot);
+                currentEntries = ComputeManifestEntries(projectRoot, trackedFiles);
+            }
+            catch (System.Exception ex)
+            {
+                abortReason = $"Failed to fingerprint scene/generated dependencies: {ex.Message}";
+                return false;
+            }
+
+            if (DetectBuilderManifestDivergence(manifestPath, currentEntries, out string divergenceDetail))
+            {
+                bool ack = options.acknowledgeDivergence || EditorPrefs.GetBool(AcknowledgeRebuildDivergencePrefKey, false);
+                if (!ack)
+                {
+                    bool confirmedDivergence;
+                    if (options.simulateDivergenceDialogConfirm.HasValue)
+                    {
+                        confirmedDivergence = options.simulateDivergenceDialogConfirm.Value;
+                    }
+                    else if (options.interactivePrompt && !Application.isBatchMode)
+                    {
+                        confirmedDivergence = EditorUtility.DisplayDialog(
+                            "Canal 420 — Divergência Detectada",
+                            $"Divergência detectada antes da reconstrução:\n{divergenceDetail}\n\nDeseja prosseguir com backup durável antes de reconstruir?",
+                            "Prosseguir (com backup)",
+                            "Cancelar");
+                    }
+                    else
+                    {
+                        confirmedDivergence = false;
+                    }
+
+                    if (!confirmedDivergence)
+                    {
+                        abortReason = $"Saved-but-uncaptured or unknown divergence blocked rebuild: {divergenceDetail}";
+                        return false;
+                    }
+                }
+            }
+
+            string createdBackupDir;
+            try
+            {
+                createdBackupDir = CreateAndVerifyDurableBackup(projectRoot, backupProjectDir, currentEntries);
+            }
+            catch (System.Exception ex)
+            {
+                abortReason = $"Durable backup creation/verification failed before rebuild: {ex.Message}";
+                return false;
+            }
+
+            authToken = new RebuildAuthToken(createdBackupDir, manifestPath);
+            return true;
+        }
+
+        internal static bool WriteBuilderGenerationManifestForCurrentDiskState(string projectRoot, string manifestPath)
+        {
+            EnsurePathOutsideVolatileAndAssets(manifestPath, projectRoot);
+            List<string> trackedFiles = CollectGeneratedDependencyFiles(projectRoot);
+            List<ManifestFileEntry> entries = ComputeManifestEntries(projectRoot, trackedFiles);
+            var manifest = new BuilderGenerationManifest
+            {
+                schemaVersion = 1,
+                versionMarker = VersionMarkerName,
+                generatedAtUtc = System.DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                projectRoot = projectRoot,
+                files = entries
+            };
+
+            string parentDir = System.IO.Path.GetDirectoryName(manifestPath);
+            if (!string.IsNullOrEmpty(parentDir))
+                System.IO.Directory.CreateDirectory(parentDir);
+
+            string tempPath = manifestPath + ".tmp." + System.Guid.NewGuid().ToString("N").Substring(0, 8);
+            System.IO.File.WriteAllText(tempPath, JsonUtility.ToJson(manifest, true), new System.Text.UTF8Encoding(false));
+            if (System.IO.File.Exists(manifestPath))
+                System.IO.File.Replace(tempPath, manifestPath, null);
+            else
+                System.IO.File.Move(tempPath, manifestPath);
+
+            return true;
+        }
+
+        private static bool DetectBuilderManifestDivergence(
+            string manifestPath,
+            List<ManifestFileEntry> currentEntries,
+            out string detail)
+        {
+            if (!System.IO.File.Exists(manifestPath))
+            {
+                detail = $"Unknown divergence — builder generation manifest missing at '{manifestPath}'.";
+                return true;
+            }
+
+            BuilderGenerationManifest recorded;
+            try
+            {
+                string json = System.IO.File.ReadAllText(manifestPath, System.Text.Encoding.UTF8);
+                recorded = JsonUtility.FromJson<BuilderGenerationManifest>(json);
+            }
+            catch (System.Exception ex)
+            {
+                detail = $"Unknown divergence — builder generation manifest unreadable ({ex.Message}).";
+                return true;
+            }
+
+            if (recorded == null || recorded.files == null || recorded.files.Count == 0)
+            {
+                detail = "Unknown divergence — builder generation manifest is empty or invalid.";
+                return true;
+            }
+
+            var recordedByPath = new Dictionary<string, ManifestFileEntry>(System.StringComparer.Ordinal);
+            for (int i = 0; i < recorded.files.Count; i++)
+            {
+                ManifestFileEntry entry = recorded.files[i];
+                if (entry != null && !string.IsNullOrEmpty(entry.relativePath))
+                    recordedByPath[entry.relativePath] = entry;
+            }
+
+            var currentByPath = new Dictionary<string, ManifestFileEntry>(System.StringComparer.Ordinal);
+            for (int i = 0; i < currentEntries.Count; i++)
+            {
+                ManifestFileEntry entry = currentEntries[i];
+                currentByPath[entry.relativePath] = entry;
+                if (!recordedByPath.TryGetValue(entry.relativePath, out ManifestFileEntry prev))
+                {
+                    detail = $"New/untracked generated file '{entry.relativePath}'.";
+                    return true;
+                }
+                if (prev.length != entry.length || !string.Equals(prev.sha256, entry.sha256, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    detail = $"Modified file '{entry.relativePath}' (size {prev.length}->{entry.length}).";
+                    return true;
+                }
+            }
+
+            for (int i = 0; i < recorded.files.Count; i++)
+            {
+                string rel = recorded.files[i].relativePath;
+                if (!currentByPath.ContainsKey(rel))
+                {
+                    detail = $"Missing expected generated file '{rel}'.";
+                    return true;
+                }
+            }
+
+            detail = null;
+            return false;
+        }
+
+        private static List<string> CollectGeneratedDependencyFiles(string projectRoot)
+        {
+            var relPaths = new HashSet<string>(System.StringComparer.Ordinal);
+
+            AddFileAndRequiredMeta(projectRoot, "Assets/Scenes/SampleScene.unity", required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, "Assets/Scenes/SampleScene/OcclusionCullingData.asset", required: false, relPaths);
+            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/PC_RPAsset.asset", required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/PC_Renderer.asset", required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/SampleSceneProfile.asset", required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/InteriorNeutralCubemap.asset", required: false, relPaths);
+
+            string[] generatedFolders =
+            {
+                "Assets/Materials/Greybox",
+                "Assets/Meshes/Greybox",
+                "Assets/Textures/Generated",
+                "Assets/Textures/RetroSurface",
+                "Assets/Textures/Characters",
+                "Assets/Models/Characters"
+            };
+
+            for (int d = 0; d < generatedFolders.Length; d++)
+            {
+                string folderRel = generatedFolders[d];
+                string folderAbs = System.IO.Path.Combine(projectRoot, folderRel);
+                if (!System.IO.Directory.Exists(folderAbs))
+                    continue;
+
+                string[] files = System.IO.Directory.GetFiles(folderAbs, "*", System.IO.SearchOption.AllDirectories);
+                for (int f = 0; f < files.Length; f++)
+                {
+                    string fileName = System.IO.Path.GetFileName(files[f]);
+                    if (string.Equals(fileName, ".DS_Store", System.StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string rel = GetNormalizedRelativePath(projectRoot, files[f]);
+                    if (rel.EndsWith(".meta", System.StringComparison.OrdinalIgnoreCase))
+                    {
+                        relPaths.Add(rel);
+                    }
+                    else
+                    {
+                        AddFileAndRequiredMeta(projectRoot, rel, required: true, relPaths);
+                    }
+                }
+            }
+
+            var sorted = new List<string>(relPaths);
+            sorted.Sort(System.StringComparer.Ordinal);
+            return sorted;
+        }
+
+        private static void AddFileAndRequiredMeta(
+            string projectRoot,
+            string relPath,
+            bool required,
+            HashSet<string> relPaths)
+        {
+            string normalized = relPath.Replace('\\', '/');
+            string abs = System.IO.Path.Combine(projectRoot, normalized);
+            if (!System.IO.File.Exists(abs))
+            {
+                if (required)
+                    throw new System.IO.FileNotFoundException($"Required dependency file missing: {normalized}", abs);
                 return;
             }
 
-            BuildAndFixCompleteResidence(saveScene: true, logBanner: true);
+            string metaRel = normalized + ".meta";
+            string metaAbs = abs + ".meta";
+            if (!System.IO.File.Exists(metaAbs))
+                throw new System.IO.FileNotFoundException($"Paired .meta file missing for '{normalized}': {metaRel}", metaAbs);
+
+            relPaths.Add(normalized);
+            relPaths.Add(metaRel);
+        }
+
+        private static List<ManifestFileEntry> ComputeManifestEntries(string projectRoot, List<string> relativePaths)
+        {
+            var entries = new List<ManifestFileEntry>(relativePaths.Count);
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                for (int i = 0; i < relativePaths.Count; i++)
+                {
+                    string rel = relativePaths[i];
+                    string abs = System.IO.Path.Combine(projectRoot, rel);
+                    var info = new System.IO.FileInfo(abs);
+                    if (!info.Exists || info.Length <= 0)
+                        throw new System.IO.IOException($"Tracked file missing or empty: {rel}");
+
+                    string hash = ComputeFileSha256Hex(sha, abs);
+                    entries.Add(new ManifestFileEntry
+                    {
+                        relativePath = rel,
+                        length = info.Length,
+                        sha256 = hash
+                    });
+                }
+            }
+            return entries;
+        }
+
+        private static string CreateAndVerifyDurableBackup(
+            string projectRoot,
+            string backupProjectDir,
+            List<ManifestFileEntry> entries)
+        {
+            if (System.IO.File.Exists(backupProjectDir))
+                throw new System.IO.IOException($"Backup target path is a regular file, not a directory: {backupProjectDir}");
+
+            System.IO.Directory.CreateDirectory(backupProjectDir);
+            string stamp = System.DateTime.UtcNow.ToString("yyyyMMdd_HHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
+            string guid8 = System.Guid.NewGuid().ToString("N").Substring(0, 8);
+            string runDir = System.IO.Path.Combine(backupProjectDir, $"rebuild_{stamp}_{guid8}");
+            if (System.IO.Directory.Exists(runDir) || System.IO.File.Exists(runDir))
+                throw new System.IO.IOException($"Non-overwriting backup folder already exists: {runDir}");
+
+            System.IO.Directory.CreateDirectory(runDir);
+            var entrySet = new HashSet<string>(System.StringComparer.Ordinal);
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    ManifestFileEntry entry = entries[i];
+                    entrySet.Add(entry.relativePath);
+                    string src = System.IO.Path.Combine(projectRoot, entry.relativePath);
+                    string dst = System.IO.Path.Combine(runDir, entry.relativePath);
+                    string dstParent = System.IO.Path.GetDirectoryName(dst);
+                    if (!string.IsNullOrEmpty(dstParent))
+                        System.IO.Directory.CreateDirectory(dstParent);
+
+                    System.IO.File.Copy(src, dst, overwrite: false);
+                    var dstInfo = new System.IO.FileInfo(dst);
+                    if (!dstInfo.Exists || dstInfo.Length <= 0 || dstInfo.Length != entry.length)
+                        throw new System.IO.IOException($"Backup size verification failed for '{entry.relativePath}'.");
+
+                    string copiedHash = ComputeFileSha256Hex(sha, dst);
+                    if (!string.Equals(copiedHash, entry.sha256, System.StringComparison.OrdinalIgnoreCase))
+                        throw new System.IO.IOException($"Backup SHA-256 verification failed for '{entry.relativePath}'.");
+                }
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                string rel = entries[i].relativePath;
+                if (!rel.EndsWith(".meta", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    string pairedMeta = rel + ".meta";
+                    if (!entrySet.Contains(pairedMeta) || !System.IO.File.Exists(System.IO.Path.Combine(runDir, pairedMeta)))
+                        throw new System.IO.IOException($"Backup paired .meta verification failed for '{rel}'.");
+                }
+            }
+
+            var runManifest = new BackupRunManifest
+            {
+                schemaVersion = 1,
+                createdAtUtc = System.DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                projectRoot = projectRoot,
+                backupDirectory = runDir,
+                fileCount = entries.Count,
+                files = entries
+            };
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(runDir, "backup_manifest.json"),
+                JsonUtility.ToJson(runManifest, true),
+                new System.Text.UTF8Encoding(false));
+
+            Debug.Log($"[Canal 420] Durable pre-rebuild backup verified ({entries.Count} files) at '{runDir}'.");
+            return runDir;
+        }
+
+        private static string GetNormalizedRelativePath(string rootDir, string filePath)
+        {
+            string fullRoot = System.IO.Path.GetFullPath(rootDir)
+                .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar)
+                + System.IO.Path.DirectorySeparatorChar;
+            string fullFile = System.IO.Path.GetFullPath(filePath);
+            if (!fullFile.StartsWith(fullRoot, System.StringComparison.OrdinalIgnoreCase))
+                throw new System.InvalidOperationException($"Path '{fullFile}' is outside root '{fullRoot}'.");
+
+            return fullFile.Substring(fullRoot.Length).Replace('\\', '/');
+        }
+
+        private static string ComputeFileSha256Hex(System.Security.Cryptography.SHA256 sha, string filePath)
+        {
+            using (var stream = System.IO.File.OpenRead(filePath))
+            {
+                byte[] hashBytes = sha.ComputeHash(stream);
+                var sb = new System.Text.StringBuilder(hashBytes.Length * 2);
+                for (int i = 0; i < hashBytes.Length; i++)
+                    sb.Append(hashBytes[i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        private static string ComputeUtf8Sha256Hex(string input)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] hashBytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(input ?? string.Empty));
+                var sb = new System.Text.StringBuilder(hashBytes.Length * 2);
+                for (int i = 0; i < hashBytes.Length; i++)
+                    sb.Append(hashBytes[i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        private static string SanitizePathToken(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+                return "project";
+
+            char[] invalid = System.IO.Path.GetInvalidFileNameChars();
+            var sb = new System.Text.StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char ch = raw[i];
+                bool isInvalid = ch == '/' || ch == '\\' || System.Array.IndexOf(invalid, ch) >= 0;
+                sb.Append(isInvalid ? '_' : ch);
+            }
+            return sb.ToString();
         }
 
         [MenuItem("Canal 420/Assar Occlusion Culling (Umbra)", priority = 16)]
@@ -429,6 +1061,20 @@ namespace Canal420.EditorTools
 
         public static void BuildAndFixCompleteResidence(bool saveScene, bool logBanner)
         {
+            if (!TryValidateAndBackupBeforeRebuild(null, out RebuildAuthToken authToken, out string abortReason))
+            {
+                Debug.LogError($"[Canal 420] BuildAndFixCompleteResidence bloqueado por segurança: {abortReason}");
+                return;
+            }
+
+            BuildAndFixCompleteResidenceInternal(saveScene, logBanner, authToken);
+        }
+
+        private static void BuildAndFixCompleteResidenceInternal(bool saveScene, bool logBanner, RebuildAuthToken authToken)
+        {
+            if (authToken == null)
+                throw new System.InvalidOperationException("Authorized pre-rebuild guard token is required.");
+
             Scene scene = SceneManager.GetActiveScene();
             if (!scene.IsValid() || !scene.isLoaded)
                 return;
@@ -686,6 +1332,7 @@ namespace Canal420.EditorTools
                     StaticOcclusionCulling.Compute();
                 }
                 EditorSceneManager.SaveOpenScenes();
+                WriteBuilderGenerationManifestForCurrentDiskState(ResolveProjectRootPath(), authToken.ManifestPath);
             }
 
             if (logBanner)
@@ -1149,14 +1796,19 @@ namespace Canal420.EditorTools
         // mesh asset is overwritten when testing an unsaved change in Play Mode.
         internal static void PrepareGameGeometry(Scene scene)
         {
+            foreach (GameObject rootGo in scene.GetRootGameObjects())
+            {
+                if (rootGo == null) continue;
+                foreach (var marker in rootGo.GetComponentsInChildren<PropSelectionRoot>(true))
+                    Object.DestroyImmediate(marker);
+            }
+
             Transform arch = FindInScene(scene, "Casa_Base")?.transform.Find(VersionMarkerName);
             if (arch == null) return;
             Transform daughters = FindInScene(scene, "Quarto_Filhas")?.transform.Find("Ambiente_QuartoFilhas_Greybox");
             foreach (Transform root in new[] { arch, daughters })
             {
                 if (root == null) continue;
-                foreach (var marker in root.GetComponentsInChildren<PropSelectionRoot>(true))
-                    Object.DestroyImmediate(marker);
                 BatchRoomDetails(root);
             }
         }
