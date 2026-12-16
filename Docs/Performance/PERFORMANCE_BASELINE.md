@@ -1,0 +1,199 @@
+# Canal 420 — Performance & Visual Baseline (`PERFORMANCE_BASELINE.md`)
+
+- **Document ID:** Doc 03 (`Docs/Performance/PERFORMANCE_BASELINE.md`)
+- **Audit Baseline ID:** `C420-AUDIT-20261216-5c74d55`
+- **Repository Revision:** Branch `experimental/nova-versao`, HEAD `5c74d559cd114b2fb3ccd074c4dd9654192c2771` (`main` untouched at `a585949`)
+- **Single Scene:** `Assets/Scenes/SampleScene.unity` (`Greybox_Arquitetura_v53`)
+- **Primary Telemetry Artifacts:**
+  - [BASELINE_METRICS_SUMMARY.csv](Evidence/BASELINE_METRICS_SUMMARY.csv) (`72` structured metric rows)
+  - [RENDER_TELEMETRY_AND_CAPTURES.json](Evidence/RENDER_TELEMETRY_AND_CAPTURES.json) (Check B4 Apple M5 Metal 4 empirical telemetry)
+  - [DOTNET_BUILD_RESULT.json](../Audit/Evidence/DOTNET_BUILD_RESULT.json) (Check A compilation timing)
+  - [EDITMODE_ISOLATED_RUN_RESULTS.json](../Audit/Evidence/EDITMODE_ISOLATED_RUN_RESULTS.json) (Checks B1, B2, B2b timings)
+  - [WAVE1_RENDER_D04_D06.md](../Audit/Evidence/WAVE1_RENDER_D04_D06.md) & [WAVE1_RUNTIME_D03_D07_D08.md](../Audit/Evidence/WAVE1_RUNTIME_D03_D07_D08.md)
+  - Captured PNGs: `Docs/Performance/Evidence/Captures/VIS-01..VIS-10*.png` (`10` genuine `1920×1080` Metal 4 renders)
+
+> **Epistemic Integrity Rule:** Every metric in this baseline is tagged as **`VERIFIED`** (exact disk/config fact), **`MEASURED`** (empirical run on Apple M5 Metal 4 in isolated disposable copy), **`ANALYTICAL`** (exact mathematical/VRAM model derived from importers/URP formulas), or **`N/A (UNAVAILABLE)`** (requires active PlayMode/Standalone `PlayerLoop` capture). Missing `ProfilerRecorder` counters reported `0` during synchronous EditMode `cam.Render()` and are **never** reported as zero or fabricated.
+
+---
+
+## 1. Test Hardware, Software & Rendering Environment
+
+| Parameter | Verified Baseline Value |
+|---|---|
+| **Host OS** | macOS `27.0.1 (Build 26A434)` |
+| **CPU** | Apple M5 (`10` logical cores) |
+| **GPU & Graphics API** | Apple M5 (`8` GPU cores, Metal 4 — `GraphicsDeviceType.Metal`) |
+| **Reported GPU Memory / System RAM** | `12,124 MB` unified Metal GPU pool / `16,384 MB` (`17,179,869,184` B) system RAM |
+| **Host Native Display** | `2560 × 1664` Retina (`4.26 Mpx/frame`) |
+| **Unity Engine & Toolchain** | Unity `6000.5.0f1 (88b47c5e7076)` · .NET SDK `10.0.301` |
+| **Render Pipeline** | URP `17.5.0` Forward+ (`m_RenderingMode: 2`, Render Graph ON, Linear color space, HDR 32-bit `R11G11B10f`, HDR Color Grading LUT `32`) |
+| **Active Standalone Quality Asset** | `PC` (`PC_RPAsset.asset` / `PC_Renderer.asset`; `Mobile` excluded on Standalone) |
+| **Default Runtime Graphics Settings (`GameSettingsUI`)** | Tier `2` (`Alto`: `renderScale = 1.0`, `msaa = 2x`, `shadowDistance = 22m`, `additionalShadowAtlas = 4096×4096`), `SMAA High`, `SSAO` Full-Res 8-tap High Bilateral, `VSync = ON (1)`, `targetFrameRate = -1`, `Brightness = 50%`, `BrightShadows = OFF`, macOS default `Preset 0` (`2560×1664`) / Windows default `Preset 3` (Native; `ProjectSettings` `1920×1080`) |
+| **Execution Mode Used in Stage 1** | **Isolated Headless / Offscreen Metal 4 Batchmode** (`Unity -batchmode -projectPath <disposable>`), NOT interactive Editor PlayMode or Standalone Player. Warm-up: `VIS-01` is a true cold first-frame render (`124.971 ms` PSO compile stall); `VIS-02`..`VIS-10` are single-frame warm synchronous `Camera.Render()` captures at `1920×1080` (`1` sample/viewpoint). |
+
+---
+
+## 2. Engineering & Build/Test Toolchain Baseline
+
+| Metric ID | Metric | Scope | Baseline Value | Status |
+|---|---|---|---|---|
+| `ENG-CS-FILES` | Authorial C# Scripts | `Assets/Scripts/` | `42` files (`33` runtime + `9` editor/test; `10` namespaces; `0` `.asmdef`) | `VERIFIED` |
+| `ENG-CS-LOC` | Total C# LOC | `Assets/Scripts/` | `63,761` LOC (`56,997` non-empty; max `DayManager.cs` `6,685` LOC) | `VERIFIED` |
+| `ENG-ASSETS-NONMETA` | Non-Meta Assets | `Assets/` | `853` files (`526` `.asset`, `127` `.mat`, `67` `.png`, `60` `.wav`, `42` `.cs`, `16` `.mp3`, `6` `.anim`, `6` `.shader`, `1` `.inputactions`, `1` `.controller`, `1` `.unity`) | `VERIFIED` |
+| `ENG-ASSETS-META` | `.meta` Pairing Integrity | `Assets/` | `888` `.meta` (`0` missing, `0` orphan, `0` duplicate GUIDs) | `VERIFIED` |
+| `ENG-DISK-TOTAL` | Workspace Footprint | Repo Root (incl. ignored) | `7,352.88 MB` (`Assets/`: `50.91 MB`; `Library/`: `7,178.42 MB`; `Builds/`: `0`) | `VERIFIED` |
+| `BLD-DOTNET-RUNTIME` | `dotnet build Assembly-CSharp.csproj` | `--no-incremental` (locked) | `1.895 s` wall (`1.61 s` MSBuild; `0` E / `0` W) | `MEASURED` |
+| `BLD-DOTNET-EDITOR` | `dotnet build Assembly-CSharp-Editor.csproj` | `--no-incremental` (locked) | `2.515 s` wall (`2.39 s` MSBuild; `0` E / `0` W) | `MEASURED` |
+| `BLD-DOTNET-TOTAL` | Serialized `dotnet build` Total | Both `.csproj` | `4.409 s` wall (`0` E / `0` W) | `MEASURED` |
+| `TST-B1-VALIDATE` | Cold `Library/` Import + `ValidateAllBatch` | Disposable copy (`-nographics`) | `56.09 s` (`Validation=0E/0W`, `SpatialAudit=0E/0W`, exit `0`) | `MEASURED` |
+| `TST-B2-EDITMODE` | 25 Non-`PlayerPrefs` EditMode Tests | Disposable copy (`-nographics`) | `68.17 s` process / `2.077 s` NUnit (`24` PASS, `1` FAIL `QA-003`, `8` SKIPPED) | `MEASURED` |
+| `TST-B2B-M1-METAL` | Isolated `M1VisualShaders` on Metal | Disposable copy (Metal GPU) | `43.30 s` process / `0.720 s` NUnit (FAIL pre-render `srp_code=1`; flips to `0` post-render) | `MEASURED` |
+
+---
+
+## 3. Scene Geometry, Batching, Lighting & Physics Complexity Baseline
+
+Measured in Check B4 (`RENDER_TELEMETRY_AND_CAPTURES.json`) before and after `Canal420ProcessGameScene.PrepareGameGeometry`:
+
+| Metric | Editable Scene (`SampleScene.unity`) | Playable / Processed Copy (`PrepareGameGeometry`) | Delta | Status |
+|---|---:|---:|---|---|
+| **Total GameObjects** | `5,414` (`4,522` active) | `5,540` (`4,639` active) | `+126` (`Lote_*` roots) | `MEASURED` |
+| **Enabled `MeshRenderer`s** | `4,732` | **`2,942`** | **`-1,790` (`-37.8%`)** | `MEASURED` |
+| **`Lote_*` Combined Batches** | `0` *(inviolable EditMode rule)* | **`126`** (`1,916` source renderers disabled in Check B3) | `+126` | `MEASURED` |
+| **`PropSelectionRoot` Markers** | `273` | **`0`** *(caveat: reparented props leak `2` markers, `QA-005`)* | `-273` | `MEASURED` |
+| **`SkinnedMeshRenderer`s** | `5` (`9,468` tris, `17` bones each) | `5` (`9,468` tris) | `0` | `VERIFIED` |
+| **Enabled Mesh Triangles / Vertices** | `139,690` tris / `213,460` verts (`+9,468` skinned = `149,158` total) | `139,690` tris / `213,460` verts | `0` (1:1 preserved) | `MEASURED` |
+| **Unique Materials / Enabled Meshes** | `105` mats / `372` meshes | `105` mats / `383` meshes | `+11` combined | `MEASURED` |
+| **`LODGroup`s** | `0` *(acceptable for `13.2×12.2m` interior, `PERF-GPU-011`)* | `0` | `0` | `VERIFIED` |
+| **Lights** | `26` (`15` Spot, `11` Point, `0` Directional; **`16` shadow-casting**) | `26` (**`23` active shadow slices overflow `4096²` atlas!**) | Live 2× shadow downgrade (`PERF-GPU-003`) | `MEASURED` |
+| **Realtime Reflection Probes** | `8` (`128²` HDR BoxProjected, `ViaScripting`, `IndividualFaces`, excludes Layers `30/31`) | `8` | `0` | `VERIFIED` |
+| **Colliders / Triggers / Rigidbodies** | `292` (`289` Box, `2` stray Capsule `PHYSICS-002`, `0` MeshCollider, `3` triggers, `0` RB) | `292` | `0` | `MEASURED` |
+| **Umbra Occlusion Culling** | `OcclusionCullingData.asset` (`365,142` B; `49` OccluderStatic, `2,800` OccludeeStatic) | Active | — | `VERIFIED` |
+| **SRP Batcher Compatibility (Post-Render)** | Pre-render cold batchmode: `srp_code = 1` for all 7 shaders (`QA-003`) | Post-render Metal 4: `0` (Compatible) for `LowPolyDirtyLit`, `CRTPhosphorDisplay`, `RainyWindowGlass`, `NightWindowBackdrop`, `URP/Lit`; `1` for uninstantiated EditMode `VolumetricLightCone` & `PlanarMirror` | Verified compatible once warmed | `MEASURED` |
+
+**Live Engine Warning Captured on Metal 4 (`RENDER_TELEMETRY_AND_CAPTURES.json:187`):**
+> `[Log] Reduced additional punctual light shadows resolution by 2 to make 23 shadow maps fit in the 4096x4096 shadow atlas. To avoid this, increase shadow atlas size, decrease big shadow resolutions, or reduce the number of shadow maps active in the same frame`
+
+---
+
+## 4. Memory & GPU VRAM Baseline
+
+### 4.1. Measured Loaded Project Asset Runtime Memory (Check B4 — `Profiler.GetRuntimeMemorySizeLong`)
+| Asset Category | Asset Count | Measured Bytes | Measured MB | Share | Primary Waste Driver & Optimization Target |
+|---|---:|---:|---:|---:|---|
+| **`Texture2D`** | `67` | `77,056,573` | **`73.49 MB`** | `74.8%` | `42` uncompressed Details PNGs + `2048²` `KENOMA.png` (`PERF-GPU-005` -> BC7 + `1024²` saves ~`29–45 MB`!) |
+| **`Mesh`** | `513` | `12,359,544` | **`11.79 MB`** | `12.0%` | `513/513` `m_IsReadable: 1` (`PERF-GPU-011`) + `131` orphan `Mesh_Lote_*` on disk (`6.68 MiB` / `7.00 MB` decimal, `HYGIENE-002`) |
+| **`AudioClip`** | `76` | `11,357,476` | **`10.83 MB`** | `11.0%` | Lean (`9.69 MB` PCM16 `73` clips + `~1.14 MB` `3` `CompressedInMemory`). Preserve 100% (`ADR-005`). |
+| **`Shader`** | `6` | `1,675,002` | **`1.60 MB`** | `1.6%` | Strip unused Terrain/Lightmap/Fog/LensFlare/Video variants (`PERF-GPU-008`) |
+| **`Cubemap`** | `3` | `539,808` | **`0.51 MB`** | `0.5%` | 2 cookie cubemaps + 1 neutral cubemap |
+| **`Material`** | `127` | `86,008` | **`0.08 MB`** | `0.1%` | Prune `14` unused materials (`HYGIENE-005`) |
+| **Total Loaded Project Assets** | **`792`** | **`103,074,411`** | **`98.30 MB`** | **`100%`** | Healthy overall desktop base, with ~`44–50 MB` avoidable asset/atlas/RT savings |
+
+### 4.2. Analytical Runtime Audio & GPU VRAM Estimates (`ANALYTICAL` — Pending PlayMode Memory Profiler)
+| Resource Pool | `1920×1080` Alto (`2×` MSAA) | `2560×1664` macOS Alto (`2×` MSAA) | `2560×1664` macOS Ultra (`4×` MSAA) | Optimization Lever |
+|---|---:|---:|---:|---|
+| Static Textures (Compressed-Equiv / Metal Runtime) | `~41.4` / `73.5 MB` | `~41.4` / `73.5 MB` | `~41.4` / `73.5 MB` | BC7 Details + `1024²` `KENOMA` (`PERF-GPU-005`) |
+| URP Additional Shadow Atlas (`4096²` D16/D32) | `32.0–64.0 MB` | `32.0–64.0 MB` | `32.0–64.0 MB` | Fix 23-slice overflow via light tiers (`PERF-GPU-003`) |
+| URP Light Cookie Atlas (`2048² ColorHigh`) | **`16.00 MB`** | **`16.00 MB`** | **`16.00 MB`** | `1024² GrayscaleLow/High` -> **`1.0–2.0 MB`** (`PERF-GPU-006`) |
+| 8× Realtime Reflection Probes + Forward+ Atlas | `~11.0–14.0 MB` | `~11.0–14.0 MB` | `~11.0–14.0 MB` | Well-managed (`IndividualFaces` + coalescing) |
+| Main Camera HDR Color + Depth + Resolve + SSAO + Bloom + SMAA | **`~48–62 MB`** | **`~98–126 MB`** | **`~155–200 MB`** | Decouple MSAA + tier SSAO (`PERF-GPU-001`) |
+| Planar Mirror RT (`352×380` HDR) | `1.61 MB` | `1.61 MB` | `1.61 MB` | Assign `PC_Renderer_NoSSAO` (`PERF-GPU-004`) |
+| Inventory 3D Preview RT (`640×640`, eager `2×` MSAA!) | **`~6.55 MB`** | **`~6.55 MB`** | **`~6.55 MB`** | `antiAliasing = 1` + lazy-create on `[I]` (`PERF-CPU-004`/`PERF-GPU-010`) |
+| CRT + Subliminal + Procedural Textures | `~1.55 MB` (+`1.5 MB` CPU copies) | `~1.55 MB` | `~1.55 MB` | `Apply(false, true)` on 19 static textures (`PERF-CPU-004`) |
+| Meshes + Runtime `Lote_*` Combined Meshes | `~11.8 MB` + `~4–6 MB` | `~11.8 MB` + `~4–6 MB` | `~11.8 MB` + `~4–6 MB` | `UploadMeshData(true)` on build `Lote_*` (`PERF-GPU-011`) |
+| **Estimated Active GPU VRAM Total** | **`~165–220 MB`** | **`~215–285 MB`** | **`~275–360 MB`** | **Bandwidth (MSAA + Full-Res SSAO + 23 shadow slices), not VRAM capacity, is the GPU bottleneck** |
+| **Runtime Audio RAM (`Awake()` `_Tight` + Synth)** | `+2.38 MB` (`13.21 MB` total audio) | `+2.38 MB` | `+2.38 MB` | Lean; skip dead `PhoneHalfRingAborted` synth (`AUDIO-006`) |
+
+---
+
+## 5. Measured vs Unavailable (`N/A`) Runtime Performance Counters
+
+### 5.1. Measured Offscreen `Camera.Render()` CPU Timings (Check B4 — `1920×1080`, Apple M5 Metal 4)
+| Aggregate Statistic | Value | Viewpoint / Context |
+|---|---|---|
+| **Cold First-Frame Render (Worst Case — PSO Compile)** | **`124.971 ms`** | `VIS-01` (Main Menu Living Room — confirms missing `GraphicsStateCollection` stutter, `PERF-GPU-008`) |
+| **Warm Steady-State Peak (Worst Warm View)** | **`3.738 ms`** | `VIS-03` (Main Corridor W->E — multi-room sightline + overlapping Forward+ lights; `2.1×` typical room, `3.8×` Day 4) |
+| **Warm Steady-State Average (`VIS-02`..`VIS-10`, `9` views)** | **`1.972 ms`** | Range `0.990 ms` (`VIS-10` Day 4) to `3.738 ms` (`VIS-03` Corridor) |
+| **Warm Steady-State Best (Single Room Dawn)** | **`0.990 ms`** | `VIS-10` (`Quarto_Filhas` Day 4 Prelude) |
+
+### 5.2. Explicitly Unavailable (`N/A`) PlayMode / Standalone Counters
+> **Why `N/A`:** During Check B4, `ProfilerRecorder` (`SetPass Calls Count`, `Draw Calls Count`, `Batches Count`, `Triangles Count`, `Shadow Casters Count`, `Total Used Memory`) returned `0` because synchronous `Camera.Render()` inside `-executeMethod` does not advance Unity's main `PlayerLoop` frame boundary. **These values are `N/A`, never zero.**
+
+| Metric ID | Counter / Telemetry | Current Status | Exact Collection Procedure (Stage 2 Block `B6-01` / Stage 3) |
+|---|---|---|---|
+| `RUN-FPS` | Average, 1%-Low, and 0.1%-Low FPS across all 4 tiers (`Baixo..Ultra`) & resolutions (`1080p`, `1664p`) | **`N/A`** | Run `Unity.PerformanceTesting` (`Measure.Frames()`, 60s warm-up + 300-frame samples) in PlayMode & Standalone builds on `VIS-01..VIS-12`. |
+| `RUN-CPU-FRAME` | Main Thread CPU Frame Time (Avg / P95 / P99 / Max) & `ApplyDaySetupImmediate` transition spike | **`N/A`** | Capture `PROF-CPU-01..04` via `ProfilerRecorder(ProfilerCategory.Internal, "Main Thread")` + `Canvas.BuildBatch` + `ProceduralCRTFeed.Update`. |
+| `RUN-GPU-FRAME` | GPU Frame Time (Avg / P95 / P99) & Pass Breakdown (Depth, SSAO, Shadow Atlas, Forward+, Post, Mirror) | **`N/A`** | Capture `FrameTimingManager` + Xcode Metal System Trace (macOS) / RenderDoc or PIX (Windows DX11) on `VIS-01..VIS-12`. |
+| `RUN-COUNTERS` | Per-Frame Draw Calls, Batches, SetPass Calls, Visible Triangles, Active Shadow Casters | **`N/A`** | `ProfilerRecorder(ProfilerCategory.Render, ...)` inside active PlayMode `PlayerLoop` on `VIS-01..VIS-12`. |
+| `RUN-GC` | Steady-State `GC.Alloc` (B/frame) & Managed Heap Growth across 3× Day 1->4->Menu->Day 1 Soak | **`N/A`** | `PROF-CPU-01` & `PROF-CPU-02` via `ProfilerRecorder(ProfilerCategory.Memory, "GC Allocated In Frame")` + `Resources.FindObjectsOfTypeAll` counts. |
+| `RUN-AUDIO-DSP` | `Audio.DSPLoad` (%) & `Canal420MasterLimiter` Callback Cost at Day 3 Peak Load | **`N/A`** | `PROF-CPU-04` via Unity Audio Profiler on Day 3 Corridor (flashlight + rain + vertigo + mirror + sputter + stinger). |
+
+---
+
+## 6. Visual Reference Baseline Catalog (`VIS-01`..`VIS-10` Captured + `VIS-11`..`VIS-12` PlayMode Extensions)
+
+### 6.1. Captured EditMode Metal 4 Baseline Set (`1920×1080`, `2,073,600/2,073,600` Non-Zero Pixels Each)
+All 10 captures were rendered at `1920×1080` (`Alto`, `Brightness=50%`, `BrightShadows=OFF`) on Apple M5 Metal 4 with **0.00% highlight clipping (`> 0.98`) across all 10 captures** and zero crushed blacks (`min = 0.0118` everywhere via `SanityEffects` `safeLift`):
+
+| ID | PNG File | Room & Lighting State | Camera Position `(X,Y,Z)` | Camera Euler `(P,Y,R)` | FOV | CPU `cam.Render()` | Luminance (`Mean / P50 / P95 / <0.02%`) | Key Diagnostic Observations |
+|---|---|---|---|---|---:|---:|---|---|
+| **`VIS-01`** | [VIS-01](Evidence/Captures/VIS-01_MainMenu_LivingRoom_Day1.png) | Sala de Estar (Main Menu Showcase, Day 1) | `(-1.960, 1.060, -2.420)` | `(3.47, 143.86, 0.00)` | `45°` | **`124.971 ms`** *(cold PSO)* | `0.0748 / 0.0437 / 0.2729 / 2.19%` | Cold shader compile stall (`PERF-GPU-008`); EditMode lacks live CRT feed & smoke. |
+| **`VIS-02`** | [VIS-02](Evidence/Captures/VIS-02_LivingRoom_To_Kitchen_Day1.png) | Sala de Estar -> Cozinha (Day 1) | `(-0.840, 1.650, -2.900)` | `(7.51, 259.88, 0.00)` | `60°` | `1.789 ms` | `0.1012 / 0.0722 / 0.2667 / 0.45%` | Dual-room arch spill (`Fill_Spill_ArcoCozinha_Sala`) & warm-to-cool contrast. |
+| **`VIS-03`** | [VIS-03](Evidence/Captures/VIS-03_Corridor_WestToEast_Day1.png) | Corredor Principal W->E -> Margaret Portrait (Day 1) | `(-5.200, 1.650, 1.280)` | `(1.26, 90.00, 0.00)` | `60°` | **`3.738 ms`** *(warm peak)* | `0.1760 / 0.1780 / 0.3418 / 1.40%` | Warm peak render cost; visually confirms `LIGHT-003` midpoint gradient & dim far portrait wall. |
+| **`VIS-04`** | [VIS-04](Evidence/Captures/VIS-04_Corridor_EastWing_Day1.png) | Corredor Ala Leste S->N (Day 1) | `(1.780, 1.650, 1.450)` | `(3.05, 0.00, 0.00)` | `60°` | `1.749 ms` | `0.0744 / 0.0524 / 0.1831 / 0.51%` | L-elbow `OpalReturn` join & sparse East Wing austerity (`v51`/`v53`). |
+| **`VIS-05`** | [VIS-05](Evidence/Captures/VIS-05_MasterBedroom_Day1.png) | Quarto_Casal v50 (Day 1) | `(-2.100, 1.650, 2.550)` | `(9.43, 32.11, 0.00)` | `60°` | `1.807 ms` | `0.0920 / 0.0843 / 0.1915 / 0.86%` | Strong v50/v53 split-room chiaroscuro around `Luz_Abajur_Margaret`. |
+| **`VIS-06`** | [VIS-06](Evidence/Captures/VIS-06_Bathroom_Day1.png) | Banheiro (Day 1 EditMode) | `(-5.400, 1.650, 2.800)` | `(5.12, 24.34, 0.00)` | `60°` | `1.603 ms` | `0.1470 / 0.1471 / 0.2471 / 0.22%` | Crisp tile reflections; mirror plane black in EditMode (requires PlayMode `VIS-12` for `MirrorHauntController`). |
+| **`VIS-07`** | [VIS-07](Evidence/Captures/VIS-07_Office_Day1.png) | Escritório (Day 1) | `(2.100, 1.650, -0.400)` | `(6.32, 126.72, 0.00)` | `60°` | `1.650 ms` | `0.0743 / 0.0504 / 0.1794 / 0.66%` | Crisp emerald banker lamp glow, cabinet enamel, and Oct/95 calendar. |
+| **`VIS-08`** | [VIS-08](Evidence/Captures/VIS-08_Corridor_Day3_Blackout.png) | Corredor Principal (Day 3 Blackout OFF) | `(-3.500, 1.650, 1.280)` | `(1.62, 90.00, 0.00)` | `60°` | `2.235 ms` | `0.0329 / 0.0353 / 0.0412 / 3.07%` | Confirms `SanityEffects` prevents crushed blacks while preserving blackout dread. |
+| **`VIS-09`** | [VIS-09](Evidence/Captures/VIS-09_Corridor_Day3_PowerRestored.png) | Corredor Principal (Day 3 Power ON) | `(-3.500, 1.650, 1.280)` | `(1.62, 90.00, 0.00)` | `60°` | `2.183 ms` | `0.0649 / 0.0510 / 0.1842 / 2.16%` | Visually confirms dark midpoint wall saddle & near-blacked-out tilted Margaret portrait (`LIGHT-003`). |
+| **`VIS-10`** | [VIS-10](Evidence/Captures/VIS-10_DaughtersRoom_Day4_Prelude.png) | Quarto_Filhas (Day 4 DawnFactor=1) | `(3.180, 1.300, 3.290)` | `(4.37, 90.00, 0.00)` | `60°` | **`0.990 ms`** *(warm best)* | `0.0989 / 0.0722 / 0.2048 / 0.10%` | Clean cold dawn window (`_Canal420DawnFactor=1`); EditMode misses PlayMode Static Batching bug (`LIGHT-001`!). |
+
+> **EditMode-vs-PlayMode Capture Caveat:** Because Check B4 ran in EditMode without entering Play Mode, (1) `MirrorHauntController` did not render `RT_Espelho_Banheiro` in `VIS-06`, (2) `ProceduralCRTFeed` and `AtmosphericParticlesController` did not run in `VIS-01`, and (3) Unity's Static Batcher did not run on `Vidro_Janela_*` / `ShadowBox_*_Backdrop` (masking `LIGHT-001` in EditMode!).
+
+### 6.2. Planned PlayMode / Standalone Runtime Extension Captures (`VIS-11` & `VIS-12`)
+To close EditMode blind spots during Stage 2 (`B1-03`, `B3-01`, `B3-03`, `B6-01`) and Stage 3:
+- **`VIS-11` — Day 2 News Bulletin + TV Takeover (Seated):** Pos `(-0.84, 1.14, -2.14)`, Look `(-0.84, 0.90, -5.13)`, `FOV = 60°`, `Day2` (`News1994Broadcast` -> `Canal420Bleed`, `SetBroadcastCeilingDip`). Tests peak CRT emission (`1.35 -> 2.15`), `Spot_Light_TV`, `Probe_Sala` live refresh, and `MotionBlur`.
+- **`VIS-12` — PlayMode Parity Trio (Mirror + Flashlight + Static-Batched Windows):**
+  - `VIS-12a`: Bathroom Mirror in PlayMode (`(-4.45, 1.65, 3.65)` -> `(-4.02, 1.48, 6.02)`, `Day1` & `Day2` Discrepancy Armed) — measures worst-case dual-camera GPU cost (`PERF-GPU-004`).
+  - `VIS-12b`: Day 3 Blackout + Flashlight Focused (`(-1.80, 1.65, 1.28)` -> `(2.503, 1.50, 1.28)`) — validates flashlight bloom, bounce, volumetric cone, and dark 32-bit vs 64-bit HDR banding (`LIGHT-006`).
+  - `VIS-12c`: PlayMode/Standalone Window Frost & Parallax Parity (`SalaSul`, `CozinhaOeste`, `QuartoFilhas` Day 4 Dawn) — proves `LIGHT-001` fix (18% edge frost only, distinct skylines, working X-parallax).
+
+---
+
+## 7. Major Performance Bottlenecks (Prioritized Summary)
+
+| Rank | Finding ID(s) | Bottleneck | Measured / Verified Evidence | Expected Stage 2 Gain | Block |
+|---:|---|---|---|---|---|
+| 1 | `PERF-GPU-003`, `QA-010` | **23-Slice Shadow Atlas Overflow** | Live Metal 4 log: `Reduced additional punctual light shadows resolution by 2 to make 23 shadow maps fit in 4096x4096` | Eliminates 2× shadow blur & cuts shadow pass work | `B3-01` |
+| 2 | `PERF-GPU-001` | **Stacked MSAA + SMAA + Unscaled Full-Res SSAO** | `GameSettingsUI` runs `2×/4× MSAA` + `SMAA High` + Full-Res SSAO on `Alto`/`Ultra` (and Full-Res SSAO on `Baixo`) | Major GPU fillrate/bandwidth & `40–110 MB` Retina VRAM gain | `B3-01` |
+| 3 | `PERF-GPU-004` | **Mirror Camera SSAO + 2nd Shadow Pass + 60 Hz Bypass** | `Camera_Reflexo_Espelho` uses `PC_Renderer` (SSAO + shadows) and bypasses 20 Hz whenever `Armed` or flashlight is on | Eliminates Bathroom GPU frame spike | `B3-01` |
+| 4 | `PERF-GPU-002` | **Redundant Back-Face 5×5 PCF Shadow Fetch** | `LowPolyDirtyLit.shader:685-714` fetches shadow+cookie when `dot(N,L) <= 0` for `Y < 0.78m` | Zero-visual-delta fragment GPU savings across all furnished rooms | `B3-02` |
+| 5 | `PERF-CPU-001` | **Per-Frame UGUI Canvas Dirtying & String Alloc** | `InteractionSystem.Update` mutates `sizeDelta`/`color`/`text`/`alpha` & calls `col.gameObject.name`/`NormalizedTaskId` every frame | `0` idle `Canvas.BuildBatch` calls & `0 B/frame` idle `GC.Alloc` | `B3-04` |
+| 6 | `PERF-CPU-002` | **5,414-Transform Scans on Every Day Transition** | `PsychologicalHorrorDirector.ConfigureForDay` & `DayManager` run sorted `FindObjectsByType` + 7+ DFS walks every transition | Eliminates transition CPU hitches & transient GC arrays | `B2-02` |
+| 7 | `PERF-CPU-003` | **Unculled 20 FPS CRT CPU Synthesis + `Probe_Sala`** | `43,200`-px dual-pass CPU synthesis + `172.8 KB` upload + probe render runs even when occluded behind walls | `0` CRT CPU/probe work when player is outside Living Room/Arch | `B3-04` |
+| 8 | `PERF-GPU-005`/`006` | **`73.49 MB` Textures + `16 MB` ColorHigh Cookie Atlas** | `42` uncompressed Details PNGs (`30/42` NPOT squashed) + `2048²` `KENOMA` + `2048² ColorHigh` for 7 grayscale cookies | `~43–55 MB` VRAM saved + crisper 3D printed documents | `B3-02` |
+| 9 | `PERF-GPU-008` | **Cold First-Frame PSO Compile (`124.97 ms`)** | `VIS-01` took `124.971 ms` vs `1.79 ms` warm; empty `m_GraphicsStateCollection` + unstripped Terrain/Lightmap/Video variants | Eliminates first-encounter shader hitches & speeds builds | `B3-02` |
+| 10 | `PERF-CPU-004`/`005`/`007`, `AUDIO-002` | **Secondary RAM/Native-Bridge Churn** | `19` `Apply(false,false)` textures, eager `6.55 MB` MSAA Inventory RT, Day 3 10-override Volume churn, per-frame reverb/LPF/crouch writes | Saves `~8 MB` RAM/VRAM & trims steady-state main-thread churn | `B3-04`, `B3-05` |
+
+---
+
+## 8. Stage 2 / Stage 3 Comparison & Acceptance Criteria
+
+Every Stage 2 performance or rendering block (`B1-03`, `B3-01`..`B3-05`) MUST be compared against this locked baseline (`C420-AUDIT-20261216-5c74d55`) using identical camera transforms (`VIS-01..VIS-12`), identical quality preset (`Alto`, `Brightness=50%`, `BrightShadows=OFF`), and identical host hardware:
+
+1. **Zero Shadow Atlas Downgrades:** `0` occurrences of `Reduced additional punctual light shadows resolution` in Metal/DX11 PlayMode logs across `VIS-01..VIS-12`.
+2. **Visual & Aesthetic Fidelity Guard (`ADR-006`):**
+   - `0.00%` unwanted highlight clipping (`> 0.98`) across `VIS-01..VIS-12`.
+   - Zero crushed blacks on `VIS-08` (Day 3 Blackout `min >= 0.010`, doorways/portrait silhouette preserved).
+   - Zero unintended brightening of deliberate horror darkness (`VIS-03`, `VIS-08`, `VIS-09` mean luminance changes require explicit developer A/B approval).
+   - `VIS-12c` PlayMode windows show clear center glass with 18% frost border and intact X-window parallax (`LIGHT-001`).
+   - `PERF-GPU-002` back-face shadow guard produces pixel-identical (`max channel delta <= 1/255`) diff on `VIS-02..VIS-07`.
+3. **Memory & Asset Reduction Gates:**
+   - Loaded `Texture2D` runtime memory drops from `73.49 MB` to **`<= 35 MB`** (after `B3-02` BC7 compression & `KENOMA` sizing).
+   - Light Cookie Atlas drops from `16.0 MB` to **`<= 2.0 MB`** (`1024² Grayscale`).
+   - Repeated 3-cycle soak (`PROF-CPU-02`) shows `0` monotonic growth in live `Material`, `Texture2D`, `RenderTexture`, or `AudioClip` counts.
+4. **CPU & Frame-Pacing Gates (PlayMode `PlayerLoop`, Block `B6-01`):**
+   - `PROF-CPU-01`: `0` `Canvas.BuildBatch` calls/frame during steady idle gaze and `0 B/frame` steady `GC.Alloc` in `InteractionSystem.Update`.
+   - `PROF-CPU-03`: `0` `ProceduralCRTFeed.RenderFrameNow` calls and `0` `Probe_Sala.RenderProbe` calls while occluded in `Banheiro`.
+   - Warm `VIS-03` corridor render time stays `<= 3.738 ms` (target improvement post-`B3-01`/`B3-02`); cold `VIS-01` PSO hitch reduced via traced `GraphicsStateCollection`.
+5. **Rejection / Rollback Trigger:** Any controlled experiment (`B3-03` corridor gradient, `B3-03` 64-bit HDR, `B3-01` MSAA/SMAA/SSAO decoupling, `B3-02` `DepthPriming = Auto`) that introduces visible shadow acne, dark banding, doorframe aliasing regressions, or >5% GPU frame-time regression MUST be rejected and rolled back immediately.

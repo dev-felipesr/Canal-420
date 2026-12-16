@@ -1,0 +1,660 @@
+{
+  "schema_version": "1.0.0",
+  "baseline_id": "C420-AUDIT-20261216-5c74d55",
+  "generated_utc": "2026-12-16T05:32:00Z",
+  "agent": "unityqa",
+  "stage": "Stage 1 — Audit, Analysis, Evidence & Documentation (Read-Only on Project Assets)",
+  "wave": "Wave 0 — Unity MCP Preflight & Validator/Test Side-Effect Audit",
+  "target_project_path": "/Users/felipemacbook/Documents/Projects/Canal 420",
+  "policy_compliance": {
+    "skill_read_first": "/Users/felipemacbook/.gemini/config/plugins/unity-mcp/skills/unity-mcp-workflow/SKILL.md",
+    "language_policy": "English per board #4 (preserving code identifiers, class/method/file names, literal PT-BR MenuItem paths, and verbatim PT-BR quotes)",
+    "forbidden_actions_invoked": [],
+    "files_modified_under_assets_packages_projectsettings": [],
+    "only_write_performed": "Docs/Audit/Evidence/UNITY_PREFLIGHT.json"
+  },
+  "unity_mcp_connection": {
+    "server_name": "unity-mcp_unity-mcp-editor",
+    "status": "offline_instance_count_0_and_worker_acl_blocked",
+    "coordinator_verified_instances": {
+      "verified_by": "coordinator",
+      "board_seq": 13,
+      "uri": "mcpforunity://instances",
+      "instance_count": 0,
+      "live_mcp_available": false,
+      "interpretation": "No Unity Editor instance is currently attached to the Unity MCP bridge (instance_count: 0), even though Temp/UnityLockfile exists on disk (indicating an open Editor session without an active MCP bridge connection). Live MCP queries on the open Editor are therefore unavailable."
+    },
+    "mcp_tools_bound_in_worker": false,
+    "resource_calls_attempted": [
+      {
+        "tool": "list_resources",
+        "server": "unity-mcp_unity-mcp-editor",
+        "result": "error",
+        "error": "Encountered error in tool execution: server unity-mcp_unity-mcp-editor is not allowed in this context"
+      },
+      {
+        "tool": "read_resource",
+        "server": "unity-mcp_unity-mcp-editor",
+        "uri": "mcpforunity://instances",
+        "result": "error",
+        "error": "Encountered error in tool execution: server unity-mcp_unity-mcp-editor is not allowed in this context"
+      }
+    ],
+    "project_path_match_verified_via_mcp": false,
+    "set_active_instance_called": false,
+    "boundary_respected": true,
+    "notes": "Two independent findings confirmed: (1) @unityqa worker context lacks ACL permission for 'unity-mcp_unity-mcp-editor'; (2) @coordinator directly queried mcpforunity://instances and confirmed instance_count: 0 (bridge offline/unattached). Wave 1 verification therefore uses serialized dotnet build and isolated headless Unity 6000.5.0f1 batchmode runs strictly inside a disposable copy outside the production workspace."
+  },
+  "live_editor_state_via_mcp": {
+    "authoritative_live_query_succeeded": false,
+    "reason": "Coordinator confirmed mcpforunity://instances returned instance_count: 0 (live Unity MCP bridge unattached) and @unityqa worker context has no MCP ACL",
+    "active_instance": null,
+    "open_scenes": null,
+    "is_dirty": null,
+    "editor_mode": null,
+    "is_compiling": null,
+    "is_updating_assets": null,
+    "ready_for_tools": null,
+    "registered_canal420_menu_items_live": null,
+    "console_entries_live": null
+  },
+  "passive_disk_observations_non_authoritative": {
+    "disclaimer": "Derived strictly from passive read-only inspection of workspace files on disk. Does NOT substitute for live Unity MCP state and CANNOT determine current in-memory isDirty flag, PlayMode/Paused state, active compilation, or live Console buffer.",
+    "project_version_txt": {
+      "editor_version": "6000.5.0f1",
+      "editor_version_with_revision": "6000.5.0f1 (88b47c5e7076)"
+    },
+    "installed_unity_hub_editors": [
+      "/Applications/Unity/Hub/Editor/6000.0.71f1",
+      "/Applications/Unity/Hub/Editor/6000.5.0f1"
+    ],
+    "workspace_lockfile": {
+      "path": "Temp/UnityLockfile",
+      "exists": true,
+      "size_bytes": 0,
+      "mtime_local": "2026-12-16 01:45",
+      "interpretation": "Indicates a Unity Editor process currently holds the workspace lock on this project."
+    },
+    "editor_log_snapshot": {
+      "path": "Logs/Editor.log",
+      "line_count": 10011,
+      "mtime_local": "2026-12-16 02:23",
+      "logged_unity_version": "6000.5.0f1 (88b47c5e7076)",
+      "logged_project_path": "/Users/felipemacbook/Documents/Projects/Canal 420",
+      "logged_project_path_matches_target": true,
+      "logged_mcp_package": "com.coplaydev.unity-mcp@v10.3.0 (Library/PackageCache/com.coplaydev.unity-mcp@da7b9ae4aeeb)",
+      "logged_scenes_loaded": [
+        "Assets/Scenes/SampleScene.unity"
+      ],
+      "logged_autocheck_summary": {
+        "lighting_tests_line": 467,
+        "lighting_tests_result": "[Canal 420 LightingTests] TODOS OS TESTES PASSARAM (26/26) [AutoCheck].",
+        "scene_validator_line": 480,
+        "scene_validator_result": "[Canal 420 Validador] 100% ÍNTEGRO! Todas as referências da cena estão perfeitamente conectadas.",
+        "spatial_audit_line": 509,
+        "spatial_audit_result": "[Canal 420 Auditoria Espacial] APROVADA (0 avisos)."
+      },
+      "logged_csharp_compile_errors": 0,
+      "logged_csharp_compile_warnings": 0,
+      "logged_mcp_events": [
+        "L536: MCP-FOR-UNITY: [StartupConfigRewrite] refreshed 1 client config(s).",
+        "L1086: MCP-FOR-UNITY: Setup marked as dismissed"
+      ],
+      "logged_external_noise": "Repeated [Licensing::Client] Error: Code 404 (entitlement check noise unrelated to project C# compilation)."
+    },
+    "registered_canal420_menu_items_from_source": [
+      {
+        "menu_path": "Canal 420/Construir e Corrigir Residência Greybox Completa",
+        "priority": 1,
+        "file": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs",
+        "line": 365,
+        "namespace": "Canal420.EditorTools",
+        "method": "Canal420GreyboxBuilder.MenuBuildResidence()"
+      },
+      {
+        "menu_path": "Canal 420/Validar Referências da Cena Aberta",
+        "priority": 10,
+        "file": "Assets/Scripts/Editor/Canal420SceneValidator.cs",
+        "line": 49,
+        "namespace": "Canal420.EditorTools",
+        "method": "Canal420SceneValidator.ValidateOpenScene()"
+      },
+      {
+        "menu_path": "Canal 420/Auditoria Espacial (Z-Fighting, Frestas e Ancoragem)",
+        "priority": 11,
+        "file": "Assets/Scripts/Editor/Canal420SceneValidator.cs",
+        "line": 925,
+        "namespace": "Canal420.EditorTools",
+        "method": "Canal420SceneValidator.AuditSceneGeometry()"
+      },
+      {
+        "menu_path": "Canal 420/Executar Auditoria e Testes de Iluminação",
+        "priority": 15,
+        "file": "Assets/Scripts/Editor/Canal420LightingTests.cs",
+        "line": 137,
+        "namespace": "Canal420.EditorTools",
+        "method": "Canal420LightingTests.MenuRunAllSuite()"
+      },
+      {
+        "menu_path": "Canal 420/Assar Occlusion Culling (Umbra)",
+        "priority": 16,
+        "file": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs",
+        "line": 377,
+        "namespace": "Canal420.EditorTools",
+        "method": "Canal420GreyboxBuilder.MenuBakeOcclusionCulling()"
+      },
+      {
+        "menu_path": "Canal 420/Exportar Jogo para Windows (.exe)",
+        "priority": 20,
+        "file": "Assets/Scripts/Editor/Canal420BuildHelper.cs",
+        "line": 19,
+        "namespace": "Canal420.Editor",
+        "method": "Canal420BuildHelper.BuildWindowsStandalone()"
+      },
+      {
+        "menu_path": "Canal 420/Exportar Jogo para macOS (.app)",
+        "priority": 21,
+        "file": "Assets/Scripts/Editor/Canal420BuildHelper.cs",
+        "line": 100,
+        "namespace": "Canal420.Editor",
+        "method": "Canal420BuildHelper.BuildMacOSStandalone()"
+      }
+    ]
+  },
+  "mcp_server_capabilities_catalog_from_schemas": {
+    "schema_directory": "/Users/felipemacbook/.gemini/antigravity/mcp/unity-mcp_unity-mcp-editor/",
+    "total_tool_schemas_installed": 48,
+    "available_to_unityqa_worker_now": false,
+    "read_only_resources_documented": [
+      "mcpforunity://instances",
+      "mcpforunity://editor/state",
+      "mcpforunity://menu-items",
+      "mcpforunity://project/info",
+      "mcpforunity://project/tags",
+      "mcpforunity://tests",
+      "mcpforunity://scene/gameobject/{id}",
+      "mcpforunity://scene/gameobject/{id}/components",
+      "mcpforunity://scene/gameobject/{id}/component/{name}"
+    ],
+    "wave1_safe_read_only_tools_when_mcp_permitted": {
+      "instance_targeting": [
+        "set_active_instance"
+      ],
+      "console_inspection": [
+        "read_console (action='get' only; NEVER action='clear')"
+      ],
+      "scene_and_hierarchy_inspection": [
+        "manage_scene (actions: get_hierarchy, get_active, get_build_settings, get_loaded_scenes; note: scene_view_frame moves viewport camera only)",
+        "find_gameobjects (returns instance IDs; pair with mcpforunity://scene/gameobject/{id} resources)"
+      ],
+      "camera_and_visual_capture": [
+        "manage_camera (read-only: ping, get_brain_status, list_cameras; capture: screenshot, screenshot_multiview — use include_image=true or save PNGs strictly under Docs/Audit/Evidence/ or /tmp, never inside Assets/)"
+      ],
+      "profiler_and_frame_debugger": [
+        "manage_profiler (strictly read-only: profiler_status, get_frame_timing, get_counters, get_object_memory, memory_list_snapshots; ephemeral-state toggles: profiler_start, profiler_stop, frame_debugger_enable, frame_debugger_disable, frame_debugger_get_events — ensure any log_file/snapshot stays outside Assets/)"
+      ],
+      "graphics_and_rendering_inspection": [
+        "manage_graphics (actions: ping, volume_get_info, volume_list_effects, bake_status, bake_get_settings, stats_get, stats_list_counters, stats_get_memory, pipeline_get_info, pipeline_get_settings, feature_list, skybox_get)"
+      ],
+      "physics_queries_and_validation": [
+        "manage_physics (actions: ping, get_settings, get_collision_matrix, get_rigidbody, raycast, raycast_all, linecast, shapecast, overlap, validate)"
+      ],
+      "assets_packages_scripts_and_reflection": [
+        "manage_asset (action='search', generate_preview=false)",
+        "manage_packages (actions: ping, list_packages, get_package_info, list_registries, status)",
+        "manage_script (action='read'), manage_shader (action='read'), manage_ui (actions: ping, read, get_visual_tree, list)",
+        "get_sha, find_in_file, validate_script, unity_reflect, unity_docs",
+        "manage_editor (actions: telemetry_status, telemetry_ping)",
+        "manage_build (action='status')",
+        "get_test_job"
+      ]
+    },
+    "mutating_or_restricted_mcp_tools": [
+      "execute_menu_item (only safe for Category A menu items: ValidateOpenScene and AuditSceneGeometry)",
+      "run_tests (safe on live original project ONLY if filtered strictly to the 8 Category A tests when SampleScene is open; full suite and PlayMode suite require isolated disposable copy)",
+      "refresh_unity (triggers AssetDatabase refresh & domain reload, which can fire [InitializeOnLoad] hooks)",
+      "manage_scene (create, load, save, close_scene, set_active_scene, move_to_scene, validate with auto_repair)",
+      "manage_gameobject, manage_components, manage_material, manage_texture, manage_prefabs, manage_probuilder, manage_animation, manage_vfx, manage_scriptable_object",
+      "manage_editor (play, pause, stop, set_active_tool, add_tag, remove_tag, add_layer, remove_layer, deploy_package, restore_package, undo, redo)",
+      "manage_build (build, platform, settings, scenes, profiles, batch)",
+      "execute_code, create_script, delete_script, apply_text_edits, script_apply_edits, manage_packages (install/remove/embed/resolve), generate_*, import_model*"
+    ]
+  },
+  "editor_assembly_and_hooks_inventory": {
+    "asmdef_files_in_assets": [],
+    "effective_editor_assembly": "Assembly-CSharp-Editor",
+    "editor_scripts_count": 9,
+    "editor_scripts": [
+      {
+        "path": "Assets/Scripts/Editor/Canal420BuildHelper.cs",
+        "lines": 259,
+        "namespace": "Canal420.Editor",
+        "classes": [
+          "Canal420BuildHelper"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420CharacterModelBuilder.cs",
+        "lines": 1705,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420GreyboxBuilder (partial)"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs",
+        "lines": 7524,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420ProcessGameScene",
+          "Canal420GreyboxBuilder (partial)",
+          "KenomaLogoTexturePostprocessor"
+        ],
+        "version_marker_name": "Greybox_Arquitetura_v53"
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420LightingTests.cs",
+        "lines": 4217,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420LightingTests"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420PlayModeTests.cs",
+        "lines": 773,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420PlayModeTests"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420PrintDetailsGenerator.cs",
+        "lines": 3104,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420PrintDetailsGenerator (internal)"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420PropDetailBuilders.cs",
+        "lines": 6384,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420GreyboxBuilder (partial)"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420RetroSurfaceGenerator.cs",
+        "lines": 787,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420RetroSurfaceGenerator (internal)",
+          "Canal420LightCookieGenerator"
+        ]
+      },
+      {
+        "path": "Assets/Scripts/Editor/Canal420SceneValidator.cs",
+        "lines": 2297,
+        "namespace": "Canal420.EditorTools",
+        "classes": [
+          "Canal420SceneValidator"
+        ]
+      }
+    ],
+    "automatic_editor_hooks_risk_summary": [
+      {
+        "hook": "Canal420GreyboxBuilder [InitializeOnLoad] -> TryAutoBuildOnceOnLoad",
+        "file_line": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs:31,153-299",
+        "triggers": [
+          "Domain reload / Editor startup (EditorApplication.delayCall)",
+          "Exiting Play Mode (EditorApplication.playModeStateChanged == EnteredEditMode)"
+        ],
+        "side_effects_if_triggered": "If SampleScene is missing Greybox_Arquitetura_v53 or any phase2/phase3/phase4/m4/probe readiness check fails, automatically executes BuildAndFixCompleteResidence(saveScene: true) — mutating and saving SampleScene.unity, writing generated assets, and baking Umbra occlusion. Even when ready, if NeedsAudioClipReassign() returns true, reassigns clips and saves SampleScene.unity; EnsureKenomaLogoAndAppIconOptimized() may reimport Assets/Resources/UI/KENOMA.png and call PlayerSettings.SetIcons()."
+      },
+      {
+        "hook": "Canal420LightingTests [InitializeOnLoad] -> TryRunDeferredEditorCheck",
+        "file_line": "Assets/Scripts/Editor/Canal420LightingTests.cs:26,33-126",
+        "triggers": [
+          "Domain reload / Editor startup (EditorApplication.delayCall)",
+          "Exiting Play Mode (EditorApplication.playModeStateChanged == EnteredEditMode)"
+        ],
+        "side_effects_if_triggered": "Guarded once-per-session by SessionState key 'Canal420_LightingTests_Verified_v71'. When unverified and SampleScene is ready, automatically executes RunAllSuiteAndValidators(fromAutoHook: true) — running all 26 [Test] methods (including live scene lighting mutations, QualitySettings.renderPipeline swap, temp GameObjects, and OS PlayerPrefs write/restore on Canal420_SavedDay) plus ValidateOpenScene() and AuditSceneGeometry()."
+      },
+      {
+        "hook": "Canal420ProcessGameScene : IProcessSceneWithReport",
+        "file_line": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs:20-29,1150-1260",
+        "triggers": [
+          "Play Mode entry on Assets/Scenes/SampleScene.unity",
+          "Player build processing Assets/Scenes/SampleScene.unity",
+          "Explicit invocation in Canal420LightingTests.AssertEditablePropsAndGameBatches() on an EditorPreviewScene"
+        ],
+        "side_effects_if_triggered": "Destroys PropSelectionRoot markers and calls BatchRoomDetails() on the processed scene copy to generate runtime Lote_* combined meshes and disable source MeshRenderers. Operates only on the runtime/build/preview copy (does not overwrite SampleScene.unity on disk)."
+      },
+      {
+        "hook": "KenomaLogoTexturePostprocessor : AssetPostprocessor",
+        "file_line": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs:7495-7522",
+        "triggers": [
+          "Import or reimport of Assets/Resources/UI/KENOMA.png"
+        ],
+        "side_effects_if_triggered": "Enforces TextureImporter settings (maxTextureSize=2048, CompressedHQ, Trilinear, Clamp, sRGB, no alpha)."
+      }
+    ]
+  },
+  "test_suite_counts_verified": {
+    "total_automated_tests": 33,
+    "editmode_lighting_tests_count": 26,
+    "playmode_via_editmode_runner_tests_count": 7,
+    "other_test_fixtures_in_assets": 0,
+    "note_on_playmode_runner_platform": "Canal420PlayModeTests resides in Assembly-CSharp-Editor (no runtime test .asmdef) and uses EnterPlayMode/ExitPlayMode coroutines; in batchmode it is invoked under -testPlatform EditMode -testFilter Canal420.EditorTools.Canal420PlayModeTests."
+  },
+  "side_effect_classification": {
+    "category_a_pure_read_only_safe_on_open_scene": {
+      "description": "100% read-only on the currently open scene. Zero OpenScene/SaveScene calls, zero GameObject/component/material/RenderSettings/QualitySettings/PlayerPrefs mutations, zero disk writes.",
+      "validators_and_menus": [
+        {
+          "symbol": "Canal420.EditorTools.Canal420SceneValidator.ValidateOpenScene",
+          "signature": "public static void ValidateOpenScene()",
+          "menu_item": "Canal 420/Validar Referências da Cena Aberta",
+          "priority": 10,
+          "file_line": "Assets/Scripts/Editor/Canal420SceneValidator.cs:49-53,55-679",
+          "side_effects": "None. Reads active scene hierarchy, SerializedObject properties (never calls ApplyModifiedProperties or SetDirty), StaticEditorFlags, and logs report to Console."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420SceneValidator.AuditSceneGeometry",
+          "signature": "public static void AuditSceneGeometry()",
+          "menu_item": "Canal 420/Auditoria Espacial (Z-Fighting, Frestas e Ancoragem)",
+          "priority": 11,
+          "file_line": "Assets/Scripts/Editor/Canal420SceneValidator.cs:925-929,931-1102",
+          "side_effects": "None. Reads transforms, MeshRenderer/SkinnedMeshRenderer vertices & bounds, BoxColliders, Material assets (read-only via AssetDatabase.LoadAssetAtPath), and logs spatial/topology audit report to Console."
+        }
+      ],
+      "individual_tests_read_only_when_samplescene_already_open": {
+        "precondition": "SampleScene.unity (containing Casa_Base) must ALREADY be open so [OneTimeSetUp] EnsureSampleSceneLoadedForTests() (L128-135) skips EditorSceneManager.OpenScene(). Must be executed via explicit test filter (NEVER via MenuRunAllSuite or RunAllSuiteBatch).",
+        "count": 8,
+        "tests": [
+          {
+            "name": "ZeroExternalLightAndZeroSkyboxInScene",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.ZeroExternalLightAndZeroSkyboxInScene",
+            "line_range": "L231-L265",
+            "side_effects": "None (reads RenderSettings, Casa_Base, Directional Light, Camera.main, Quarto_Filhas, Props_Dia3)."
+          },
+          {
+            "name": "TwoSidedWallsAndNonOccludingLampShades",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.TwoSidedWallsAndNonOccludingLampShades",
+            "line_range": "L273-L318",
+            "side_effects": "None (reads MeshRenderer.shadowCastingMode under Casa_Base and Quarto_Filhas)."
+          },
+          {
+            "name": "AllMotivatedLightsCastContainedShadowsAndLowSaturation",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.AllMotivatedLightsCastContainedShadowsAndLowSaturation",
+            "line_range": "L320-L467",
+            "side_effects": "None (reads DayManager light arrays, cookies, renderingLayers, and fixture transforms)."
+          },
+          {
+            "name": "InternalBoxProjectedReflectionProbesConfigured",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.InternalBoxProjectedReflectionProbesConfigured",
+            "line_range": "L469-L512",
+            "side_effects": "None (reads 8 ReflectionProbe settings and mathematically computes box blend weights)."
+          },
+          {
+            "name": "SanityEffectsPreventsCrushedBlacksAndProfileIsValid",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.SanityEffectsPreventsCrushedBlacksAndProfileIsValid",
+            "line_range": "L722-L784",
+            "side_effects": "None (reads SanityEffects serialized fields, global Volume sharedProfile components, and Main Camera URP data)."
+          },
+          {
+            "name": "GeometryAnchorsAndDoorsRemainUntouched",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.GeometryAnchorsAndDoorsRemainUntouched",
+            "line_range": "L867-L877",
+            "side_effects": "None (checks world positions of 7 anchor objects)."
+          },
+          {
+            "name": "AudioAssetsAllHavePreloadAudioDataEnabled",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.AudioAssetsAllHavePreloadAudioDataEnabled",
+            "line_range": "L1316-L1339",
+            "side_effects": "None (reads *.wav.meta and *.mp3.meta files on disk under Assets/Audio)."
+          },
+          {
+            "name": "Phase4VisualBugFixesAndWholeHouse3DModelOverhaul",
+            "symbol": "Canal420.EditorTools.Canal420LightingTests.Phase4VisualBugFixesAndWholeHouse3DModelOverhaul",
+            "line_range": "L1998-L2246",
+            "side_effects": "None (reads scene hierarchy, renderer bounds, mesh assets, and material properties)."
+          }
+        ]
+      }
+    },
+    "category_b_requires_isolated_disposable_copy": {
+      "description": "Operations that reopen scenes (discarding unsaved changes), mutate live scene/global/QualitySettings state (even when restored in finally blocks, risking scene dirtying or leak on abort), write OS-persistent PlayerPrefs, enter Play Mode, or rebuild/save scenes/assets. Under §4, must NOT mutate the original working copy; run in an isolated disposable copy (and back up/isolate OS PlayerPrefs when running PlayerPrefs-touching tests).",
+      "subtier_b1_scene_or_global_state_mutations_in_memory": [
+        {
+          "symbol": "Canal420.EditorTools.Canal420SceneValidator.ValidateAllBatch",
+          "signature": "public static void ValidateAllBatch()",
+          "menu_item": null,
+          "file_line": "Assets/Scripts/Editor/Canal420SceneValidator.cs:25-47",
+          "side_effects": "Conditionally calls EditorSceneManager.OpenScene('Assets/Scenes/SampleScene.unity', Single) if active scene is not SampleScene.unity (discarding unsaved edits in any other scene); otherwise read-only. Zero disk writes or SaveScene calls. Throws InvalidOperationException if errorCount > 0."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420LightingTests (17 mutating EditMode [Test] methods excluding #25)",
+          "count": 17,
+          "tests": [
+            {
+              "name": "AllDaysPreserveIndoorRulesAndBlackoutProgression",
+              "line_range": "L514-L720",
+              "side_effects": "Mutates live DayManager private fields (currentDay, day3SafeUnlocked), InventoryState, RenderSettings, _Canal420DawnFactor global shader float, all scene Light intensities/states/shadows, and fixture Estado_Ligado/Estado_Desligado active states; restores Day1/Soft in finally (can dirty open scene)."
+            },
+            {
+              "name": "SafeVisorLightOnlyLitWhenRevealedAndPowered",
+              "line_range": "L825-L865",
+              "side_effects": "Mutates live SafeBoxPuzzle (ResetSafeState, SetRevealed, CutDisplayPower, Refresh3DVisorGlow), Luz_Visor_Cofre light, and InventoryState; restores in finally."
+            },
+            {
+              "name": "BrightShadowsAndFullBrightnessSettingsWorkSelectively",
+              "line_range": "L879-L950",
+              "side_effects": "Mutates live DayManager brightness/brightShadows, SanityEffects settings, RenderSettings, scene Lights, and InventoryState; restores 50%/false/Day1 in finally."
+            },
+            {
+              "name": "ResolutionAndVSyncDefaultsAndNotchClamping",
+              "line_range": "L952-L1034",
+              "side_effects": "Creates/destroys temp GameObject('TempSettingsTest'), mutates QualitySettings.renderPipeline (clones URP asset via GameSettingsUI.ApplyQualitySetting), restores savedPipe in finally."
+            },
+            {
+              "name": "FaucetSplashParticleSystemBuildsWithoutDurationWarning",
+              "line_range": "L1036-L1070",
+              "side_effects": "Creates/destroys temp GameObject('TempFaucetTest') with FaucetWaterController and ParticleSystem in active scene."
+            },
+            {
+              "name": "ProceduralCRTFeedHoistedSamplersPreserveExactPixels",
+              "line_range": "L1072-L1169",
+              "side_effects": "Creates/destroys temp GameObject('TempCRTTest') with ProceduralCRTFeed in active scene."
+            },
+            {
+              "name": "HorrorScreenOverlayFlashStaysVisibleForMinFrames",
+              "line_range": "L1170-L1315",
+              "side_effects": "Creates/destroys 2 temp GameObjects ('TempOverlayTest', 'TempHUDTest'); mutates live DayManager (chiaroscuro lights, temporary objectiveHUD field swap) and live HumanoidSpasmAnimator (SetMode/ResetPose); restores in finally."
+            },
+            {
+              "name": "ProceduralCRTFeedSingleRenderBurstAndTVDay3MinFrames",
+              "line_range": "L1340-L1413",
+              "side_effects": "Creates/destroys 4 temp GameObjects in active scene to exercise ProceduralCRTFeed and TVController."
+            },
+            {
+              "name": "Phase3StimulantWatchersDomesticHorrorAndTrapIntegrity",
+              "line_range": "L1414-L1997",
+              "side_effects": "Mutates live PlayerController chemical states, SanityEffects (invokes ApplyEffectsToVolume mutating VolumeProfile), DayManager private fields/lighting/SyncFrontDoor, MirrorHauntController, and InventoryState; restores in finally."
+            },
+            {
+              "name": "GameplayFlowSequencingAndLightRecoveryInvariants",
+              "line_range": "L2247-L2395",
+              "side_effects": "Mutates live SafeBoxPuzzle (isOpen, ResetSafeState, ObjectiveHUD.IsBlockingModalOpen) and creates/destroys 2 temp GameObjects exercising ObjectiveHUD, WatcherHallucination, PsychologicalHorrorDirector, MirrorHauntController, and HallucinationTrigger."
+            },
+            {
+              "name": "Phase2RetroSurfacesArtworksAndHudSuppressionInvariants",
+              "line_range": "L2396-L2579",
+              "side_effects": "Reads material/texture assets and creates/destroys 1 temp GameObject exercising ObjectiveHUD suppression."
+            },
+            {
+              "name": "Phase3SkinnedRigPsychologicalEventsAndClimaxInvariants",
+              "line_range": "L2580-L3062",
+              "side_effects": "Mutates live LED_Mensagens Renderer.sharedMaterial/PropertyBlock, live FlashlightController (SetEquipped/StartClimaxWeakTremble/StopClimaxEffectsAndBlackout), creates/destroys 9 temp GameObjects, and invokes ConfigureStaticFlagsAndBatching/SetStaticEditorFlags on temp objects; restores in finally."
+            },
+            {
+              "name": "P0StabilityAudioPerformanceAndUiInvariants",
+              "line_range": "L3063-L3169",
+              "side_effects": "Creates/destroys 3 temp GameObjects in active scene."
+            },
+            {
+              "name": "P1PauseProjectorDoorAndAudioMixInvariants",
+              "line_range": "L3170-L3233",
+              "side_effects": "Creates/destroys 2 temp GameObjects ('__Test_AjarDoorPrompt', '__Test_SafeGamepadButtons' + keypad canvas) in active scene."
+            },
+            {
+              "name": "M1VisualShadersCookiesWindowsAndParticlesInvariants",
+              "line_range": "L3303-L3425",
+              "side_effects": "Calls AssertEditablePropsAndGameBatches() (L3235-L3263), which calls EditorSceneManager.OpenPreviewScene('Assets/Scenes/SampleScene.unity') (reading disk scene), runs Canal420ProcessGameScene.OnProcessScene(preview, null), destroys generated batch meshes, and calls ClosePreviewScene(preview); also creates/destroys 1 temp GameObject ('__Test_CRT_MainMenuStandby')."
+            },
+            {
+              "name": "M2AudioBusesLimiterRainDesyncSpectrumAndSilenceInvariants",
+              "line_range": "L3426-L3705",
+              "side_effects": "Creates/destroys procedural AudioClip and 1 temp GameObject ('__Test_Rolloff_M2'); reads audio files on disk."
+            },
+            {
+              "name": "M4NarrativeCohesionDay3VertigoEnvironmentalLoreAndClocksInvariants",
+              "line_range": "L3901-L4114",
+              "side_effects": "Mutates live DayManager (currentDay, pickedVhs, Instance, HandleTaskCompleted, SyncMantle, RefreshVcr), live PlayerController (crouch fields + ResetCrouchImmediate), and creates/destroys 1 temp GameObject ('__Test_JournalNoSpoilers_M4'); restores in finally."
+            }
+          ]
+        }
+      ],
+      "subtier_b2_playerprefs_writes_open_scene_and_playmode_transitions": [
+        {
+          "symbol": "Canal420.EditorTools.Canal420LightingTests.M3VerbsInventoryModalsSettingsAndMainMenuInvariants",
+          "signature": "public void M3VerbsInventoryModalsSettingsAndMainMenuInvariants()",
+          "file_line": "Assets/Scripts/Editor/Canal420LightingTests.cs:3706-3900",
+          "side_effects": "Writes OS-persistent PlayerPrefs ('Canal420_SavedDay' via MainMenuUI.SaveDayCheckpoint/ClearSavedDayCheckpoint + PlayerPrefs.Save() in finally), mutates live GameSettingsUI, PlayerController.BaseFOV, Camera.main.fieldOfView, InventoryState, and creates/destroys 4 temp GameObjects."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420LightingTests.MenuRunAllSuite",
+          "signature": "public static void MenuRunAllSuite()",
+          "menu_item": "Canal 420/Executar Auditoria e Testes de Iluminação",
+          "priority": 15,
+          "file_line": "Assets/Scripts/Editor/Canal420LightingTests.cs:137-145",
+          "side_effects": "Conditionally calls EditorSceneManager.OpenScene('Assets/Scenes/SampleScene.unity', Single) if Casa_Base is absent, executes all 26 [Test] methods (including B1 live scene mutations and #25 OS PlayerPrefs writes), then runs ValidateOpenScene() and AuditSceneGeometry()."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420LightingTests.RunAllSuiteBatch",
+          "signature": "public static void RunAllSuiteBatch()",
+          "menu_item": null,
+          "file_line": "Assets/Scripts/Editor/Canal420LightingTests.cs:157-166",
+          "side_effects": "Unconditionally calls EditorSceneManager.OpenScene('Assets/Scenes/SampleScene.unity', Single) (discarding unsaved edits), runs all 26 [Test] methods (including #25 OS PlayerPrefs writes and B1 scene mutations), runs ValidateOpenScene(), AuditSceneGeometry(), and ValidateAllBatch(). Throws InvalidOperationException on failures."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420PlayModeTests (entire suite — 7 [UnityTest] methods)",
+          "signature": "public class Canal420PlayModeTests ([SetUp], [UnityTearDown], 7 [UnityTest] IEnumerator methods)",
+          "file_line": "Assets/Scripts/Editor/Canal420PlayModeTests.cs:22-771",
+          "shared_lifecycle_side_effects": "[SetUp] sets SessionState 'Canal420_TestSuppressAutoBootstrap' via MainMenuUI.SuppressAutoBootstrapForTests and unconditionally calls EditorSceneManager.OpenScene('Assets/Scenes/SampleScene.unity', Single) when not playing (discarding unsaved changes). Each test executes EnterPlayMode (triggering Canal420ProcessGameScene.OnProcessScene) and [UnityTearDown] executes ExitPlayMode (triggering EnteredEditMode [InitializeOnLoad] callbacks on Canal420GreyboxBuilder and Canal420LightingTests), resets Time.timeScale/AudioListener.pause/InventoryState/ObjectiveHUD, and ALWAYS calls PlayerPrefs.SetFloat('Canal420_MasterVolume', prevMasterVol) + PlayerPrefs.Save() (creating the key on OS disk even if previously absent) plus restores/deletes 'Canal420_SavedDay'.",
+          "tests": [
+            {
+              "name": "PlayMode_MainMenuLiveShowcaseInputIsolationAndSettingsRoundTrip",
+              "line_range": "L74-L195",
+              "additional_side_effects": "Invokes GameSettingsUI.OnFovSliderChanged(74f) and CloseSettingsMenu() which write PlayerPrefs ('Canal420_FOV') and call PlayerPrefs.Save(); restoration at L192-194 is NOT wrapped in try/finally, so mid-test failure leaks Canal420_FOV=74 to host OS PlayerPrefs."
+            },
+            {
+              "name": "PlayMode_AudioRainDesyncOcclusionSilenceAndPausedVolumeUpdates",
+              "line_range": "L197-L274",
+              "additional_side_effects": "Mutates Time.timeScale=0, AudioListener.volume, and AudioBus gains during PlayMode; restored before exit and in TearDown."
+            },
+            {
+              "name": "PlayMode_Day1ToDay4ProgressionContainersVertigoAndEndScreen",
+              "line_range": "L276-L395",
+              "additional_side_effects": "Transitions Days 1->4 via ApplyDaySetupImmediate (saving 'Canal420_SavedDay' checkpoint to PlayerPrefs, restored in TearDown) and triggers ShowEndScreen."
+            },
+            {
+              "name": "PlayMode_Day2DoorBeforeTapeAndLatePrescription",
+              "line_range": "L397-L436",
+              "additional_side_effects": "Transitions to Day 2 in PlayMode, interacts with door/tape/prescription/journal, waits up to 12s real time."
+            },
+            {
+              "name": "PlayMode_Day3CluesReplayAndProbeRefresh",
+              "line_range": "L438-L491",
+              "additional_side_effects": "Transitions to Day 3 in PlayMode, triggers ReflectionProbe refresh, clue queue, WatcherHallucination, and Day 2 end-pose consumption."
+            },
+            {
+              "name": "PlayMode_Day3PortraitBeforePowerSafeAndRoomModal",
+              "line_range": "L493-L565",
+              "additional_side_effects": "Transitions to Day 3 in PlayMode, runs portrait fall, breaker restore, safe 1009, brightness update, and Quarto_Filhas climax trigger."
+            },
+            {
+              "name": "PlayMode_ModalConcurrencyAndReturnToMainMenuCleanup",
+              "line_range": "L567-L698",
+              "additional_side_effects": "Opens/closes Journal, InventoryInspector, DocumentReader, and GameSettingsUI (Time.timeScale=0, AudioListener.pause=true), then invokes ReturnToMainMenuFromSettings."
+            }
+          ]
+        }
+      ]
+    },
+    "category_c_destructive_or_blocked_on_original_project": {
+      "description": "STRICTLY BLOCKED on the original project repository during Stage 1 audit. These operations overwrite Assets/Scenes/SampleScene.unity, regenerate/overwrite Assets/ textures/materials/meshes/cookies/OcclusionCullingData.asset, mutate ProjectSettings/PlayerSettings, delete and overwrite Builds/* and root 'Canal 420.app', or block on interactive EditorUtility.DisplayDialog modals. Any verification requiring these MUST run exclusively in an isolated disposable repository copy.",
+      "operations": [
+        {
+          "symbol": "Canal420.EditorTools.Canal420GreyboxBuilder.MenuBuildResidence",
+          "signature": "public static void MenuBuildResidence()",
+          "menu_item": "Canal 420/Construir e Corrigir Residência Greybox Completa",
+          "priority": 1,
+          "file_line": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs:365-375,430-695",
+          "side_effects": "Calls BuildAndFixCompleteResidence(saveScene: true, logBanner: true). Destroys and rebuilds scene roots, generates/overwrites PNGs, .mat, .asset meshes, cubemaps, light cookies, and AnimationClips across Assets/ (via Canal420PropDetailBuilders, Canal420CharacterModelBuilder, Canal420PrintDetailsGenerator, Canal420RetroSurfaceGenerator), calls AssetDatabase.SaveAssets() and AssetDatabase.Refresh(ForceSynchronousImport), runs StaticOcclusionCulling.Compute(), overwrites Assets/Scenes/SampleScene.unity and OcclusionCullingData.asset via EditorSceneManager.SaveOpenScenes(), and updates RenderSettings."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420GreyboxBuilder.BuildAndFixCompleteResidence",
+          "signature": "public static void BuildAndFixCompleteResidence(bool saveScene, bool logBanner)",
+          "menu_item": null,
+          "file_line": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs:430-695",
+          "side_effects": "Even with saveScene=false, still writes/overwrites generated assets under Assets/ (materials, meshes, textures, light cookies, print details) and completely replaces the open scene hierarchy in memory; with saveScene=true, additionally saves assets, bakes Umbra occlusion, and saves SampleScene.unity."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420GreyboxBuilder.MenuBakeOcclusionCulling",
+          "signature": "public static void MenuBakeOcclusionCulling()",
+          "menu_item": "Canal 420/Assar Occlusion Culling (Umbra)",
+          "priority": 16,
+          "file_line": "Assets/Scripts/Editor/Canal420GreyboxBuilder.cs:377-428",
+          "side_effects": "Modifies Occlusion_Volume_Casa and StaticEditorFlags across the active scene, marks scene dirty, invokes StaticOcclusionCulling.Compute() (overwriting Assets/Scenes/SampleScene/OcclusionCullingData.asset), and saves open scenes to disk via EditorSceneManager.SaveOpenScenes()."
+        },
+        {
+          "symbol": "Canal420.EditorTools.Canal420LightingTests.RunBatchBuildAndAudit",
+          "signature": "public static void RunBatchBuildAndAudit()",
+          "menu_item": null,
+          "file_line": "Assets/Scripts/Editor/Canal420LightingTests.cs:150-155",
+          "side_effects": "Unconditionally calls EditorSceneManager.OpenScene('Assets/Scenes/SampleScene.unity', Single), invokes Canal420GreyboxBuilder.MenuBuildResidence() (full destructive rebuild + asset/scene save + Umbra occlusion bake), and then invokes RunAllSuiteBatch() (all 26 tests incl. OS PlayerPrefs + ValidateAllBatch)."
+        },
+        {
+          "symbol": "Canal420.Editor.Canal420BuildHelper.BuildWindowsStandalone",
+          "signature": "public static void BuildWindowsStandalone()",
+          "menu_item": "Canal 420/Exportar Jogo para Windows (.exe)",
+          "priority": 20,
+          "file_line": "Assets/Scripts/Editor/Canal420BuildHelper.cs:19-98",
+          "side_effects": "Temporarily mutates PlayerSettings scripting backend to Mono2x, creates/overwrites Builds/Windows/Canal420.exe + player output via BuildPipeline.BuildPlayer, opens OS Finder (EditorUtility.RevealInFinder), and blocks execution on interactive EditorUtility.DisplayDialog."
+        },
+        {
+          "symbol": "Canal420.Editor.Canal420BuildHelper.BuildMacOSStandalone",
+          "signature": "public static void BuildMacOSStandalone()",
+          "menu_item": "Canal 420/Exportar Jogo para macOS (.app)",
+          "priority": 21,
+          "file_line": "Assets/Scripts/Editor/Canal420BuildHelper.cs:100-131,142-257",
+          "side_effects": "Temporarily mutates PlayerSettings scripting backend to IL2CPP and OSXStandalone architecture to ARM64, recursively DELETES and rebuilds Builds/macOS/Canal 420.app, and if root 'Canal 420.app' exists, recursively DELETES and replaces it via /usr/bin/ditto (SyncRootMacOSBundleIfPresent). Also invokes RevealInFinder and blocks on modal EditorUtility.DisplayDialog."
+        },
+        {
+          "symbol": "Canal420.Editor.Canal420BuildHelper.BuildMacOSStandaloneBatch",
+          "signature": "public static void BuildMacOSStandaloneBatch()",
+          "menu_item": null,
+          "file_line": "Assets/Scripts/Editor/Canal420BuildHelper.cs:133-140,142-257",
+          "side_effects": "Same destructive deletion/overwrite of Builds/macOS/Canal 420.app and root 'Canal 420.app' plus temporary PlayerSettings IL2CPP/ARM64 mutation as BuildMacOSStandalone, without interactive dialogs (throws InvalidOperationException on build failure)."
+        }
+      ]
+    }
+  },
+  "wave1_execution_recommendations": [
+    "BLOCKER: @unityqa cannot call unity-mcp_unity-mcp-editor tools or resources in this worker context ('server unity-mcp_unity-mcp-editor is not allowed in this context'). For live Unity Editor MCP inspection (mcpforunity://instances, mcpforunity://editor/state, read_console, hierarchy, screenshots, profiler), @coordinator must either run those read-only MCP calls from the root session (if allowed there) or resolve MCP worker permissions.",
+    "SAFE LIVE OPERATIONS (once MCP is accessible and project path + isDirty state are verified): read_console(action='get'), manage_scene(get_hierarchy/get_active/get_build_settings/get_loaded_scenes), find_gameobjects + gameobject resources, manage_graphics/manage_physics/manage_profiler read-only queries, manage_camera screenshots (saved outside Assets/ or inline base64), and Category A menu items ValidateOpenScene & AuditSceneGeometry.",
+    "ISOLATED DISPOSABLE COPY REQUIRED FOR FULL TEST EXECUTION: Running Canal420LightingTests (full 26-test suite) or Canal420PlayModeTests (7 [UnityTest] methods) touches live scene state, reopens SampleScene.unity, fires [InitializeOnLoad] hooks on PlayMode exit, and writes host OS PlayerPrefs ('Canal420_SavedDay', 'Canal420_MasterVolume', 'Canal420_FOV'). Execute headless batchmode tests ONLY against a disposable clone of the repository with PlayerPrefs snapshotted/restored before and after."
+  ]
+}

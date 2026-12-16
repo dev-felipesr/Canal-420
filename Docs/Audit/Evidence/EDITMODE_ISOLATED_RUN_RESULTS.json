@@ -1,0 +1,99 @@
+{
+  "schema_version": "1.0.0",
+  "baseline_id": "C420-AUDIT-20261216-5c74d55",
+  "generated_utc": "2026-12-16T05:42:00Z",
+  "agent": "unityqa",
+  "environment": {
+    "unity_binary": "/Applications/Unity/Hub/Editor/6000.5.0f1/Unity.app/Contents/MacOS/Unity",
+    "unity_version": "6000.5.0f1 (88b47c5e7076)",
+    "os": "macOS 27.0.1 (Build 26A434)",
+    "cpu": "Apple M5 (10 cores)",
+    "gpu": "Apple M5 (8 GPU cores, Metal 4)",
+    "ram_mb": 16384,
+    "disposable_copy_path": "/Users/felipemacbook/.gemini/antigravity/brain/0054b0ec-fe1c-4686-985c-88dfefbed3cc/scratch/c420_disposable",
+    "production_workspace_untouched": true,
+    "user_playerprefs_plist": "~/Library/Preferences/unity.KENOMA.Canal 420.plist",
+    "user_playerprefs_sha256_before": "70d7907606eb9ce3cbb970f995d73ba790a70e6c8fea568f1195798dbff54d53",
+    "user_playerprefs_sha256_after": "70d7907606eb9ce3cbb970f995d73ba790a70e6c8fea568f1195798dbff54d53",
+    "user_playerprefs_unchanged": true
+  },
+  "runs": [
+    {
+      "run_id": "CHECK-B1-VALIDATE-ALL-BATCH",
+      "command": "Unity -batchmode -nographics -quit -projectPath <disposable> -executeMethod Canal420.EditorTools.Canal420SceneValidator.ValidateAllBatch",
+      "exit_code": 0,
+      "duration_seconds": 56.09,
+      "cold_library_import": true,
+      "csharp_compile_errors": 0,
+      "csharp_compile_warnings": 0,
+      "autocheck_fired": false,
+      "autobuild_fired": false,
+      "validation_errors": 0,
+      "validation_warnings": 0,
+      "spatial_audit_errors": 0,
+      "spatial_audit_warnings": 0,
+      "result": "PASS",
+      "summary_lines": [
+        "[Canal 420 Validador] 100% ÍNTEGRO! Todas as referências da cena estão perfeitamente conectadas.",
+        "[Canal 420 Auditoria Espacial] APROVADA (0 avisos).",
+        "[Canal 420 ValidateAllBatch] Validation=0E/0W, SpatialAudit=0E/0W, Total=0E/0W."
+      ]
+    },
+    {
+      "run_id": "CHECK-B2-EDITMODE-25-NON-PLAYERPREFS",
+      "command": "Unity -batchmode -nographics -projectPath <disposable> -runTests -testPlatform EditMode -testFilter <25 non-PlayerPrefs Canal420LightingTests methods>",
+      "exit_code": 2,
+      "process_duration_seconds": 68.17,
+      "nunit_duration_seconds": 2.0768,
+      "total_executed": 25,
+      "passed": 24,
+      "failed": 1,
+      "skipped_for_playerprefs_isolation": 8,
+      "skipped_tests_reason": "Excluded 1 EditMode test (Canal420LightingTests.M3VerbsInventoryModalsSettingsAndMainMenuInvariants) and all 7 Canal420PlayModeTests [UnityTest] methods because they write OS-persistent ~/Library/Preferences/unity.KENOMA.Canal 420.plist (Canal420_SavedDay, Canal420_MasterVolume, Canal420_FOV).",
+      "failed_test": {
+        "name": "Canal420.EditorTools.Canal420LightingTests.M1VisualShadersCookiesWindowsAndParticlesInvariants",
+        "duration_seconds": 0.2356,
+        "file_line": "Assets/Scripts/Editor/Canal420LightingTests.cs:3350",
+        "message": "Canal420/LowPolyDirtyLit is not SRP Batcher compatible. Expected: 0 But was: 1"
+      },
+      "per_test_results": [
+        { "name": "AllDaysPreserveIndoorRulesAndBlackoutProgression", "result": "Passed", "duration_s": 0.0289 },
+        { "name": "AllMotivatedLightsCastContainedShadowsAndLowSaturation", "result": "Passed", "duration_s": 0.0041 },
+        { "name": "AudioAssetsAllHavePreloadAudioDataEnabled", "result": "Passed", "duration_s": 0.0116 },
+        { "name": "BrightShadowsAndFullBrightnessSettingsWorkSelectively", "result": "Passed", "duration_s": 0.0016 },
+        { "name": "FaucetSplashParticleSystemBuildsWithoutDurationWarning", "result": "Passed", "duration_s": 0.0046 },
+        { "name": "GameplayFlowSequencingAndLightRecoveryInvariants", "result": "Passed", "duration_s": 0.6342 },
+        { "name": "GeometryAnchorsAndDoorsRemainUntouched", "result": "Passed", "duration_s": 0.0052 },
+        { "name": "HorrorScreenOverlayFlashStaysVisibleForMinFrames", "result": "Passed", "duration_s": 0.1918 },
+        { "name": "InternalBoxProjectedReflectionProbesConfigured", "result": "Passed", "duration_s": 0.0019 },
+        { "name": "M1VisualShadersCookiesWindowsAndParticlesInvariants", "result": "Failed", "duration_s": 0.2356 },
+        { "name": "M2AudioBusesLimiterRainDesyncSpectrumAndSilenceInvariants", "result": "Passed", "duration_s": 0.0427 },
+        { "name": "M4NarrativeCohesionDay3VertigoEnvironmentalLoreAndClocksInvariants", "result": "Passed", "duration_s": 0.0081 },
+        { "name": "P0StabilityAudioPerformanceAndUiInvariants", "result": "Passed", "duration_s": 0.0292 },
+        { "name": "P1PauseProjectorDoorAndAudioMixInvariants", "result": "Passed", "duration_s": 0.0035 },
+        { "name": "Phase2RetroSurfacesArtworksAndHudSuppressionInvariants", "result": "Passed", "duration_s": 0.0442 },
+        { "name": "Phase3SkinnedRigPsychologicalEventsAndClimaxInvariants", "result": "Passed", "duration_s": 0.0225 },
+        { "name": "Phase3StimulantWatchersDomesticHorrorAndTrapIntegrity", "result": "Passed", "duration_s": 0.0210 },
+        { "name": "Phase4VisualBugFixesAndWholeHouse3DModelOverhaul", "result": "Passed", "duration_s": 0.0334 },
+        { "name": "ProceduralCRTFeedHoistedSamplersPreserveExactPixels", "result": "Passed", "duration_s": 0.0082 },
+        { "name": "ProceduralCRTFeedSingleRenderBurstAndTVDay3MinFrames", "result": "Passed", "duration_s": 0.0211 },
+        { "name": "ResolutionAndVSyncDefaultsAndNotchClamping", "result": "Passed", "duration_s": 0.0020 },
+        { "name": "SafeVisorLightOnlyLitWhenRevealedAndPowered", "result": "Passed", "duration_s": 0.0004 },
+        { "name": "SanityEffectsPreventsCrushedBlacksAndProfileIsValid", "result": "Passed", "duration_s": 0.0010 },
+        { "name": "TwoSidedWallsAndNonOccludingLampShades", "result": "Passed", "duration_s": 0.0054 },
+        { "name": "ZeroExternalLightAndZeroSkyboxInScene", "result": "Passed", "duration_s": 0.0011 }
+      ]
+    },
+    {
+      "run_id": "CHECK-B2B-M1-WITH-METAL-GPU",
+      "command": "Unity -batchmode -projectPath <disposable> -runTests -testPlatform EditMode -testFilter Canal420.EditorTools.Canal420LightingTests.M1VisualShadersCookiesWindowsAndParticlesInvariants",
+      "exit_code": 2,
+      "process_duration_seconds": 43.30,
+      "nunit_duration_seconds": 0.7202,
+      "graphics_device": "Apple M5 (Metal)",
+      "result": "Failed",
+      "message": "Canal420/LowPolyDirtyLit is not SRP Batcher compatible. Expected: 0 But was: 1",
+      "root_cause_verified_via_render_telemetry": "In cold batchmode (even with Metal active), Unity lazily defers shader pass evaluation until first render; before rendering, ShaderUtil.GetSRPBatcherCompatibilityCode(sh, 0) returns 1 for ALL shaders including built-in 'Universal Render Pipeline/Lit'. After rendering frames in CHECK-B4, LowPolyDirtyLit, CRTPhosphorDisplay, RainyWindowGlass, NightWindowBackdrop, and URP/Lit all flipped to srp_code=0 (compatible), while VolumetricLightCone and PlanarMirror remained 1 solely because they are not rendered in EditMode. Thus M1VisualShadersCookiesWindowsAndParticlesInvariants deterministically false-fails in cold CI batchmode."
+    }
+  ]
+}
