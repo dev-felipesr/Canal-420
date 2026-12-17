@@ -228,6 +228,8 @@ namespace Canal420.Events
 
         private float proceduralTime = 0f;
 
+        internal void LateUpdateForTests() => LateUpdate();
+
         private void LateUpdate()
         {
             CacheJoints();

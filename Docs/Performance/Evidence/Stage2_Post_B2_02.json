@@ -1,0 +1,42 @@
+{
+  "generated_utc": "2026-12-17T02:12:51Z",
+  "phase": "Post_B2_02",
+  "unity_version": "6000.5.0f1",
+  "graphics_device": "Apple M5",
+  "cycles": [
+    {
+      "cycle": 1,
+      "transitions": [
+        { "step": "Day1", "ms": 21.302, "gc_heap_delta_bytes": 196608, "frame_gc_alloc_bytes": 16403 },
+        { "step": "Day2", "ms": 4.839, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 3062142 },
+        { "step": "Day3", "ms": 10.335, "gc_heap_delta_bytes": 487424, "frame_gc_alloc_bytes": 359307 },
+        { "step": "Day4_Prelude", "ms": 1.855, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 662581 },
+        { "step": "Menu", "ms": 13.949, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 15751 }
+      ],
+      "live_counts": { "Material": 259, "Texture2D": 268, "RenderTexture": 16, "AudioClip": 103 }
+    },
+    {
+      "cycle": 2,
+      "transitions": [
+        { "step": "Day1", "ms": 2.326, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 53555 },
+        { "step": "Day2", "ms": 1.993, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 26465 },
+        { "step": "Day3", "ms": 3.735, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 26735 },
+        { "step": "Day4_Prelude", "ms": 1.561, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 104819 },
+        { "step": "Menu", "ms": 12.968, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 15064 }
+      ],
+      "live_counts": { "Material": 261, "Texture2D": 268, "RenderTexture": 18, "AudioClip": 103 }
+    },
+    {
+      "cycle": 3,
+      "transitions": [
+        { "step": "Day1", "ms": 1.971, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 14592 },
+        { "step": "Day2", "ms": 1.999, "gc_heap_delta_bytes": 0, "frame_gc_alloc_bytes": 15073 },
+        { "step": "Day3", "ms": 3.534, "gc_heap_delta_bytes": 172032, "frame_gc_alloc_bytes": 28129 },
+        { "step": "Day4_Prelude", "ms": 1.640, "gc_heap_delta_bytes": 8192, "frame_gc_alloc_bytes": 558149 },
+        { "step": "Menu", "ms": 11.254, "gc_heap_delta_bytes": 90112, "frame_gc_alloc_bytes": 402409 }
+      ],
+      "live_counts": { "Material": 261, "Texture2D": 268, "RenderTexture": 18, "AudioClip": 103 }
+    }
+  ],
+  "mean_transition_ms": 6.351
+}

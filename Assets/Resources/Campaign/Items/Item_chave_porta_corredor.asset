@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5c2a323a364574ff486e2e8558e48bb2, type: 3}
+  m_Name: Item_chave_porta_corredor
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.ItemDefinitionSO
+  itemId: chave_porta_corredor
+  displayName: "Chave de Lat\xE3o"
+  subtitleHint: Chave pesada guardada dentro do cofre CR-90.
+  inspectTargetName: Chave_Latao_Detalhada
+  description: "Chave de lat\xE3o fria e pesada. Abre a porta trancada no fim do
+    corredor leste."
+  isKeyItem: 1
+  dayAcquired: 3
+  inspectPreviewPrefab: {fileID: 0}

@@ -57,16 +57,23 @@ namespace Canal420.UI
         private string lastKnownPendingId = string.Empty;
         private Coroutine stepTransitionCoroutine;
 
+        internal CanvasGroup ActiveTaskRowGroupRef => activeTaskRowGroup;
+        internal Font UiFontRef => uiFont;
+        internal string CurrentlyDisplayedIdRef => currentlyDisplayedId;
+
         private static readonly Color PanelBackgroundColor = new Color(0.047f, 0.047f, 0.044f, 0.56f);
         private static readonly Color HeaderTextColor = new Color(0.616f, 0.604f, 0.569f, 0.94f);
         private static readonly Color MutedTabColor = new Color(0.455f, 0.443f, 0.416f, 0.90f);
         private static readonly Color ActiveTaskTextColor = new Color(0.918f, 0.902f, 0.863f, 0.98f);
         private static readonly Color CompletedTaskColor = new Color(0.616f, 0.604f, 0.569f, 0.78f);
         private static readonly Color LeftAccentBarColor = new Color(0.820f, 0.659f, 0.416f, 0.85f);
+        private static readonly WaitForSeconds WaitTaskAdvanceHold = new WaitForSeconds(0.55f);
 
-        private static int lastModalClosedFrame = -100;
-
-        public static bool IsBlockingModalOpen { get; set; } = false;
+        public static bool IsBlockingModalOpen
+        {
+            get => ModalCoordinator.IsBlockingModalOpen;
+            set => ModalCoordinator.SetLegacyBlockingFlag(value);
+        }
         public bool IsSuppressedByEvent => eventHideRefCount > 0;
 
         /// <summary>
@@ -75,33 +82,48 @@ namespace Canal420.UI
         /// </summary>
         public static void NotifyModalClosedThisFrame()
         {
-            lastModalClosedFrame = Time.frameCount;
+            ModalCoordinator.NotifyModalClosedThisFrame();
         }
 
         public static bool WasModalClosedRecently(int frameWindow = 1)
         {
-            return (Time.frameCount - lastModalClosedFrame) <= frameWindow;
+            return ModalCoordinator.WasModalClosedRecently(frameWindow);
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
         }
 
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(this);
+                return;
+            }
             Instance = this;
-            IsBlockingModalOpen = false;
-            lastModalClosedFrame = -100;
+            ModalCoordinator.SetLegacyBlockingFlag(false);
             isExpanded = startExpanded;
             expandBlend = isExpanded ? 1f : 0f;
             hudVisible = false;
             visibilityBlend = 0f;
             visibilityVelocity = 0f;
             BuildHUDIfNeeded();
+            LocalizationService.OnLanguageChanged += RefreshLocalizedTexts;
+            InputFacade.OnBindingsChanged += RefreshLocalizedTexts;
+            RefreshLocalizedTexts();
         }
 
         private void OnDestroy()
         {
+            LocalizationService.OnLanguageChanged -= RefreshLocalizedTexts;
+            InputFacade.OnBindingsChanged -= RefreshLocalizedTexts;
             if (Instance == this)
             {
                 Instance = null;
-                IsBlockingModalOpen = false;
+                ModalCoordinator.ClearAllModals(restoreControls: false);
             }
             if (canvasRoot != null) Destroy(canvasRoot);
         }
@@ -126,19 +148,21 @@ namespace Canal420.UI
         internal static bool IsGameplayInputSuppressed =>
             Time.timeScale <= 0.01f || IsAnyBlockingModalActive() || WasModalClosedRecently(2);
 
-        internal static bool CanReturnToGameplay()
+        internal static bool CanReturnToGameplay(bool allowDay4Epilogue = false)
         {
             DayManager day = DayManager.Instance;
             return !MainMenuUI.IsAnyOpen && (day == null ||
-                (!day.IsMainMenuShowcaseActive && !day.IsTransitioning && !day.IsDemoEnded && day.CurrentDay != GameDay.Day4_Prelude));
+                (!day.IsMainMenuShowcaseActive && !day.IsTransitioning && !day.IsDemoEnded &&
+                 (allowDay4Epilogue || day.CurrentDay != GameDay.Day4_Prelude)));
         }
 
         // Player-driven openings share this check, including direct UI button calls.
         // Only input handlers apply the close-frame debounce, so scripted openings
         // need not guess how many frames an earlier view took to close.
-        internal static bool CanOpenGameplayModal(bool allowTvTuning = false)
+        internal static bool CanOpenGameplayModal(bool allowTvTuning = false, bool allowPauseSettings = false)
         {
-            if (IsAnyBlockingModalActive() || Time.timeScale <= 0.01f || !CanReturnToGameplay()) return false;
+            if (IsAnyBlockingModalActive() || Time.timeScale <= 0.01f || !CanReturnToGameplay(allowPauseSettings)) return false;
+            if (allowPauseSettings) return true;
 
             InteractionSystem interaction = InteractionSystem.Instance;
             return interaction == null || interaction.IsGameplayCameraAvailable ||
@@ -147,16 +171,13 @@ namespace Canal420.UI
 
         private void HandleToggleInput()
         {
-            if (!hudVisible || eventHideRefCount > 0 || IsGameplayInputSuppressed)
+            if (!hudVisible || eventHideRefCount > 0 || IsGameplayInputSuppressed || InputFacade.IsRebinding)
                 return;
 
             if (GetCurrentPendingEntry() == null)
                 return;
 
-            Keyboard kb = Keyboard.current;
-            if (kb == null) return;
-
-            if (kb.tabKey.wasPressedThisFrame)
+            if (InputFacade.WasPressedThisFrame(GameVerb.ObjectiveHUD))
             {
                 isExpanded = !isExpanded;
                 collapsedPulseTimer = 0f;
@@ -455,7 +476,7 @@ namespace Canal420.UI
                 activeTaskText.fontStyle = FontStyle.Italic;
             }
 
-            yield return new WaitForSeconds(0.55f);
+            yield return WaitTaskAdvanceHold;
 
             if (activeTaskRowGroup != null)
             {
@@ -533,7 +554,8 @@ namespace Canal420.UI
 
             if (collapsedSummaryText != null)
             {
-                collapsedSummaryText.text = "TAB  Objetivo";
+                string tabKey = InputFacade.GetBindingDisplayString(GameVerb.ObjectiveHUD);
+                collapsedSummaryText.text = $"{tabKey}  {LocalizationService.Get("hud.objective_title", "Objetivo")}";
             }
 
             if (expandedPanelRect != null)
@@ -619,7 +641,7 @@ namespace Canal420.UI
             headerTitleText.fontSize = RetroUIStyle.TypeCaption;
             headerTitleText.fontStyle = FontStyle.Bold;
             headerTitleText.color = HeaderTextColor;
-            headerTitleText.text = "DIA 1";
+            headerTitleText.text = LocalizationService.Format("hud.day_prefix", "DIA {0}", 1);
             headerTitleText.raycastTarget = false;
             LayoutElement titleLE = titleObj.AddComponent<LayoutElement>();
             titleLE.flexibleWidth = 1f;
@@ -680,7 +702,7 @@ namespace Canal420.UI
             collapsedSummaryText.horizontalOverflow = HorizontalWrapMode.Overflow;
             collapsedSummaryText.verticalOverflow = VerticalWrapMode.Overflow;
             collapsedSummaryText.color = HeaderTextColor;
-            collapsedSummaryText.text = "TAB  Objetivo";
+            collapsedSummaryText.text = $"{InputFacade.GetBindingDisplayString(GameVerb.ObjectiveHUD)}  {LocalizationService.Get("hud.objective_title", "Objetivo")}";
             collapsedSummaryText.raycastTarget = false;
 
             Shadow colShadow = colObj.AddComponent<Shadow>();
@@ -693,6 +715,29 @@ namespace Canal420.UI
             colRect.pivot = new Vector2(0f, 1f);
             colRect.anchoredPosition = new Vector2(RetroUIStyle.HudSafeMargin, -RetroUIStyle.HudSafeMargin);
             colRect.sizeDelta = new Vector2(180f, 24f);
+        }
+
+        private void RefreshLocalizedTexts(string _) => RefreshLocalizedTexts();
+
+        private void RefreshLocalizedTexts()
+        {
+            string tabKey = InputFacade.GetBindingDisplayString(GameVerb.ObjectiveHUD);
+            if (tabHintText != null)
+                tabHintText.text = tabKey;
+            if (collapsedSummaryText != null)
+                collapsedSummaryText.text = $"{tabKey}  {LocalizationService.Get("hud.objective_title", "Objetivo")}";
+            if (headerTitleText != null && DayManager.Instance != null)
+            {
+                int dayNum = DayManager.Instance.CurrentDay switch
+                {
+                    GameDay.Day1 => 1,
+                    GameDay.Day2 => 2,
+                    GameDay.Day3 => 3,
+                    GameDay.Day4_Prelude => 4,
+                    _ => 1
+                };
+                headerTitleText.text = LocalizationService.Format("hud.day_prefix", "DIA {0}", dayNum);
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace Canal420.Core
 {
@@ -31,6 +32,9 @@ namespace Canal420.Core
     public static class InventoryState
     {
         public const string SafeCorridorKeyId = "chave_porta_corredor";
+        public const string Day3CorridorPowerItemId = "energia_corredor_ativa";
+
+        public static bool HasDay3CorridorPower { get; private set; }
 
         private static readonly HashSet<string> heldItems = new HashSet<string>();
         private static readonly List<string> acquisitionOrder = new List<string>();
@@ -147,9 +151,29 @@ namespace Canal420.Core
 
         public static event Action<string> OnItemAdded;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            ClearAll();
+            OnItemAdded = null;
+        }
+
         private static string Normalize(string id)
         {
-            return string.IsNullOrWhiteSpace(id) ? string.Empty : id.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(id))
+                return string.Empty;
+
+            int len = id.Length;
+            if (char.IsWhiteSpace(id[0]) || char.IsWhiteSpace(id[len - 1]))
+                return id.Trim().ToLowerInvariant();
+
+            for (int i = 0; i < len; i++)
+            {
+                if (char.IsUpper(id[i]))
+                    return id.Trim().ToLowerInvariant();
+            }
+
+            return id;
         }
 
         public static void ClearAll()
@@ -157,6 +181,7 @@ namespace Canal420.Core
             heldItems.Clear();
             acquisitionOrder.Clear();
             acquiredDays.Clear();
+            HasDay3CorridorPower = false;
         }
 
         public static bool IsCatalogItem(string itemId) => itemCatalog.ContainsKey(Normalize(itemId));
@@ -185,6 +210,8 @@ namespace Canal420.Core
                     day = catalogDef.dayAcquired;
                 }
                 acquiredDays[norm] = day;
+                if (norm == Day3CorridorPowerItemId)
+                    HasDay3CorridorPower = true;
 
                 OnItemAdded?.Invoke(norm);
             }
@@ -201,6 +228,8 @@ namespace Canal420.Core
             {
                 acquisitionOrder.Remove(norm);
                 acquiredDays.Remove(norm);
+                if (norm == Day3CorridorPowerItemId)
+                    HasDay3CorridorPower = false;
             }
             return removed;
         }
@@ -254,6 +283,43 @@ namespace Canal420.Core
                 result.Add(def);
             }
             return result;
+        }
+
+        public static List<string> ExportOwnedItemIds()
+        {
+            var result = new List<string>(acquisitionOrder.Count);
+            for (int i = 0; i < acquisitionOrder.Count; i++)
+            {
+                string id = acquisitionOrder[i];
+                if (!string.IsNullOrEmpty(id) && heldItems.Contains(id) && !result.Contains(id))
+                    result.Add(id);
+            }
+            return result;
+        }
+
+        public static void HydrateFromSave(IEnumerable<string> itemIds)
+        {
+            if (itemIds == null)
+                return;
+
+            foreach (string rawId in itemIds)
+            {
+                string norm = Normalize(rawId);
+                if (string.IsNullOrEmpty(norm) || !itemCatalog.ContainsKey(norm))
+                    continue;
+
+                if (heldItems.Add(norm))
+                {
+                    acquisitionOrder.Add(norm);
+                    InventoryItemDef catalogDef = itemCatalog[norm];
+                    int day = DayManager.Instance != null ? Mathf.Max(1, (int)DayManager.Instance.CurrentDay) : catalogDef.dayAcquired;
+                    if (catalogDef.dayAcquired > 0)
+                        day = catalogDef.dayAcquired;
+                    acquiredDays[norm] = day;
+                    if (norm == Day3CorridorPowerItemId)
+                        HasDay3CorridorPower = true;
+                }
+            }
         }
     }
 }

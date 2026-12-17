@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: AOC_Canal420_SlumpedCian
+  m_Controller: {fileID: 9100000, guid: 81fd695d008a943f68907cd5c98d398d, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: 7400000, guid: a89b281ac5ea74d8fad3250c9ecf8a8b, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 8aac33827691242a082d1faebc48d6be, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 519bdab923da2468e8ac6d6621cd1276, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: ab49dcf6404c6423383aa7619bbcc6a0, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: f72dd5657df5b4bac972770baa01239c, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 6037fe04a926b4fa9bd6ec6ed5bd1431, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: cb6e426a4d58845a6876ce152a8a3c97, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 6c549827bb6e54936907e6b8ceab9368, type: 2}

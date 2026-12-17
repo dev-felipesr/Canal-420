@@ -30,7 +30,7 @@ namespace Canal420.Interaction
         [Header("Alcance e Magnetismo de Mira")]
         [SerializeField] private Transform raycastOrigin;
         [SerializeField] private float interactionDistance = 3.25f;
-        [SerializeField] private float assistSphereRadius = 0.24f;
+        [SerializeField] private float assistSphereRadius = 0.15f;
         [SerializeField] private float maxAssistAngle = 14f;
         [SerializeField] private float targetRetentionGrace = 0.12f;
         [SerializeField] private LayerMask interactableLayers = ~0;
@@ -56,6 +56,16 @@ namespace Canal420.Interaction
         private string lastFormattedPrompt = string.Empty;
         private string cachedRawPromptLabel = null;
         private string cachedFormattedPromptString = "[E] Examinar";
+        private readonly Dictionary<EntityId, bool> wallOrDoorClassifierCache = new Dictionary<EntityId, bool>(128);
+        private float lastAppliedPromptAlpha = -1f;
+        private Vector2 lastAppliedCrosshairSize = new Vector2(-1f, -1f);
+        private Color lastAppliedCrosshairColor = new Color(-1f, -1f, -1f, -1f);
+        private float lastAppliedSubtitleAlpha = -1f;
+        private float lastAppliedToastAlpha = -1f;
+        private float lastAppliedToastPosX = float.NaN;
+
+        internal IInteractable CurrentInteractableRef => currentInteractable;
+        internal void PerformSmartInteractionSearchForTests() => PerformSmartInteractionSearch();
 
         private readonly RaycastHit[] directHitBuffer = new RaycastHit[32];
         private readonly RaycastHit[] sphereHitBuffer = new RaycastHit[48];
@@ -140,13 +150,11 @@ namespace Canal420.Interaction
         private Text documentHeaderStampText;
         private Text documentTitleText;
         private Text documentBodyText;
+        private Text documentCloseBtnText;
         private ScrollRect documentScrollRect;
         private bool isDocumentOpen = false;
         private int documentOpenedFrame = -1;
         private float documentOpenUnscaledTime = 0f;
-        private bool savedPreDocCanMove = true;
-        private bool savedPreDocCanLook = true;
-        private bool savedPreDocCursorLocked = true;
         private Action onDocumentClosedCallback;
 
         public bool IsDocumentOpen => isDocumentOpen;
@@ -155,12 +163,24 @@ namespace Canal420.Interaction
 
         public bool HasAnyModalOpen => ObjectiveHUD.IsAnyBlockingModalActive();
         internal bool IsTuningTV => IsTvCutsceneActive() && cachedTvController.IsTuningDay1;
+        internal bool IsPlayingDay2News => IsTvCutsceneActive() && cachedTvController.IsPlayingDay2News;
         internal bool IsGameplayCameraAvailable =>
             (playerController == null || (playerController.CanLook && !playerController.IsRestrictedLook))
             && !IsTvCutsceneActive();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+        }
+
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(this);
+                return;
+            }
             Instance = this;
             playerController = GetComponent<PlayerController>();
 
@@ -182,10 +202,17 @@ namespace Canal420.Interaction
                 interactionDistance = 3.25f;
             }
 
-            interactableLayers &= ~(1 << 2);
+            int excludedMask = (1 << 2);
+            int playerLayer = LayerMask.NameToLayer("Player");
+            if (playerLayer >= 0) excludedMask |= (1 << playerLayer);
+            int volumetricLayer = LayerMask.NameToLayer("VolumetricFX");
+            if (volumetricLayer >= 0) excludedMask |= (1 << volumetricLayer);
+            int previewLayer = LayerMask.NameToLayer("InventoryPreview3D");
+            if (previewLayer >= 0) excludedMask |= (1 << previewLayer);
+            interactableLayers &= ~excludedMask;
 
-            subtitleScale = Mathf.Clamp(PlayerPrefs.GetFloat(GameSettingsUI.PrefKeySubtitleScale, 1.0f), 0.85f, 1.35f);
-            instantSubtitles = PlayerPrefs.GetInt(GameSettingsUI.PrefKeyInstantSubtitles, 0) == 1;
+            subtitleScale = SettingsStore.GetSubtitleScale();
+            instantSubtitles = SettingsStore.GetInstantSubtitles();
 
             if (autoCreateGreyboxHUD && (promptText == null || subtitleText == null))
             {
@@ -196,6 +223,8 @@ namespace Canal420.Interaction
             EnsureReticleSprites();
             ApplySubtitlePreferencesToText();
             InventoryState.OnItemAdded += HandleInventoryItemAdded;
+            LocalizationService.OnLanguageChanged += RefreshLocalizedTexts;
+            InputFacade.OnBindingsChanged += RefreshLocalizedTexts;
         }
 
         private void OnDisable()
@@ -208,11 +237,13 @@ namespace Canal420.Interaction
         private void OnDestroy()
         {
             InventoryState.OnItemAdded -= HandleInventoryItemAdded;
+            LocalizationService.OnLanguageChanged -= RefreshLocalizedTexts;
+            InputFacade.OnBindingsChanged -= RefreshLocalizedTexts;
 
             if (isDocumentOpen)
             {
                 isDocumentOpen = false;
-                ObjectiveHUD.IsBlockingModalOpen = false;
+                ModalCoordinator.PopModal(ModalId.DocumentReader, playerController, restoreControls: false);
             }
             if (Instance == this) Instance = null;
 
@@ -234,6 +265,7 @@ namespace Canal420.Interaction
             }
 
             if (runtimeCanvasObject != null) Destroy(runtimeCanvasObject);
+            wallOrDoorClassifierCache.Clear();
         }
 
         public void SetSubtitlePreferences(float scale, bool instant)
@@ -478,6 +510,17 @@ namespace Canal420.Interaction
             ClearCurrentInteractableImmediate();
         }
 
+        private bool IsArchitecturalWallOrRoomDoorCached(Collider col)
+        {
+            if (col == null) return false;
+            EntityId id = col.GetEntityId();
+            if (wallOrDoorClassifierCache.TryGetValue(id, out bool cached))
+                return cached;
+            bool result = IsArchitecturalWallOrRoomDoor(col);
+            wallOrDoorClassifierCache[id] = result;
+            return result;
+        }
+
         private static bool IsArchitecturalWallOrRoomDoor(Collider col)
         {
             if (col == null) return false;
@@ -528,7 +571,7 @@ namespace Canal420.Interaction
                     if (ReferenceEquals(hitInter, targetInteractable))
                         continue;
 
-                    if (IsArchitecturalWallOrRoomDoor(c))
+                    if (IsArchitecturalWallOrRoomDoorCached(c))
                         return true;
                 }
             }
@@ -729,13 +772,34 @@ namespace Canal420.Interaction
             return ReticleState.Eye;
         }
 
+        private void SetPromptCanvasAlpha(float alpha)
+        {
+            if (promptCanvasGroup == null)
+                return;
+
+            float clamped = Mathf.Clamp01(alpha);
+            if (clamped <= 0.0005f) clamped = 0f;
+            else if (clamped >= 0.9995f) clamped = 1f;
+
+            if (lastAppliedPromptAlpha < 0f ||
+                Mathf.Abs(lastAppliedPromptAlpha - clamped) > 0.0005f ||
+                Mathf.Abs(promptCanvasGroup.alpha - clamped) > 0.0005f)
+            {
+                lastAppliedPromptAlpha = clamped;
+                promptCanvasGroup.alpha = clamped;
+            }
+        }
+
         private void ShowPromptSmooth(string text, bool highlightedCrosshair, ReticleState reticleState)
         {
             string raw = text ?? string.Empty;
 
             if (promptText != null)
             {
-                promptText.enabled = true;
+                if (!promptText.enabled)
+                {
+                    promptText.enabled = true;
+                }
                 if (lastFormattedPrompt != raw)
                 {
                     lastFormattedPrompt = raw;
@@ -745,7 +809,11 @@ namespace Canal420.Interaction
 
             if (promptCanvasGroup != null)
             {
-                promptCanvasGroup.alpha = Mathf.MoveTowards(promptCanvasGroup.alpha, 1f, Time.unscaledDeltaTime * 11f);
+                if (lastAppliedPromptAlpha < 0.9995f || Mathf.Abs(promptCanvasGroup.alpha - 1f) > 0.0005f)
+                {
+                    float nextAlpha = Mathf.MoveTowards(promptCanvasGroup.alpha, 1f, Time.unscaledDeltaTime * 11f);
+                    SetPromptCanvasAlpha(nextAlpha);
+                }
             }
 
             ApplyCrosshairVisual(highlightedCrosshair ? reticleState : ReticleState.Dot, highlightedCrosshair);
@@ -786,8 +854,48 @@ namespace Canal420.Interaction
                 targetColor = new Color(0.92f, 0.91f, 0.87f, 0.96f);
             }
 
-            crosshairImage.rectTransform.sizeDelta = Vector2.Lerp(crosshairImage.rectTransform.sizeDelta, targetSize, Time.unscaledDeltaTime * 18f);
-            crosshairImage.color = Color.Lerp(crosshairImage.color, targetColor, Time.unscaledDeltaTime * 18f);
+            Vector2 currentSize = crosshairImage.rectTransform.sizeDelta;
+            Vector2 nextSize = (Mathf.Abs(currentSize.x - targetSize.x) > 0.01f || Mathf.Abs(currentSize.y - targetSize.y) > 0.01f)
+                ? Vector2.Lerp(currentSize, targetSize, Time.unscaledDeltaTime * 18f)
+                : targetSize;
+            if (Mathf.Abs(nextSize.x - targetSize.x) <= 0.01f && Mathf.Abs(nextSize.y - targetSize.y) <= 0.01f)
+            {
+                nextSize = targetSize;
+            }
+            if (lastAppliedCrosshairSize.x < 0f ||
+                Mathf.Abs(lastAppliedCrosshairSize.x - nextSize.x) > 0.005f ||
+                Mathf.Abs(lastAppliedCrosshairSize.y - nextSize.y) > 0.005f)
+            {
+                lastAppliedCrosshairSize = nextSize;
+                crosshairImage.rectTransform.sizeDelta = nextSize;
+            }
+
+            Color currentColor = crosshairImage.color;
+            bool colorConverged =
+                Mathf.Abs(currentColor.r - targetColor.r) <= 0.002f &&
+                Mathf.Abs(currentColor.g - targetColor.g) <= 0.002f &&
+                Mathf.Abs(currentColor.b - targetColor.b) <= 0.002f &&
+                Mathf.Abs(currentColor.a - targetColor.a) <= 0.002f;
+            Color nextColor = colorConverged
+                ? targetColor
+                : Color.Lerp(currentColor, targetColor, Time.unscaledDeltaTime * 18f);
+            if (!colorConverged &&
+                Mathf.Abs(nextColor.r - targetColor.r) <= 0.002f &&
+                Mathf.Abs(nextColor.g - targetColor.g) <= 0.002f &&
+                Mathf.Abs(nextColor.b - targetColor.b) <= 0.002f &&
+                Mathf.Abs(nextColor.a - targetColor.a) <= 0.002f)
+            {
+                nextColor = targetColor;
+            }
+            if (lastAppliedCrosshairColor.a < 0f ||
+                Mathf.Abs(lastAppliedCrosshairColor.r - nextColor.r) > 0.0005f ||
+                Mathf.Abs(lastAppliedCrosshairColor.g - nextColor.g) > 0.0005f ||
+                Mathf.Abs(lastAppliedCrosshairColor.b - nextColor.b) > 0.0005f ||
+                Mathf.Abs(lastAppliedCrosshairColor.a - nextColor.a) > 0.0005f)
+            {
+                lastAppliedCrosshairColor = nextColor;
+                crosshairImage.color = nextColor;
+            }
         }
 
         private void ApplyPromptFormatted(string raw)
@@ -811,18 +919,26 @@ namespace Canal420.Interaction
 
             if (promptCanvasGroup != null)
             {
-                promptCanvasGroup.alpha = forceClearInstant
-                    ? 0f
-                    : Mathf.MoveTowards(promptCanvasGroup.alpha, 0f, Time.unscaledDeltaTime * 14f);
+                if (forceClearInstant)
+                {
+                    SetPromptCanvasAlpha(0f);
+                }
+                else if (lastAppliedPromptAlpha < 0f || lastAppliedPromptAlpha > 0.0005f || promptCanvasGroup.alpha > 0.0005f)
+                {
+                    float nextAlpha = Mathf.MoveTowards(promptCanvasGroup.alpha, 0f, Time.unscaledDeltaTime * 14f);
+                    SetPromptCanvasAlpha(nextAlpha);
+                }
 
-                if (promptCanvasGroup.alpha <= 0.01f && promptText != null)
+                if (promptCanvasGroup.alpha <= 0.01f && promptText != null &&
+                    (promptText.enabled || !string.IsNullOrEmpty(lastFormattedPrompt) || !string.IsNullOrEmpty(promptText.text)))
                 {
                     promptText.text = string.Empty;
                     promptText.enabled = false;
                     lastFormattedPrompt = string.Empty;
                 }
             }
-            else if (promptText != null)
+            else if (promptText != null &&
+                (promptText.enabled || !string.IsNullOrEmpty(lastFormattedPrompt) || !string.IsNullOrEmpty(promptText.text)))
             {
                 promptText.text = string.Empty;
                 promptText.enabled = false;
@@ -851,11 +967,11 @@ namespace Canal420.Interaction
 
         private bool WasInteractPressedThisFrame()
         {
-            if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (InputFacade.IsRebinding)
+                return false;
+            if (InputFacade.WasPressedThisFrame(GameVerb.Interact))
                 return true;
             if (allowLeftMouseClick && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
-                return true;
-            if (Gamepad.current != null && Gamepad.current.buttonWest.wasPressedThisFrame)
                 return true;
             return false;
         }
@@ -1256,6 +1372,42 @@ namespace Canal420.Interaction
             return SpeechVoiceType.CianThought;
         }
 
+        private void SetSubtitleCanvasAlpha(float alpha)
+        {
+            if (subtitleCanvasGroup == null)
+                return;
+
+            float clamped = Mathf.Clamp01(alpha);
+            if (clamped <= 0.0005f) clamped = 0f;
+            else if (clamped >= 0.9995f) clamped = 1f;
+
+            if (lastAppliedSubtitleAlpha < 0f ||
+                Mathf.Abs(lastAppliedSubtitleAlpha - clamped) > 0.0005f ||
+                Mathf.Abs(subtitleCanvasGroup.alpha - clamped) > 0.0005f)
+            {
+                lastAppliedSubtitleAlpha = clamped;
+                subtitleCanvasGroup.alpha = clamped;
+            }
+        }
+
+        private void SetToastCanvasAlpha(float alpha)
+        {
+            if (toastCanvasGroup == null)
+                return;
+
+            float clamped = Mathf.Clamp01(alpha);
+            if (clamped <= 0.0005f) clamped = 0f;
+            else if (clamped >= 0.9995f) clamped = 1f;
+
+            if (lastAppliedToastAlpha < 0f ||
+                Mathf.Abs(lastAppliedToastAlpha - clamped) > 0.0005f ||
+                Mathf.Abs(toastCanvasGroup.alpha - clamped) > 0.0005f)
+            {
+                lastAppliedToastAlpha = clamped;
+                toastCanvasGroup.alpha = clamped;
+            }
+        }
+
         private void UpdateSubtitleTypewriterAndFade()
         {
             if (subtitleCanvasGroup == null)
@@ -1263,7 +1415,7 @@ namespace Canal420.Interaction
 
             if (IsSubtitleSuppressedByModal())
             {
-                subtitleCanvasGroup.alpha = 0f;
+                SetSubtitleCanvasAlpha(0f);
                 return;
             }
 
@@ -1275,7 +1427,7 @@ namespace Canal420.Interaction
                 }
                 else
                 {
-                    subtitleCanvasGroup.alpha = 0f;
+                    SetSubtitleCanvasAlpha(0f);
                     return;
                 }
             }
@@ -1312,17 +1464,17 @@ namespace Canal420.Interaction
                 if (revealedCharCount > 0 || !string.IsNullOrEmpty(currentSpeakerRichPrefix))
                 {
                     subtitleCurrentAlpha = Mathf.MoveTowards(subtitleCurrentAlpha, 1f, Time.deltaTime * 6.5f);
-                    subtitleCanvasGroup.alpha = subtitleCurrentAlpha;
+                    SetSubtitleCanvasAlpha(subtitleCurrentAlpha);
                 }
                 else
                 {
-                    subtitleCanvasGroup.alpha = 0f;
+                    SetSubtitleCanvasAlpha(0f);
                 }
             }
             else if (postRevealHoldTimer > 0f || dissociationSubtitleCoroutine != null)
             {
                 subtitleCurrentAlpha = Mathf.MoveTowards(subtitleCurrentAlpha, 1f, Time.deltaTime * 6.5f);
-                subtitleCanvasGroup.alpha = subtitleCurrentAlpha;
+                SetSubtitleCanvasAlpha(subtitleCurrentAlpha);
                 if (dissociationSubtitleCoroutine == null)
                 {
                     postRevealHoldTimer -= Time.deltaTime;
@@ -1332,12 +1484,12 @@ namespace Canal420.Interaction
             {
                 float fadeSpeed = subtitleQueue.Count > 0 ? 3.2f : 1.4f;
                 subtitleCurrentAlpha = Mathf.MoveTowards(subtitleCurrentAlpha, 0f, Time.deltaTime * fadeSpeed);
-                subtitleCanvasGroup.alpha = subtitleCurrentAlpha;
+                SetSubtitleCanvasAlpha(subtitleCurrentAlpha);
 
                 if (subtitleCurrentAlpha <= 0.01f)
                 {
                     subtitleCurrentAlpha = 0f;
-                    subtitleCanvasGroup.alpha = 0f;
+                    SetSubtitleCanvasAlpha(0f);
                     UpdateSubtitleBoxSizeForVisibleText(string.Empty);
                     isShowingSubtitle = false;
 
@@ -1382,7 +1534,7 @@ namespace Canal420.Interaction
 
             if (suppressToast)
             {
-                toastCanvasGroup.alpha = 0f;
+                SetToastCanvasAlpha(0f);
                 return;
             }
 
@@ -1390,7 +1542,13 @@ namespace Canal420.Interaction
             {
                 InventoryItemDef next = pickupToastQueue.Dequeue();
                 if (toastTitleText != null) toastTitleText.text = next.displayName;
-                if (toastHintText != null) toastHintText.text = "I  Inspecionar";
+                if (toastHintText != null)
+                {
+                    toastHintText.text = LocalizationService.Format(
+                        "toast.inspect_hint",
+                        "{0}  Inspecionar",
+                        InputFacade.GetBindingDisplayString(GameVerb.Inventory));
+                }
                 isShowingToast = true;
                 toastTimer = 3.2f;
                 toastAlpha = 0f;
@@ -1398,7 +1556,7 @@ namespace Canal420.Interaction
 
             if (!isShowingToast)
             {
-                toastCanvasGroup.alpha = 0f;
+                SetToastCanvasAlpha(0f);
                 return;
             }
 
@@ -1417,11 +1575,15 @@ namespace Canal420.Interaction
                 }
             }
 
-            toastCanvasGroup.alpha = toastAlpha;
+            SetToastCanvasAlpha(toastAlpha);
             if (toastRect != null)
             {
                 float x = Mathf.Lerp(-18f, -RetroUIStyle.HudSafeMargin, toastAlpha);
-                toastRect.anchoredPosition = new Vector2(x, -RetroUIStyle.HudSafeMargin);
+                if (float.IsNaN(lastAppliedToastPosX) || Mathf.Abs(lastAppliedToastPosX - x) > 0.01f)
+                {
+                    lastAppliedToastPosX = x;
+                    toastRect.anchoredPosition = new Vector2(x, -RetroUIStyle.HudSafeMargin);
+                }
             }
         }
 
@@ -1448,7 +1610,6 @@ namespace Canal420.Interaction
             documentOpenedFrame = Time.frameCount;
             documentOpenUnscaledTime = Time.unscaledTime;
             onDocumentClosedCallback = onClosed;
-            ObjectiveHUD.IsBlockingModalOpen = true;
 
             ApplyDocumentVisualStyle(style);
 
@@ -1477,21 +1638,7 @@ namespace Canal420.Interaction
             }
 
             if (playerController == null) playerController = GetComponent<PlayerController>();
-            if (playerController != null)
-            {
-                savedPreDocCanMove = playerController.CanMove;
-                savedPreDocCanLook = playerController.CanLook;
-                savedPreDocCursorLocked = playerController.IsCursorLocked;
-                playerController.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: false);
-            }
-            else
-            {
-                savedPreDocCanMove = true;
-                savedPreDocCanLook = true;
-                savedPreDocCursorLocked = true;
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
+            ModalCoordinator.PushModal(ModalId.DocumentReader, playerController);
         }
 
         private void ApplyDocumentVisualStyle(DocumentStyle style)
@@ -1503,28 +1650,28 @@ namespace Canal420.Interaction
                 case DocumentStyle.HandwrittenNote:
                     paperSheetImage.color = new Color(0.89f, 0.86f, 0.77f, 0.99f);
                     if (paperRuleImage != null) paperRuleImage.color = new Color(0.36f, 0.30f, 0.24f, 0.35f);
-                    if (documentHeaderStampText != null) documentHeaderStampText.text = "ANOTAÇÃO PESSOAL";
+                    if (documentHeaderStampText != null) documentHeaderStampText.text = LocalizationService.Get("doc.stamp.note", "ANOTAÇÃO PESSOAL");
                     if (documentBodyText != null) documentBodyText.fontStyle = FontStyle.Italic;
                     break;
 
                 case DocumentStyle.CorporateMemo:
                     paperSheetImage.color = new Color(0.92f, 0.93f, 0.94f, 0.99f);
                     if (paperRuleImage != null) paperRuleImage.color = new Color(0.18f, 0.24f, 0.32f, 0.55f);
-                    if (documentHeaderStampText != null) documentHeaderStampText.text = "COMUNICAÇÃO INTERNA";
+                    if (documentHeaderStampText != null) documentHeaderStampText.text = LocalizationService.Get("doc.stamp.memo", "COMUNICAÇÃO INTERNA");
                     if (documentBodyText != null) documentBodyText.fontStyle = FontStyle.Normal;
                     break;
 
                 case DocumentStyle.MedicalPrescription:
                     paperSheetImage.color = new Color(0.90f, 0.94f, 0.93f, 0.99f);
                     if (paperRuleImage != null) paperRuleImage.color = new Color(0.58f, 0.16f, 0.16f, 0.55f);
-                    if (documentHeaderStampText != null) documentHeaderStampText.text = "RECEITUÁRIO DE CONTROLE ESPECIAL";
+                    if (documentHeaderStampText != null) documentHeaderStampText.text = LocalizationService.Get("doc.stamp.prescription", "RECEITUÁRIO DE CONTROLE ESPECIAL");
                     if (documentBodyText != null) documentBodyText.fontStyle = FontStyle.Normal;
                     break;
 
                 case DocumentStyle.NewspaperClipping:
                     paperSheetImage.color = new Color(0.82f, 0.80f, 0.75f, 0.99f);
                     if (paperRuleImage != null) paperRuleImage.color = new Color(0.15f, 0.15f, 0.15f, 0.65f);
-                    if (documentHeaderStampText != null) documentHeaderStampText.text = "RECORTE DE JORNAL";
+                    if (documentHeaderStampText != null) documentHeaderStampText.text = LocalizationService.Get("doc.stamp.newspaper", "RECORTE DE JORNAL");
                     if (documentBodyText != null) documentBodyText.fontStyle = FontStyle.Normal;
                     break;
             }
@@ -1536,9 +1683,6 @@ namespace Canal420.Interaction
                 return;
 
             isDocumentOpen = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
-            ObjectiveHUD.NotifyModalClosedThisFrame();
-            SuppressInteractionBriefly(0.26f);
 
             if (documentPanelObj != null)
             {
@@ -1550,22 +1694,13 @@ namespace Canal420.Interaction
                 Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.PaperPutAway, 0.70f);
             }
 
-            if (restorePlayerControls)
-            {
-                if (playerController == null) playerController = GetComponent<PlayerController>();
-                if (playerController != null)
-                {
-                    bool allowMove = savedPreDocCanMove && !playerController.IsRestrictedLook && !IsTvCutsceneActive();
-                    bool allowLook = savedPreDocCanLook;
-                    bool lockCursor = savedPreDocCursorLocked || allowLook;
-                    playerController.SetControlsEnabled(moveEnabled: allowMove, lookEnabled: allowLook, lockCursor: lockCursor);
-                }
-                else
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    Cursor.visible = false;
-                }
-            }
+            if (playerController == null) playerController = GetComponent<PlayerController>();
+            ModalCoordinator.PopModal(
+                ModalId.DocumentReader,
+                playerController,
+                restoreControls: restorePlayerControls,
+                suppressInteractionSeconds: 0.26f,
+                isTvCutsceneActive: IsTvCutsceneActive());
 
             Action cb = onDocumentClosedCallback;
             onDocumentClosedCallback = null;
@@ -1594,9 +1729,9 @@ namespace Canal420.Interaction
             if (!CanCloseDocumentByUserInput())
                 return;
 
-            bool closePressed = false;
+            bool closePressed = InputFacade.WasPressedThisFrame(GameVerb.Interact);
             Keyboard kb = Keyboard.current;
-            if (kb != null &&
+            if (!closePressed && kb != null &&
                 (kb.eKey.wasPressedThisFrame ||
                  kb.qKey.wasPressedThisFrame ||
                  kb.spaceKey.wasPressedThisFrame ||
@@ -1651,7 +1786,7 @@ namespace Canal420.Interaction
             Color32[] pixels = new Color32[size * size];
             drawer(pixels, size);
             tex.SetPixels32(pixels);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
 
             Sprite spr = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
             spr.name = $"ReticleSprite_{state}";
@@ -1797,6 +1932,7 @@ namespace Canal420.Interaction
             {
                 GameObject dotObj = new GameObject("Crosshair_Dot");
                 dotObj.transform.SetParent(runtimeCanvasObject.transform, false);
+                dotObj.AddComponent<Canvas>();
                 crosshairImage = dotObj.AddComponent<Image>();
                 crosshairImage.raycastTarget = false;
                 crosshairImage.color = new Color(1f, 1f, 1f, 0.56f);
@@ -1816,6 +1952,7 @@ namespace Canal420.Interaction
             {
                 GameObject promptObj = new GameObject("Prompt_Text");
                 promptObj.transform.SetParent(runtimeCanvasObject.transform, false);
+                promptObj.AddComponent<Canvas>();
                 promptCanvasGroup = promptObj.AddComponent<CanvasGroup>();
                 promptCanvasGroup.alpha = 0f;
                 promptCanvasGroup.blocksRaycasts = false;
@@ -1846,6 +1983,7 @@ namespace Canal420.Interaction
             {
                 GameObject subContainer = new GameObject("Subtitle_Container");
                 subContainer.transform.SetParent(runtimeCanvasObject.transform, false);
+                subContainer.AddComponent<Canvas>();
                 subtitleCanvasGroup = subContainer.AddComponent<CanvasGroup>();
                 subtitleCanvasGroup.alpha = 0f;
                 subtitleCanvasGroup.blocksRaycasts = false;
@@ -1898,6 +2036,7 @@ namespace Canal420.Interaction
             // Minimalist top-right pickup notification (no decorative REC / VHS slop)
             GameObject toastObj = new GameObject("VHS_Pickup_Toast");
             toastObj.transform.SetParent(runtimeCanvasObject.transform, false);
+            toastObj.AddComponent<Canvas>();
             toastCanvasGroup = toastObj.AddComponent<CanvasGroup>();
             toastCanvasGroup.alpha = 0f;
             toastCanvasGroup.blocksRaycasts = false;
@@ -2123,13 +2262,14 @@ namespace Canal420.Interaction
             GameObject btnLblObj = new GameObject("Btn_Label");
             btnLblObj.transform.SetParent(closeBtnObj.transform, false);
             Text btnLbl = btnLblObj.AddComponent<Text>();
+            documentCloseBtnText = btnLbl;
             btnLbl.font = builtinFont;
             btnLbl.fontSize = RetroUIStyle.TypeCaption;
             btnLbl.supportRichText = true;
             btnLbl.fontStyle = FontStyle.Normal;
             btnLbl.alignment = TextAnchor.MiddleCenter;
             btnLbl.color = RetroUIStyle.OffWhiteText;
-            btnLbl.text = "<color=#D1A86A><b>E / ESC</b></color>   Fechar";
+            btnLbl.text = FormatCloseHintRichText();
             btnLbl.raycastTarget = false;
             RectTransform blRect = btnLbl.rectTransform;
             blRect.anchorMin = Vector2.zero;
@@ -2138,6 +2278,39 @@ namespace Canal420.Interaction
             blRect.offsetMax = Vector2.zero;
 
             documentPanelObj.SetActive(false);
+        }
+
+        private void RefreshLocalizedTexts(string _)
+        {
+            RefreshLocalizedTexts();
+        }
+
+        private void RefreshLocalizedTexts()
+        {
+            if (documentCloseBtnText != null)
+            {
+                documentCloseBtnText.text = FormatCloseHintRichText();
+            }
+            if (toastHintText != null && isShowingToast)
+            {
+                toastHintText.text = LocalizationService.Format(
+                    "toast.inspect_hint",
+                    "{0}  Inspecionar",
+                    InputFacade.GetBindingDisplayString(GameVerb.Inventory));
+            }
+        }
+
+        private static string FormatCloseHintRichText()
+        {
+            string raw = LocalizationService.Get("doc.close_hint", "E / ESC   Fechar");
+            int split = raw.IndexOf("   ", StringComparison.Ordinal);
+            if (split > 0)
+            {
+                string keys = raw.Substring(0, split);
+                string rest = raw.Substring(split);
+                return $"<color=#D1A86A><b>{keys}</b></color>{rest}";
+            }
+            return raw;
         }
 
         private void OnDrawGizmosSelected()

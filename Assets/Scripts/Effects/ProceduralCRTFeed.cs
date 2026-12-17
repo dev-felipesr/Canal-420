@@ -1,5 +1,8 @@
 using UnityEngine;
+using Unity.Collections;
 using Canal420.Core;
+using Canal420.Player;
+using Canal420.UI;
 
 namespace Canal420.Effects
 {
@@ -36,12 +39,13 @@ namespace Canal420.Effects
         [SerializeField] private float probeRefreshInterval = 0.22f;
 
         private Texture2D texture;
-        private Color32[] pixels;
         private float[] rBuf;
         private float[] gBuf;
         private float[] bBuf;
         private Material targetMaterial;
+        private Renderer screenRenderer;
         private bool usesGpuPhosphorShader;
+        private bool wasCulled;
 
         private static readonly int PropCRTActive = Shader.PropertyToID("_CRTActive");
         private static readonly int PropCRTResolution = Shader.PropertyToID("_CRTResolution");
@@ -56,6 +60,7 @@ namespace Canal420.Effects
 
         private CRTFeedMode currentMode = CRTFeedMode.Off;
         private CRTFeedMode shockOverrideMode = CRTFeedMode.SubliminalShockFrame;
+        internal CRTFeedMode ShockOverrideModeRef => shockOverrideMode;
         private float hauntProgress01;
         private float shockOverrideTimer;
         private int shockMinVisibleFrames;
@@ -76,6 +81,12 @@ namespace Canal420.Effects
         private float bleedSliceThresh, bleedBandWave;
 
         private static ProceduralCRTFeed activeInstance;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            activeInstance = null;
+        }
 
         public static bool IsAnyProbeRenderInFlight =>
             activeInstance != null &&
@@ -154,6 +165,16 @@ namespace Canal420.Effects
         private bool probeHasRenderedActive;
         private bool pendingBlackProbeRefresh;
 
+        internal Texture2D TextureRef => texture;
+        internal uint RngStateForTests { get => rngState; set => rngState = value; }
+        internal bool IsClearedToBlackRef => isClearedToBlack;
+        internal int RenderFrameCountForTests { get; private set; }
+        internal int ProbeRenderCountForTests { get; private set; }
+        internal void UpdateForTests() => Update();
+        internal void SampleChannel420PsychedelicHorrorForTests(int px, int py, float nx, float ny, float t, out float r, out float g, out float b) => SampleChannel420PsychedelicHorror(px, py, nx, ny, t, out r, out g, out b);
+        internal void SampleNews1994ForTests(int px, int py, float nx, float ny, float t, out float r, out float g, out float b) => SampleNews1994(px, py, nx, ny, t, out r, out g, out b);
+        internal void SampleCanal420BleedForTests(int px, int py, float nx, float ny, float t, out float r, out float g, out float b) => SampleCanal420Bleed(px, py, nx, ny, t, out r, out g, out b);
+
         public void SetLivingRoomProbe(ReflectionProbe probe)
         {
             livingRoomProbe = probe;
@@ -207,8 +228,10 @@ namespace Canal420.Effects
         public void TriggerShockFrame(float duration = 0.14f, bool residualOnly = false)
         {
             EnsureInitialized();
-            shockOverrideMode = residualOnly ? CRTFeedMode.DeadGlassResidualPulse : CRTFeedMode.SubliminalShockFrame;
-            shockOverrideTimer = Mathf.Max(shockOverrideTimer, duration);
+            bool reducedFlashing = SettingsStore.GetReducedFlashing();
+            shockOverrideMode = (residualOnly || reducedFlashing) ? CRTFeedMode.DeadGlassResidualPulse : CRTFeedMode.SubliminalShockFrame;
+            float effectiveDuration = reducedFlashing ? Mathf.Min(duration, 0.10f) : duration;
+            shockOverrideTimer = Mathf.Max(shockOverrideTimer, effectiveDuration);
             shockMinVisibleFrames = Mathf.Max(shockMinVisibleFrames, MinShockVisibleFrames);
             RenderFrameNow();
         }
@@ -257,16 +280,45 @@ namespace Canal420.Effects
             }
 
             pendingBlackProbeRefresh = false;
+
+            if (ShouldCullLiveUpdates())
+            {
+                wasCulled = true;
+                return;
+            }
+
+            bool reenteredFromCull = wasCulled;
+            wasCulled = false;
+
             animClock += Time.deltaTime;
             accumTime += Time.deltaTime;
             float interval = 1f / TargetFrameRate;
-            if (accumTime >= interval)
+            if (reenteredFromCull || accumTime >= interval)
             {
-                accumTime = Mathf.Repeat(accumTime, interval);
+                accumTime = reenteredFromCull ? 0f : Mathf.Repeat(accumTime, interval);
                 RenderFrameNow();
             }
 
             UpdateLivingRoomProbeBounce(Time.deltaTime);
+        }
+
+        private bool ShouldCullLiveUpdates()
+        {
+            if (!Application.isPlaying || screenRenderer == null)
+                return false;
+
+            if (MainMenuUI.IsAnyOpen)
+                return false;
+
+            bool allowRendererVis = DayManager.Instance == null || !DayManager.Instance.IsRefreshingReflectionProbes;
+            if (allowRendererVis && screenRenderer.isVisible)
+                return false;
+
+            PlayerController pc = PlayerController.Instance;
+            if (pc == null)
+                return false;
+
+            return !InteriorLightingController.IsPositionInLivingRoomOrArch(pc.transform.position);
         }
 
         private void UpdateLivingRoomProbeBounce(float dt)
@@ -307,6 +359,7 @@ namespace Canal420.Effects
                 if (livingRoomProbe.shadowDistance < DayManager.ProbeShadowDistance - 0.1f)
                     livingRoomProbe.shadowDistance = DayManager.ProbeShadowDistance;
                 lastProbeRenderId = livingRoomProbe.RenderProbe();
+                ProbeRenderCountForTests++;
                 lastProbeColor = DominantFrameColor;
                 lastProbeLum = CurrentBrightness01;
                 probeTimer = Mathf.Max(0.42f, probeRefreshInterval);
@@ -327,7 +380,6 @@ namespace Canal420.Effects
                     name = "ProceduralCRTFeed_RT"
                 };
                 int total = Width * Height;
-                pixels = new Color32[total];
                 rBuf = new float[total];
                 gBuf = new float[total];
                 bBuf = new float[total];
@@ -335,13 +387,14 @@ namespace Canal420.Effects
                 needsBind = true;
             }
 
-            if (targetMaterial == null)
+            if (screenRenderer == null)
             {
-                Renderer r = GetComponent<Renderer>();
-                if (r != null)
-                {
-                    targetMaterial = Application.isPlaying ? r.material : r.sharedMaterial;
-                }
+                screenRenderer = GetComponent<Renderer>();
+            }
+
+            if (targetMaterial == null && screenRenderer != null)
+            {
+                targetMaterial = Application.isPlaying ? screenRenderer.material : screenRenderer.sharedMaterial;
             }
 
             if (needsBind || targetMaterial != lastBoundMaterial)
@@ -379,11 +432,11 @@ namespace Canal420.Effects
 
         private void ClearToBlack()
         {
-            if (pixels == null || texture == null) return;
+            if (texture == null) return;
             Color32 black = new Color32(4, 5, 7, 255);
-            for (int i = 0; i < pixels.Length; i++)
-                pixels[i] = black;
-            texture.SetPixels32(pixels);
+            NativeArray<Color32> raw = texture.GetRawTextureData<Color32>();
+            for (int i = 0; i < raw.Length; i++)
+                raw[i] = black;
             texture.Apply(false, false);
             isClearedToBlack = true;
             DominantFrameColor = new Color(0.02f, 0.03f, 0.04f);
@@ -423,6 +476,7 @@ namespace Canal420.Effects
             if (livingRoomProbe.shadowDistance < DayManager.ProbeShadowDistance - 0.1f)
                 livingRoomProbe.shadowDistance = DayManager.ProbeShadowDistance;
             lastProbeRenderId = livingRoomProbe.RenderProbe();
+            ProbeRenderCountForTests++;
             pendingBlackProbeRefresh = false;
         }
 
@@ -527,6 +581,7 @@ namespace Canal420.Effects
 
                 float gpuSumR = 0f, gpuSumG = 0f, gpuSumB = 0f, gpuSumWeight = 0f, gpuSumLum = 0f;
                 int gpuSampleCount = 0;
+                NativeArray<Color32> gpuRaw = texture.GetRawTextureData<Color32>();
                 for (int y = 0; y < Height; y++)
                 {
                     int row = y * Width;
@@ -541,7 +596,7 @@ namespace Canal420.Effects
                         if (g < 0f) g = 0f; else if (g > 1f) g = 1f;
                         if (b < 0f) b = 0f; else if (b > 1f) b = 1f;
 
-                        pixels[idx] = new Color32((byte)(r * 255f), (byte)(g * 255f), (byte)(b * 255f), 255);
+                        gpuRaw[idx] = new Color32((byte)(r * 255f), (byte)(g * 255f), (byte)(b * 255f), 255);
 
                         if (sampleRow && (x % 3) == 0)
                         {
@@ -571,14 +626,15 @@ namespace Canal420.Effects
                     CurrentBrightness01 = Mathf.Clamp01(avgLum * 1.72f);
                 }
 
-                texture.SetPixels32(pixels);
                 texture.Apply(false, false);
+                RenderFrameCountForTests++;
                 return;
             }
 
             // Pass 3: CPU Optical Pipeline fallback (used when shader is URP/Lit or in headless unit tests)
             float sumR = 0f, sumG = 0f, sumB = 0f, sumWeight = 0f, sumLum = 0f;
             int sampleCount = 0;
+            NativeArray<Color32> cpuRaw = texture.GetRawTextureData<Color32>();
 
             for (int y = 0; y < Height; y++)
             {
@@ -645,7 +701,7 @@ namespace Canal420.Effects
                     g = Mathf.Clamp01(g * mul + glassHighlight + grain);
                     b = Mathf.Clamp01(b * mul + glassHighlight + grain);
 
-                    pixels[cxIdx] = new Color32(
+                    cpuRaw[cxIdx] = new Color32(
                         (byte)(r * 255f),
                         (byte)(g * 255f),
                         (byte)(b * 255f),
@@ -681,8 +737,8 @@ namespace Canal420.Effects
                 CurrentBrightness01 = Mathf.Clamp01(avgLum * 1.72f);
             }
 
-            texture.SetPixels32(pixels);
             texture.Apply(false, false);
+            RenderFrameCountForTests++;
         }
 
         private void SampleModePixel(

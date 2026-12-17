@@ -83,9 +83,20 @@ namespace Canal420.Events
         private bool day3SafeUnlocked = false;
         private bool day3DoorTrapOpened = false;
         private bool isBusyRoutine = false;
+        private bool scenePropsCached = false;
         private Light activeHauntedLight;
         private float activeHauntedLightSavedIntensity = 0f;
         private Color activeHauntedLightSavedColor = Color.white;
+        private Camera cachedMainCamera;
+
+        private Camera GetMainCamera()
+        {
+            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            {
+                cachedMainCamera = Camera.main;
+            }
+            return cachedMainCamera;
+        }
 
         public bool HasDay2DiningChairShifted => day2DiningChairShifted;
         public bool HasDay3PortraitShiftedOffscreen => day3PortraitShiftedOffscreen;
@@ -96,12 +107,24 @@ namespace Canal420.Events
             && day3UnpluggedLedRenderer.sharedMaterial != null
             && day3UnpluggedLedRenderer.sharedMaterial.IsKeywordEnabled("_EMISSION");
 
+        internal GameDay ActiveDayForTests { get => activeDay; set => activeDay = value; }
+        internal bool Day3NewspaperReadRef { get => day3NewspaperRead; set => day3NewspaperRead = value; }
+        internal bool ShowerTapPlayedThisDayForTests { get => showerTapPlayedThisDay; set => showerTapPlayedThisDay = value; }
+        internal float GlobalHauntCooldownForTests { get => globalHauntCooldown; set => globalHauntCooldown = value; }
+        internal float DomesticBeatCooldownForTests { get => domesticBeatCooldown; set => domesticBeatCooldown = value; }
+        internal bool AlarmCracklePlayedDay3Ref => alarmCracklePlayedDay3;
+        internal Light ActiveHauntedLightForTests { get => activeHauntedLight; set => activeHauntedLight = value; }
+        internal float ActiveHauntedLightSavedIntensityForTests { get => activeHauntedLightSavedIntensity; set => activeHauntedLightSavedIntensity = value; }
+        internal Color ActiveHauntedLightSavedColorForTests { get => activeHauntedLightSavedColor; set => activeHauntedLightSavedColor = value; }
+        internal void ClearTrackedHauntedLightForTests(bool restoreIfValid) => ClearTrackedHauntedLight(restoreIfValid);
+        internal void CacheSceneInteractivePropsForTests() => CacheSceneInteractiveProps();
+        internal void SetDay3UnpluggedLedGlowForTests(bool lit) => SetDay3UnpluggedLedGlow(lit);
+        internal void ClearDay3UnpluggedLedGlowForTests() => ClearDay3UnpluggedLedGlow();
+
         public void ConfigureForDay(
             GameDay day,
             PlayerController playerRef,
             Canal420AudioManager audioRef,
-            Light[] ceilingLights,
-            Light eastCorridor,
             DoorInteractable lockedDoor)
         {
             StopAllCoroutines();
@@ -385,7 +408,7 @@ namespace Canal420.Events
             }
 
             Vector3 p = player.transform.position;
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null) return;
 
             // Phase 3.1 Occlusion-gated Continuity & Gaslighting Events (zero phone ringing, zero random poltergeist RNG)
@@ -466,6 +489,7 @@ namespace Canal420.Events
             // Contextual Beat C: Subtle shower glass tap once when back is turned inside bathroom (Day 2 post-tape or Day 3 post-power)
             if (!showerTapPlayedThisDay
                 && hasShowerBox
+                && DayManager.InteriorRoom(p) == "Banheiro"
                 && ((activeDay == GameDay.Day2 && day2TapeHeard) || (activeDay == GameDay.Day3 && day3PowerRestored)))
             {
                 Vector3 toShower = showerBoxWorldPos - cam.transform.position;
@@ -480,7 +504,11 @@ namespace Canal420.Events
             }
 
             // Contextual Beat D: Entering Cian's bedroom on Day 3 after breaker restore triggers subtle nightstand clock click
-            if (activeDay == GameDay.Day3 && day3PowerRestored && !alarmCracklePlayedDay3 && hasAlarmClock)
+            if (activeDay == GameDay.Day3
+                && day3PowerRestored
+                && !alarmCracklePlayedDay3
+                && hasAlarmClock
+                && DayManager.InteriorRoom(p) == "Casal")
             {
                 if (Vector3.Distance(p, alarmClockWorldPos) < 2.6f)
                 {
@@ -517,7 +545,7 @@ namespace Canal420.Events
                 return;
             }
 
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null) return;
 
             Vector3 p = player.transform.position;
@@ -842,6 +870,13 @@ namespace Canal420.Events
 
         private void CacheSceneInteractiveProps()
         {
+            if (scenePropsCached)
+            {
+                ClearDay3UnpluggedLedGlow();
+                return;
+            }
+            scenePropsCached = true;
+
             if (cachedTvController == null)
             {
                 cachedTvController = FindAnyObjectByType<TVController>(FindObjectsInactive.Include);

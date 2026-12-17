@@ -80,7 +80,7 @@ Shader "Canal420/CRTPhosphorDisplay"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex CRTPassVertex
             #pragma fragment CRTPassFragment
@@ -430,7 +430,7 @@ Shader "Canal420/CRTPhosphorDisplay"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex DepthOnlyVertex
             #pragma fragment DepthOnlyFragment
@@ -493,7 +493,7 @@ Shader "Canal420/CRTPhosphorDisplay"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex DepthNormalsVertex
             #pragma fragment DepthNormalsFragment

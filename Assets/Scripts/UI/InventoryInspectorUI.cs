@@ -5,6 +5,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Canal420.Audio;
@@ -22,6 +23,8 @@ namespace Canal420.UI
 
         public static bool IsAnyOpen => Instance != null && Instance.isOpen;
         public bool IsOpen => isOpen;
+        internal RenderTexture PreviewRenderTextureForTests => previewRenderTexture;
+        internal Camera PreviewCameraForTests => previewCamera;
 
         private const int PreviewLayer = 31;
         private static readonly Vector3 PreviewOrigin = new Vector3(0f, -500f, 0f);
@@ -32,8 +35,11 @@ namespace Canal420.UI
         private RectTransform modalCardRect;
 
         private Transform listContentRoot;
+        private Text headerTitleText;
         private Text itemCountText;
         private Text emptyListText;
+        private Text dragHintText;
+        private Text resetViewBtnText;
 
         private RawImage previewRawImage;
         private RectTransform previewViewportRect;
@@ -51,8 +57,22 @@ namespace Canal420.UI
         private RenderTexture previewRenderTexture;
         private GameObject currentPreviewClone;
 
+        [Serializable]
+        public struct PreviewTargetEntry
+        {
+            public string targetName;
+            public GameObject targetObject;
+        }
+
+        [Header("Alvos de Preview 3D (Câmera Isolada)")]
+        [SerializeField] private List<PreviewTargetEntry> serializedPreviewTargets = new List<PreviewTargetEntry>();
+
         private readonly Dictionary<string, GameObject> sourcePrefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private readonly List<GameObject> spawnedRowObjects = new List<GameObject>();
+
+        internal GameObject CurrentPreviewCloneRef => currentPreviewClone;
+        internal List<PreviewTargetEntry> SerializedPreviewTargetsRef => serializedPreviewTargets;
+        internal void SelectItemForTests(string itemId) => SelectItem(itemId);
         private readonly List<InventoryItemDef> currentOwnedItems = new List<InventoryItemDef>();
 
         private bool isOpen = false;
@@ -66,37 +86,25 @@ namespace Canal420.UI
         private bool isDraggingPreview = false;
 
         private PlayerController cachedPlayer;
-        private bool savedCanMove = true;
-        private bool savedCanLook = true;
-        private bool savedCursorLocked = true;
 
         private readonly Dictionary<(Material source, bool tag), Material> previewTints = new();
         private static readonly int BaseColorProp = Shader.PropertyToID("_BaseColor");
         private static readonly int ColorProp = Shader.PropertyToID("_Color");
-        private static bool sceneLoadedSubscribed = false;
         private static bool hasBootstrappedSceneHandle = false;
         private static SceneHandle lastBootstrappedSceneHandle;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AutoBootstrap()
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
         {
-            if (!sceneLoadedSubscribed)
-            {
-                sceneLoadedSubscribed = true;
-                SceneManager.sceneLoaded += OnSceneLoaded;
-            }
-
-            BootstrapForScene(SceneManager.GetActiveScene());
+            Instance = null;
+            SuppressAutoBootstrapForTests = false;
+            hasBootstrappedSceneHandle = false;
+            lastBootstrappedSceneHandle = default;
         }
 
-        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        internal static void BootstrapForScene(Scene scene)
         {
-            BootstrapForScene(scene);
-        }
-
-        private static void BootstrapForScene(Scene scene)
-        {
-            if (!Application.isPlaying || Application.isBatchMode || SuppressAutoBootstrapForTests)
+            if (!Application.isPlaying || Application.isBatchMode || SuppressAutoBootstrapForTests || MainMenuUI.SuppressAutoBootstrapForTests)
                 return;
 
             if (DayManager.Instance == null)
@@ -140,9 +148,38 @@ namespace Canal420.UI
                 return;
             }
             Instance = this;
+            SeedCacheFromSerializedTargets();
             EnsureEventSystemExists();
             BuildUIIfNeeded();
-            BuildPreviewRigIfNeeded();
+            LocalizationService.OnLanguageChanged += HandleLanguageChanged;
+        }
+
+        public void ConfigurePreviewTargets(IList<PreviewTargetEntry> targets)
+        {
+            serializedPreviewTargets.Clear();
+            if (targets != null)
+            {
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(targets[i].targetName) && targets[i].targetObject != null)
+                    {
+                        serializedPreviewTargets.Add(targets[i]);
+                    }
+                }
+            }
+            SeedCacheFromSerializedTargets();
+        }
+
+        private void SeedCacheFromSerializedTargets()
+        {
+            for (int i = 0; i < serializedPreviewTargets.Count; i++)
+            {
+                PreviewTargetEntry entry = serializedPreviewTargets[i];
+                if (!string.IsNullOrWhiteSpace(entry.targetName) && entry.targetObject != null)
+                {
+                    sourcePrefabCache[entry.targetName] = entry.targetObject;
+                }
+            }
         }
 
         private void OnDisable()
@@ -155,10 +192,11 @@ namespace Canal420.UI
 
         private void OnDestroy()
         {
+            LocalizationService.OnLanguageChanged -= HandleLanguageChanged;
             if (isOpen)
             {
                 isOpen = false;
-                ObjectiveHUD.IsBlockingModalOpen = false;
+                ModalCoordinator.PopModal(ModalId.InventoryInspector, cachedPlayer, restoreControls: false);
             }
 
             if (Instance == this)
@@ -223,15 +261,17 @@ namespace Canal420.UI
 
         private void HandleHotkeyInput()
         {
-            Keyboard kb = Keyboard.current;
-            if (kb == null) return;
+            if (InputFacade.IsRebinding)
+                return;
 
+            Keyboard kb = Keyboard.current;
             if (isOpen)
             {
                 if (Time.frameCount <= openedAtFrame + 1)
                     return;
 
-                bool closePressed = kb.iKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame;
+                bool closePressed = InputFacade.WasPressedThisFrame(GameVerb.Inventory) ||
+                                    (kb != null && kb.escapeKey.wasPressedThisFrame);
                 if (!closePressed && !isDraggingPreview && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
                 {
                     closePressed = true;
@@ -248,7 +288,7 @@ namespace Canal420.UI
                 return;
             }
 
-            if (!kb.iKey.wasPressedThisFrame)
+            if (!InputFacade.WasPressedThisFrame(GameVerb.Inventory))
                 return;
 
             if (ObjectiveHUD.WasModalClosedRecently(2)) return;
@@ -272,24 +312,11 @@ namespace Canal420.UI
             BuildUIIfNeeded();
             BuildPreviewRigIfNeeded();
 
-            cachedPlayer = FindAnyObjectByType<PlayerController>();
-            if (cachedPlayer != null)
-            {
-                savedCanMove = cachedPlayer.CanMove;
-                savedCanLook = cachedPlayer.CanLook;
-                savedCursorLocked = cachedPlayer.IsCursorLocked;
-                cachedPlayer.SetControlsEnabled(false, false, false);
-            }
-            else
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-
+            cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             isOpen = true;
             openedAtFrame = Time.frameCount;
             isDraggingPreview = false;
-            ObjectiveHUD.IsBlockingModalOpen = true;
+            ModalCoordinator.PushModal(ModalId.InventoryInspector, cachedPlayer);
 
             RefreshItemList(focusItemId);
             SetPreviewRigActive(currentPreviewClone != null);
@@ -311,8 +338,6 @@ namespace Canal420.UI
 
             isOpen = false;
             isDraggingPreview = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
-            ObjectiveHUD.NotifyModalClosedThisFrame();
 
             SetPreviewRigActive(false);
             DestroyCurrentPreviewClone();
@@ -320,25 +345,15 @@ namespace Canal420.UI
             if (modalOverlayObj != null) modalOverlayObj.SetActive(false);
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
 
-            if (InteractionSystem.Instance != null)
-            {
-                InteractionSystem.Instance.SuppressInteractionBriefly(0.24f);
-            }
+            if (cachedPlayer == null) cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
+            ModalCoordinator.PopModal(
+                ModalId.InventoryInspector,
+                cachedPlayer,
+                restoreControls: restorePlayerControls,
+                suppressInteractionSeconds: 0.24f);
 
             if (restorePlayerControls)
             {
-                if (cachedPlayer == null) cachedPlayer = FindAnyObjectByType<PlayerController>();
-                if (cachedPlayer != null)
-                {
-                    bool allowMove = savedCanMove && !cachedPlayer.IsRestrictedLook;
-                    cachedPlayer.SetControlsEnabled(allowMove, savedCanLook, savedCursorLocked || savedCanLook);
-                }
-                else
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    Cursor.visible = false;
-                }
-
                 if (Canal420AudioManager.Instance != null)
                 {
                     Canal420AudioManager.Instance.PlayMenuClick(0.26f, 0.90f);
@@ -475,7 +490,9 @@ namespace Canal420.UI
 
             if (itemCountText != null)
             {
-                itemCountText.text = $"{currentOwnedItems.Count} {(currentOwnedItems.Count == 1 ? "item" : "itens")}";
+                itemCountText.text = currentOwnedItems.Count == 1
+                    ? LocalizationService.Format("inv.count_one", "{0} item", currentOwnedItems.Count)
+                    : LocalizationService.Format("inv.count_many", "{0} itens", currentOwnedItems.Count);
             }
 
             if (currentOwnedItems.Count == 0)
@@ -542,7 +559,7 @@ namespace Canal420.UI
             }
 
             if (detailTitleText != null) detailTitleText.text = def.displayName;
-            if (detailBadgeText != null) detailBadgeText.text = $"DIA {Mathf.Max(1, def.dayAcquired)}";
+            if (detailBadgeText != null) detailBadgeText.text = LocalizationService.Format("hud.day_prefix", "DIA {0}", Mathf.Max(1, def.dayAcquired));
             if (detailDescText != null) detailDescText.text = !string.IsNullOrWhiteSpace(def.description) ? def.description : (def.subtitleHint ?? string.Empty);
 
             SpawnPreviewModelForItem(def);
@@ -551,9 +568,9 @@ namespace Canal420.UI
         private void ShowEmptyDetails()
         {
             DestroyCurrentPreviewClone();
-            if (detailTitleText != null) detailTitleText.text = "Nenhum objeto";
+            if (detailTitleText != null) detailTitleText.text = LocalizationService.Get("inv.empty_title", "Nenhum objeto.");
             if (detailBadgeText != null) detailBadgeText.text = string.Empty;
-            if (detailDescText != null) detailDescText.text = "Objetos recolhidos pela casa aparecerão aqui para inspeção.";
+            if (detailDescText != null) detailDescText.text = LocalizationService.Get("inv.empty_body", "Objetos recolhidos pela casa aparecerão aqui para inspeção.");
         }
 
         private void SpawnPreviewModelForItem(InventoryItemDef def)
@@ -639,20 +656,36 @@ namespace Canal420.UI
             if (sourcePrefabCache.TryGetValue(targetName, out GameObject cached) && cached != null)
                 return cached;
 
-            Transform[] allTransforms = Resources.FindObjectsOfTypeAll<Transform>();
-            for (int i = 0; i < allTransforms.Length; i++)
+            SeedCacheFromSerializedTargets();
+            if (sourcePrefabCache.TryGetValue(targetName, out cached) && cached != null)
+                return cached;
+
+            Scene activeScene = SceneManager.GetActiveScene();
+            if (!activeScene.IsValid())
+                return null;
+
+            GameObject[] roots = activeScene.GetRootGameObjects();
+            for (int r = 0; r < roots.Length; r++)
             {
-                Transform tr = allTransforms[i];
-                if (tr == null) continue;
-                if (!string.Equals(tr.name, targetName, StringComparison.Ordinal))
-                    continue;
-                if (!tr.gameObject.scene.IsValid())
-                    continue;
-                if (previewRigRoot != null && tr.IsChildOf(previewRigRoot.transform))
+                GameObject root = roots[r];
+                if (root == null) continue;
+                if (previewRigRoot != null && root == previewRigRoot)
                     continue;
 
-                sourcePrefabCache[targetName] = tr.gameObject;
-                return tr.gameObject;
+                Transform[] children = root.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < children.Length; i++)
+                {
+                    Transform tr = children[i];
+                    if (tr == null) continue;
+                    if (previewRigRoot != null && tr.IsChildOf(previewRigRoot.transform))
+                        continue;
+
+                    if (string.Equals(tr.name, targetName, StringComparison.Ordinal))
+                    {
+                        sourcePrefabCache[targetName] = tr.gameObject;
+                        return tr.gameObject;
+                    }
+                }
             }
 
             return null;
@@ -826,7 +859,7 @@ namespace Canal420.UI
                 previewRenderTexture = new RenderTexture(640, 640, 24, RenderTextureFormat.ARGB32)
                 {
                     name = "InventoryPreview_RT",
-                    antiAliasing = 2
+                    antiAliasing = 1
                 };
                 previewRenderTexture.Create();
             }
@@ -847,6 +880,12 @@ namespace Canal420.UI
             previewCamera.useOcclusionCulling = false;
             previewCamera.targetTexture = previewRenderTexture;
             previewCamera.enabled = false;
+            UniversalAdditionalCameraData previewUrpData = camObj.AddComponent<UniversalAdditionalCameraData>();
+            previewUrpData.requiresColorOption = CameraOverrideOption.Off;
+            previewUrpData.requiresDepthOption = CameraOverrideOption.Off;
+            previewUrpData.renderPostProcessing = false;
+            previewUrpData.renderShadows = false;
+            previewUrpData.SetRenderer(Canal420AssetPaths.RendererIndexNoSsao);
 
             GameObject keyLightObj = new GameObject("Preview_KeyLight");
             keyLightObj.transform.SetParent(previewRigRoot.transform, false);
@@ -939,10 +978,10 @@ namespace Canal420.UI
             swallow.navigation = new Navigation { mode = Navigation.Mode.None };
 
             // Clean Header
-            Text titleTxt = CreateLabel(cardObj.transform, "Header_Title", "ITENS", RetroUIStyle.TypeHeading, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
-            PositionTopBox(titleTxt.rectTransform, pad, -26f, 200f, 34f);
+            headerTitleText = CreateLabel(cardObj.transform, "Header_Title", LocalizationService.Get("inv.title", "ITENS"), RetroUIStyle.TypeHeading, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
+            PositionTopBox(headerTitleText.rectTransform, pad, -26f, 200f, 34f);
 
-            itemCountText = CreateLabel(cardObj.transform, "Item_Count", "0 itens", RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleRight);
+            itemCountText = CreateLabel(cardObj.transform, "Item_Count", LocalizationService.Format("inv.count_many", "{0} itens", 0), RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleRight);
             PositionTopBox(itemCountText.rectTransform, cardW - 224f, -26f, 152f, 34f);
 
             CreateCloseButton(cardObj.transform, "Btn_Close", new Vector2(cardW - 60f, -24f), () => CloseInspector(true));
@@ -985,7 +1024,7 @@ namespace Canal420.UI
             listScroll.vertical = true;
             listScroll.scrollSensitivity = 26f;
 
-            emptyListText = CreateLabel(listBox.transform, "Empty_Hint", "Nenhum objeto.", RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleCenter);
+            emptyListText = CreateLabel(listBox.transform, "Empty_Hint", LocalizationService.Get("inv.empty_title", "Nenhum objeto."), RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleCenter);
             StretchFull(emptyListText.rectTransform, 20f, 20f, 20f, 20f);
 
             // Right 3D Stage + Borderless Item Details
@@ -1006,12 +1045,13 @@ namespace Canal420.UI
             if (previewRenderTexture != null) previewRawImage.texture = previewRenderTexture;
             StretchFull(previewRawImage.rectTransform, 2f, 2f, 2f, 2f);
 
-            Text dragHint = CreateLabel(previewBox.transform, "Drag_Hint", "Arrastar girar  ·  Scroll aproximar", RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleLeft);
-            PositionTopBox(dragHint.rectTransform, 18f, -(previewH - 42f), 360f, 28f);
+            dragHintText = CreateLabel(previewBox.transform, "Drag_Hint", LocalizationService.Get("inv.controls_hint", "Arrastar girar  ·  Scroll aproximar"), RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleLeft);
+            PositionTopBox(dragHintText.rectTransform, 18f, -(previewH - 42f), 360f, 28f);
 
             CreateSmallButton(previewBox.transform, "Btn_ZoomIn", "+", new Vector2(rightW - 178f, -(previewH - 44f)), new Vector2(34f, 30f), () => AdjustZoom(-0.14f));
             CreateSmallButton(previewBox.transform, "Btn_ZoomOut", "−", new Vector2(rightW - 138f, -(previewH - 44f)), new Vector2(34f, 30f), () => AdjustZoom(0.14f));
-            CreateSmallButton(previewBox.transform, "Btn_ResetView", "Resetar", new Vector2(rightW - 98f, -(previewH - 44f)), new Vector2(82f, 30f), ResetView);
+            Button resetBtn = CreateSmallButton(previewBox.transform, "Btn_ResetView", LocalizationService.Get("inv.reset", "Resetar"), new Vector2(rightW - 98f, -(previewH - 44f)), new Vector2(82f, 30f), ResetView);
+            resetViewBtnText = resetBtn.GetComponentInChildren<Text>();
 
             // Clean Details Area (separated by whitespace, no redundant box frame)
             float infoTopY = -96f - previewH - 22f;
@@ -1158,6 +1198,36 @@ namespace Canal420.UI
             rt.anchorMax = Vector2.one;
             rt.offsetMin = new Vector2(left, bottom);
             rt.offsetMax = new Vector2(-right, -top);
+        }
+
+        private void HandleLanguageChanged(string _)
+        {
+            if (headerTitleText != null)
+                headerTitleText.text = LocalizationService.Get("inv.title", "ITENS");
+            if (dragHintText != null)
+                dragHintText.text = LocalizationService.Get("inv.controls_hint", "Arrastar girar  ·  Scroll aproximar");
+            if (resetViewBtnText != null)
+                resetViewBtnText.text = LocalizationService.Get("inv.reset", "Resetar");
+            if (emptyListText != null)
+                emptyListText.text = LocalizationService.Get("inv.empty_title", "Nenhum objeto.");
+            if (itemCountText != null)
+            {
+                itemCountText.text = currentOwnedItems.Count == 1
+                    ? LocalizationService.Format("inv.count_one", "{0} item", currentOwnedItems.Count)
+                    : LocalizationService.Format("inv.count_many", "{0} itens", currentOwnedItems.Count);
+            }
+            if (currentOwnedItems.Count == 0)
+            {
+                ShowEmptyDetails();
+            }
+            else if (!string.IsNullOrEmpty(selectedItemId))
+            {
+                var def = currentOwnedItems.Find(d => d.id == selectedItemId);
+                if (def != null && detailBadgeText != null)
+                {
+                    detailBadgeText.text = LocalizationService.Format("hud.day_prefix", "DIA {0}", Mathf.Max(1, def.dayAcquired));
+                }
+            }
         }
     }
 }

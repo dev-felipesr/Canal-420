@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5c2a323a364574ff486e2e8558e48bb2, type: 3}
+  m_Name: Item_pilhas_controle
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.ItemDefinitionSO
+  itemId: pilhas_controle
+  displayName: Pilhas AA
+  subtitleHint: Par de pilhas alcalinas para o controle da TV.
+  inspectTargetName: Pilhas_AA_Visual
+  description: "Duas pilhas AA gastas na carca\xE7a, mas ainda com carga suficiente
+    para o controle remoto da sala."
+  isKeyItem: 1
+  dayAcquired: 1
+  inspectPreviewPrefab: {fileID: 0}

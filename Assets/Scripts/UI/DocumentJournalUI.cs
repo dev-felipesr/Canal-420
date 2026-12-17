@@ -8,6 +8,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Canal420.Audio;
 using Canal420.Core;
+using Canal420.Core.Persistence;
 using Canal420.Interaction;
 using Canal420.Player;
 using Canal420.Puzzles;
@@ -16,7 +17,7 @@ namespace Canal420.UI
 {
     public class DocumentJournalUI : MonoBehaviour
     {
-        public static DocumentJournalUI Instance { get; private set; }
+        public static DocumentJournalUI Instance { get; internal set; }
         public static bool SuppressAutoBootstrapForTests { get; set; }
 
         public static bool IsAnyOpen => Instance != null && Instance.isOpen;
@@ -74,33 +75,25 @@ namespace Canal420.UI
         private int selectedClueIndex = 0;
 
         private PlayerController cachedPlayer;
-        private bool savedCanMove = true;
-        private bool savedCanLook = true;
-        private bool savedCursorLocked = true;
-        private static bool sceneLoadedSubscribed = false;
         private static bool hasBootstrappedSceneHandle = false;
         private static SceneHandle lastBootstrappedSceneHandle;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AutoBootstrap()
-        {
-            if (!sceneLoadedSubscribed)
-            {
-                sceneLoadedSubscribed = true;
-                SceneManager.sceneLoaded += OnSceneLoaded;
-            }
+        internal string GetClueIdAtForTests(int index) => clues[index].id;
+        internal string GetClueDetailAtForTests(int index) => clues[index].detail;
+        internal void HandleTaskCompletedForClueForTests(string taskId) => HandleTaskCompletedForClue(taskId);
 
-            BootstrapForScene(SceneManager.GetActiveScene());
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+            SuppressAutoBootstrapForTests = false;
+            hasBootstrappedSceneHandle = false;
+            lastBootstrappedSceneHandle = default;
         }
 
-        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+        internal static void BootstrapForScene(Scene scene)
         {
-            BootstrapForScene(scene);
-        }
-
-        private static void BootstrapForScene(Scene scene)
-        {
-            if (!Application.isPlaying || Application.isBatchMode || SuppressAutoBootstrapForTests)
+            if (!Application.isPlaying || Application.isBatchMode || SuppressAutoBootstrapForTests || MainMenuUI.SuppressAutoBootstrapForTests)
                 return;
 
             if (DayManager.Instance == null)
@@ -167,7 +160,7 @@ namespace Canal420.UI
             if (isOpen)
             {
                 isOpen = false;
-                ObjectiveHUD.IsBlockingModalOpen = false;
+                ModalCoordinator.PopModal(ModalId.Journal, cachedPlayer, restoreControls: false);
             }
 
             if (Instance == this)
@@ -206,15 +199,17 @@ namespace Canal420.UI
 
         private void HandleHotkeyInput()
         {
-            Keyboard kb = Keyboard.current;
-            if (kb == null) return;
+            if (InputFacade.IsRebinding)
+                return;
 
+            Keyboard kb = Keyboard.current;
             if (isOpen)
             {
                 if (Time.frameCount <= openedAtFrame + 1)
                     return;
 
-                bool closePressed = kb.jKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame;
+                bool closePressed = InputFacade.WasPressedThisFrame(GameVerb.Journal) ||
+                                    (kb != null && kb.escapeKey.wasPressedThisFrame);
                 if (!closePressed && Mouse.current != null && Mouse.current.rightButton.wasPressedThisFrame)
                 {
                     closePressed = true;
@@ -230,14 +225,14 @@ namespace Canal420.UI
                     return;
                 }
 
-                if (kb.qKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame)
+                if (kb != null && (kb.qKey.wasPressedThisFrame || kb.eKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame))
                 {
                     SelectTab(activeTab == 0 ? 1 : 0);
                     return;
                 }
 
                 int listCount = activeTab == 0 ? documents.Count : clues.Count;
-                if (listCount > 1)
+                if (listCount > 1 && kb != null)
                 {
                     int delta = 0;
                     if (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame) delta = -1;
@@ -255,7 +250,7 @@ namespace Canal420.UI
                 return;
             }
 
-            if (!kb.jKey.wasPressedThisFrame)
+            if (!InputFacade.WasPressedThisFrame(GameVerb.Journal))
                 return;
 
             if (ObjectiveHUD.WasModalClosedRecently(2)) return;
@@ -295,6 +290,11 @@ namespace Canal420.UI
                 selectedDocIndex = documents.Count - 1;
                 RefreshListAndReader();
             }
+
+            if (Application.isPlaying && (Canal420.Core.Persistence.SaveStorageService.IsUsingTestSaveRoot || !Application.isBatchMode) && MainMenuUI.HasSavedDayCheckpoint())
+            {
+                MainMenuUI.PersistCurrentProgressToSlot();
+            }
         }
 
         public void RecordClue(string id, string title, string detail)
@@ -316,6 +316,10 @@ namespace Canal420.UI
                     {
                         RefreshListAndReader();
                     }
+                    if (Application.isPlaying && (Canal420.Core.Persistence.SaveStorageService.IsUsingTestSaveRoot || !Application.isBatchMode) && MainMenuUI.HasSavedDayCheckpoint())
+                    {
+                        MainMenuUI.PersistCurrentProgressToSlot();
+                    }
                     return;
                 }
             }
@@ -331,6 +335,149 @@ namespace Canal420.UI
             if (isOpen && activeTab == 1)
             {
                 selectedClueIndex = clues.Count - 1;
+                RefreshListAndReader();
+            }
+
+            if (Application.isPlaying && (Canal420.Core.Persistence.SaveStorageService.IsUsingTestSaveRoot || !Application.isBatchMode) && MainMenuUI.HasSavedDayCheckpoint())
+            {
+                MainMenuUI.PersistCurrentProgressToSlot();
+            }
+        }
+
+        public List<SavedDocumentRecord> ExportDocumentRecords()
+        {
+            var list = new List<SavedDocumentRecord>(documents.Count);
+            for (int i = 0; i < documents.Count; i++)
+            {
+                RecordedDocumentEntry d = documents[i];
+                list.Add(new SavedDocumentRecord
+                {
+                    title = d.title,
+                    body = d.body,
+                    style = (int)d.style,
+                    dayDiscovered = d.dayDiscovered
+                });
+            }
+            return list;
+        }
+
+        public List<SavedClueRecord> ExportClueRecords()
+        {
+            var list = new List<SavedClueRecord>(clues.Count);
+            for (int i = 0; i < clues.Count; i++)
+            {
+                RecordedClueEntry c = clues[i];
+                list.Add(new SavedClueRecord
+                {
+                    id = c.id,
+                    title = c.title,
+                    detail = c.detail,
+                    dayDiscovered = c.dayDiscovered
+                });
+            }
+            return list;
+        }
+
+        public List<string> ExportDiscoveredDocumentIds()
+        {
+            var list = new List<string>(documents.Count);
+            for (int i = 0; i < documents.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(documents[i].normalizedKey))
+                    list.Add(documents[i].normalizedKey);
+            }
+            return list;
+        }
+
+        public List<string> ExportDiscoveredClueIds()
+        {
+            var list = new List<string>(clues.Count);
+            for (int i = 0; i < clues.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(clues[i].id))
+                    list.Add(clues[i].id);
+            }
+            return list;
+        }
+
+        public void HydrateFromSave(SaveSlotData slot)
+        {
+            documents.Clear();
+            clues.Clear();
+            selectedDocIndex = 0;
+            selectedClueIndex = 0;
+
+            if (slot != null)
+            {
+                if (slot.journalDocuments != null)
+                {
+                    for (int i = 0; i < slot.journalDocuments.Count; i++)
+                    {
+                        SavedDocumentRecord rec = slot.journalDocuments[i];
+                        if (rec == null || (string.IsNullOrWhiteSpace(rec.title) && string.IsNullOrWhiteSpace(rec.body)))
+                            continue;
+
+                        string safeTitle = string.IsNullOrWhiteSpace(rec.title) ? "Documento sem título" : rec.title.Trim();
+                        string key = safeTitle.ToLowerInvariant();
+                        bool dup = false;
+                        for (int j = 0; j < documents.Count; j++)
+                        {
+                            if (documents[j].normalizedKey == key)
+                            {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (dup) continue;
+
+                        DocumentStyle style = Enum.IsDefined(typeof(DocumentStyle), rec.style)
+                            ? (DocumentStyle)rec.style
+                            : DocumentStyle.HandwrittenNote;
+
+                        documents.Add(new RecordedDocumentEntry
+                        {
+                            normalizedKey = key,
+                            title = safeTitle,
+                            body = rec.body ?? string.Empty,
+                            style = style,
+                            dayDiscovered = Mathf.Max(1, rec.dayDiscovered)
+                        });
+                    }
+                }
+
+                if (slot.journalClues != null)
+                {
+                    for (int i = 0; i < slot.journalClues.Count; i++)
+                    {
+                        SavedClueRecord rec = slot.journalClues[i];
+                        if (rec == null || string.IsNullOrWhiteSpace(rec.id) || string.IsNullOrWhiteSpace(rec.title))
+                            continue;
+
+                        string normId = rec.id.Trim().ToLowerInvariant();
+                        bool dup = false;
+                        for (int j = 0; j < clues.Count; j++)
+                        {
+                            if (clues[j].id == normId)
+                            {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (dup) continue;
+
+                        clues.Add(new RecordedClueEntry
+                        {
+                            id = normId,
+                            title = rec.title.Trim(),
+                            detail = rec.detail ?? string.Empty,
+                            dayDiscovered = Mathf.Max(1, rec.dayDiscovered)
+                        });
+                    }
+                }
+            }
+
+            if (isOpen)
+            {
                 RefreshListAndReader();
             }
         }
@@ -455,23 +602,10 @@ namespace Canal420.UI
             EnsureEventSystemExists();
             BuildUIIfNeeded();
 
-            cachedPlayer = FindAnyObjectByType<PlayerController>();
-            if (cachedPlayer != null)
-            {
-                savedCanMove = cachedPlayer.CanMove;
-                savedCanLook = cachedPlayer.CanLook;
-                savedCursorLocked = cachedPlayer.IsCursorLocked;
-                cachedPlayer.SetControlsEnabled(false, false, false);
-            }
-            else
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-
+            cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             isOpen = true;
             openedAtFrame = Time.frameCount;
-            ObjectiveHUD.IsBlockingModalOpen = true;
+            ModalCoordinator.PushModal(ModalId.Journal, cachedPlayer);
 
             if (activeTab == 0 && documents.Count == 0 && clues.Count > 0)
             {
@@ -496,31 +630,19 @@ namespace Canal420.UI
                 return;
 
             isOpen = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
-            ObjectiveHUD.NotifyModalClosedThisFrame();
 
             if (modalOverlayObj != null) modalOverlayObj.SetActive(false);
             if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
 
-            if (InteractionSystem.Instance != null)
-            {
-                InteractionSystem.Instance.SuppressInteractionBriefly(0.24f);
-            }
+            if (cachedPlayer == null) cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
+            ModalCoordinator.PopModal(
+                ModalId.Journal,
+                cachedPlayer,
+                restoreControls: restorePlayerControls,
+                suppressInteractionSeconds: 0.24f);
 
             if (restorePlayerControls)
             {
-                if (cachedPlayer == null) cachedPlayer = FindAnyObjectByType<PlayerController>();
-                if (cachedPlayer != null)
-                {
-                    bool allowMove = savedCanMove && !cachedPlayer.IsRestrictedLook;
-                    cachedPlayer.SetControlsEnabled(allowMove, savedCanLook, savedCursorLocked || savedCanLook);
-                }
-                else
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    Cursor.visible = false;
-                }
-
                 if (Canal420AudioManager.Instance != null)
                 {
                     Canal420AudioManager.Instance.PlayMenuClick(0.26f, 0.90f);
@@ -587,10 +709,12 @@ namespace Canal420.UI
                 {
                     if (emptyListText != null)
                     {
-                        emptyListText.text = "Nenhum documento lido.";
+                        emptyListText.text = LocalizationService.Get("journal.empty_docs_list", "Nenhum documento lido.");
                         emptyListText.gameObject.SetActive(true);
                     }
-                    ShowEmptyReader("DOCUMENTOS", "Papéis, bilhetes e recortes encontrados pela casa aparecerão aqui.");
+                    ShowEmptyReader(
+                        LocalizationService.Get("journal.empty_docs_stamp", "DOCUMENTOS"),
+                        LocalizationService.Get("journal.empty_docs_body", "Papéis, bilhetes e recortes encontrados pela casa aparecerão aqui."));
                     return;
                 }
 
@@ -622,10 +746,12 @@ namespace Canal420.UI
                 {
                     if (emptyListText != null)
                     {
-                        emptyListText.text = "Nenhum registro ainda.";
+                        emptyListText.text = LocalizationService.Get("journal.empty_clues_list", "Nenhum registro ainda.");
                         emptyListText.gameObject.SetActive(true);
                     }
-                    ShowEmptyReader("REGISTROS", "Datas, horários e observações relevantes aparecerão aqui.");
+                    ShowEmptyReader(
+                        LocalizationService.Get("journal.empty_clues_stamp", "REGISTROS"),
+                        LocalizationService.Get("journal.empty_clues_body", "Datas, horários e observações relevantes aparecerão aqui."));
                     return;
                 }
 
@@ -671,7 +797,7 @@ namespace Canal420.UI
             if (readerRuleImage != null) readerRuleImage.color = RetroUIStyle.DividerLine;
             if (readerStampText != null)
             {
-                readerStampText.text = $"DIA {entry.dayDiscovered}";
+                readerStampText.text = LocalizationService.Format("hud.day_prefix", "DIA {0}", entry.dayDiscovered);
                 readerStampText.color = RetroUIStyle.AmberHighlight;
             }
             if (readerTitleText != null)
@@ -700,7 +826,9 @@ namespace Canal420.UI
             }
             if (readerTitleText != null)
             {
-                readerTitleText.text = "Sem registros";
+                readerTitleText.text = LocalizationService.Get(
+                    activeTab == 0 ? "journal.empty_docs_title" : "journal.empty_clues_title",
+                    "Sem registros");
                 readerTitleText.color = RetroUIStyle.MutedSlateText;
             }
             if (readerBodyText != null)
@@ -724,25 +852,25 @@ namespace Canal420.UI
                 case DocumentStyle.HandwrittenNote:
                     readerSheetImage.color = new Color(0.89f, 0.86f, 0.77f, 0.99f);
                     if (readerRuleImage != null) readerRuleImage.color = new Color(0.36f, 0.30f, 0.24f, 0.38f);
-                    if (readerStampText != null) readerStampText.text = "ANOTAÇÃO PESSOAL";
+                    if (readerStampText != null) readerStampText.text = LocalizationService.Get("doc.stamp.note", "ANOTAÇÃO PESSOAL");
                     if (readerBodyText != null) readerBodyText.fontStyle = FontStyle.Italic;
                     break;
                 case DocumentStyle.CorporateMemo:
                     readerSheetImage.color = new Color(0.92f, 0.93f, 0.94f, 0.99f);
                     if (readerRuleImage != null) readerRuleImage.color = new Color(0.18f, 0.24f, 0.32f, 0.55f);
-                    if (readerStampText != null) readerStampText.text = "COMUNICAÇÃO INTERNA";
+                    if (readerStampText != null) readerStampText.text = LocalizationService.Get("doc.stamp.memo", "COMUNICAÇÃO INTERNA");
                     if (readerBodyText != null) readerBodyText.fontStyle = FontStyle.Normal;
                     break;
                 case DocumentStyle.MedicalPrescription:
                     readerSheetImage.color = new Color(0.90f, 0.94f, 0.93f, 0.99f);
                     if (readerRuleImage != null) readerRuleImage.color = new Color(0.58f, 0.16f, 0.16f, 0.55f);
-                    if (readerStampText != null) readerStampText.text = "RECEITUÁRIO DE CONTROLE ESPECIAL";
+                    if (readerStampText != null) readerStampText.text = LocalizationService.Get("doc.stamp.prescription", "RECEITUÁRIO DE CONTROLE ESPECIAL");
                     if (readerBodyText != null) readerBodyText.fontStyle = FontStyle.Normal;
                     break;
                 case DocumentStyle.NewspaperClipping:
                     readerSheetImage.color = new Color(0.82f, 0.80f, 0.75f, 0.99f);
                     if (readerRuleImage != null) readerRuleImage.color = new Color(0.15f, 0.15f, 0.15f, 0.65f);
-                    if (readerStampText != null) readerStampText.text = "RECORTE DE JORNAL";
+                    if (readerStampText != null) readerStampText.text = LocalizationService.Get("doc.stamp.newspaper", "RECORTE DE JORNAL");
                     if (readerBodyText != null) readerBodyText.fontStyle = FontStyle.Normal;
                     break;
             }
@@ -802,11 +930,11 @@ namespace Canal420.UI
             swallow.navigation = new Navigation { mode = Navigation.Mode.None };
 
             // Clean Editorial Top Bar
-            Text headerTxt = CreateLabel(cardObj.transform, "Header_Title", "ANOTAÇÕES", RetroUIStyle.TypeHeading, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
+            Text headerTxt = CreateLabel(cardObj.transform, "Header_Title", LocalizationService.Get("journal.title", "ANOTAÇÕES"), RetroUIStyle.TypeHeading, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
             PositionTopBox(headerTxt.rectTransform, pad, -26f, 220f, 34f);
 
-            CreateTabButton(cardObj.transform, "Btn_Tab_Docs", "Documentos (0)", new Vector2(268f, -24f), new Vector2(180f, 38f), () => SelectTab(0), out tabDocsBtn, out tabDocsAccent, out tabDocsText);
-            CreateTabButton(cardObj.transform, "Btn_Tab_Clues", "Registros (0)", new Vector2(458f, -24f), new Vector2(168f, 38f), () => SelectTab(1), out tabCluesBtn, out tabCluesAccent, out tabCluesText);
+            CreateTabButton(cardObj.transform, "Btn_Tab_Docs", LocalizationService.Format("journal.tab_docs", "Documentos ({0})", 0), new Vector2(268f, -24f), new Vector2(180f, 38f), () => SelectTab(0), out tabDocsBtn, out tabDocsAccent, out tabDocsText);
+            CreateTabButton(cardObj.transform, "Btn_Tab_Clues", LocalizationService.Format("journal.tab_clues", "Registros ({0})", 0), new Vector2(458f, -24f), new Vector2(168f, 38f), () => SelectTab(1), out tabCluesBtn, out tabCluesAccent, out tabCluesText);
 
             CreateCloseButton(cardObj.transform, "Btn_Close", new Vector2(cardW - 60f, -24f), () => CloseJournal(true));
 

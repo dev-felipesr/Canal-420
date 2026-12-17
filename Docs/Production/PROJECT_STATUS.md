@@ -4,7 +4,7 @@
 - **Audit Baseline ID:** `C420-AUDIT-20261216-5c74d55`
 - **Snapshot Date:** `2026-12-16`
 - **Repository Revision:** Branch `experimental/nova-versao`, HEAD `5c74d559cd114b2fb3ccd074c4dd9654192c2771` (`main` intact at `a585949`)
-- **Current Governance Stage:** **Stage 1 + Stage 1.5 Instruction Hardening — Complete (Verdict: `READY WITH CONDITIONS`; Stage 2 NOT Approved / NOT Started — `0 / 26` blocks executed, all `Pending`)**
+- **Current Governance Stage:** **Stage 1 Complete + Stage 2 Phase 2 Complete (`B0-01`..`B2-04` `Done`, `B2-05` `Verified` awaiting non-author review — see [RESTRUCTURING_PROGRESS.md](RESTRUCTURING_PROGRESS.md); immutable Stage 1 audit snapshot preserved below)**
 
 > **Dashboard Epistemic Rule:** This document strictly separates three states:
 > - **`Verified`:** Empirically confirmed via execution, cryptographic manifest, YAML extraction, or direct test run at `C420-AUDIT-20261216-5c74d55`.
@@ -118,7 +118,7 @@
 | Risk ID | Severity | Description & Trigger | Current Status | Planned Mitigation & Owner Block |
 |---|---|---|---|---|
 | `RSK-01` | **P0 (Critical)** | `[InitializeOnLoad]` / `EnteredEditMode` hook silently wipes manual edits & saves `SampleScene.unity` if any of ~25 sentinels trips (`GRAYBOX-001`/`002`). | `Active` | Require separate owner authorization + `PDR-P05`, verified Editor/scene identity, durable non-volatile recovery point + isolated restore check; disarm to opt-in warning + unsafe-regeneration blocker (`B0-01`). |
-| `RSK-02` | **P0 (Critical)** | `PlayerPrefs`-only save (`1..3` clamp, OS Registry/plist) prevents Steam Auto-Cloud, wipes `[J]` Journal on `Continue`, and blocks Days 5–12 (`BUILD-002`). | `Active` | Atomic versioned JSON `SaveStorageService` + `DayDefinitionSO` + `CANAL420_DEMO` SKU (`B2-04`, `PDR-P01`/`PDR-P04`/`PDR-P12`). |
+| `RSK-02` | **P0 (Critical)** | `PlayerPrefs`-only save (`1..3` clamp, OS Registry/plist) prevents Steam Auto-Cloud, wipes `[J]` Journal on `Continue`, and blocks Days 5–12 (`BUILD-002`). | `Mitigated in B2-04 (Verified)` | Atomic versioned JSON `SaveStorageService` + 5-SO 12-day schema + `CampaignSkuRules` (`CANAL420_DEMO`) implemented & verified (`B2-04`, `PDR-P01`/`PDR-P04`/`PDR-P12`). |
 | `RSK-03` | **P1 (High)** | Moving any of `DayManager`'s 53 `[SerializeField]` fields onto extracted controllers clears `SampleScene.unity` YAML links if builder isn't rebuilt atomically (`ARCH-001`). | `Active` | Preserve authored state + run isolated before/after diff, update `Canal420GreyboxBuilder.cs` + rebuild + `ValidateAllBatch` atomically (`B2-01`/`B2-02`, `PDR-P07`). |
 | `RSK-04` | **P1 (High)** | Relocating folders into `Assets/_Project/` before centralizing path sites across all `11` scripts (`141` unique per-asset triples / `162` non-comment sites) silently disables `Canal420ProcessGameScene:26` & `KenomaLogoTexturePostprocessor:7497` (`HYGIENE-006`). | `Active` | Mandatory Batch 0 (Runtime-visible `Assets/Scripts/Core/Canal420AssetPaths.cs`); defer optional Batches 1–7 while manifest discrepancies remain or until `PDR-P08` is approved (`B1-02`). |
 | `RSK-05` | **P1 (High)** | Unverified standalone `.exe`/`.app` builds risk `Shader.Find("URP/Particles/Unlit")` stripping (`BUILD-001`) and PlayMode Static Batching window frost corruption (`LIGHT-001`). | `Active` | Serialize particle shader refs + `"DisableBatching"="True"` (`B1-03`) + smoke builds (`B5-01`/`B6-02`). |

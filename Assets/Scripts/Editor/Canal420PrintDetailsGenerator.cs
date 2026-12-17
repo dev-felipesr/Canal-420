@@ -5,6 +5,7 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Canal420.Core;
 
 namespace Canal420.EditorTools
 {
@@ -28,11 +29,6 @@ namespace Canal420.EditorTools
         public Material sugarJarLabel;
         public Material matchboxCover;
         public Material shampooLabel;
-        public Material clockDigit2;
-        public Material clockDigit3;
-        public Material clockDigit4;
-        public Material clockDigit0;
-        public Material clockColon;
         public Material analogClockDial;
         public Material memoTavares;
         public Material agendaMargaret;
@@ -40,7 +36,6 @@ namespace Canal420.EditorTools
         public Material fridgeList;
         public Material fridgeBillNotice;
         public Material newspaper1994;
-        public Material mailEnvelope;
         public Material santosBay, santosPort;
         public Material childDrawingHouse;
         public Material childDrawingFamily;
@@ -50,7 +45,6 @@ namespace Canal420.EditorTools
         public Material frameCorrupted2;
         public Material frameMargaretNormal;
         public Material frameMargaretCorrupted;
-        public Material agedVanityMirror;
         public Material clearGlass;
         public Material frostedGlass;
         public Mesh labelCylinderSleeveMesh;
@@ -58,10 +52,10 @@ namespace Canal420.EditorTools
 
     internal static class Canal420PrintDetailsGenerator
     {
-        public const string TexturesFolder = "Assets/Textures/Generated/Details";
-        private const string MaterialsFolder = "Assets/Materials/Greybox";
-        private const string DetailMaterialsFolder = "Assets/Materials/Greybox/Details";
-        private const string MeshesFolder = "Assets/Meshes/Greybox";
+        public const string TexturesFolder = Canal420AssetPaths.DetailTexturesFolder;
+        private const string MaterialsFolder = Canal420AssetPaths.GreyboxMaterialsFolder;
+        private const string DetailMaterialsFolder = Canal420AssetPaths.DetailMaterialsFolder;
+        private const string MeshesFolder = Canal420AssetPaths.GreyboxMeshesFolder;
 
         private static readonly Color32 PaperCream = ClampCol(222, 217, 204);
         private static readonly Color32 PaperAged = ClampCol(214, 206, 184);
@@ -120,11 +114,6 @@ namespace Canal420.EditorTools
             Texture2D texMatches = SavePng("Tex_Caixa_Fosforos", BuildMatchboxTexture());
             Texture2D texShampoo = SavePng("Tex_Rotulo_Shampoo", BuildCylinderLabel("SHAMPOO SUAVE", "USO DIARIO 350ML", TealMuted90s, PaperWhiteCrisp, InkBlack));
 
-            Texture2D texClk2 = SavePng("Tex_Relogio_Digito_2", BuildSevenSegmentTexture('2'));
-            Texture2D texClk3 = SavePng("Tex_Relogio_Digito_3", BuildSevenSegmentTexture('3'));
-            Texture2D texClk4 = SavePng("Tex_Relogio_Digito_4", BuildSevenSegmentTexture('4'));
-            Texture2D texClk0 = SavePng("Tex_Relogio_Digito_0", BuildSevenSegmentTexture('0'));
-            Texture2D texClkCol = SavePng("Tex_Relogio_Colon", BuildSevenSegmentTexture(':'));
             Texture2D texAnalogDial = SavePng("Tex_Mostrador_Relogio_Analogico", BuildAnalogClockDialTexture());
 
             Texture2D texMemo = SavePng("Tex_Memorando_Tavares", BuildCorporateMemoTexture());
@@ -133,7 +122,6 @@ namespace Canal420.EditorTools
             Texture2D texList = SavePng("Tex_Lista_Geladeira", BuildFridgeListTexture());
             Texture2D texBill = SavePng("Tex_Aviso_Conta", BuildFridgeBillTexture());
             Texture2D texNews = SavePng("Tex_Jornal_Baixada_1994", BuildNewspaperTexture());
-            Texture2D texEnv = SavePng("Tex_Envelope_Carta", BuildEnvelopeTexture());
             Texture2D bay = SavePng("Tex_Gravura_Baia", BuildSantosPrint(false));
             Texture2D port = SavePng("Tex_Gravura_Porto", BuildSantosPrint(true));
             Texture2D texHouse = SavePng("Tex_Desenho_Casa", BuildChildHouseDrawing());
@@ -145,7 +133,6 @@ namespace Canal420.EditorTools
             Texture2D texDist2 = SavePng("Tex_Quadro_Distorcido_2", BuildBeachLandscapeArt(corrupted: true));
             Texture2D texMargNorm = SavePng("Tex_Quadro_Margaret_Normal", BuildMargaretPortraitArt(corrupted: false));
             Texture2D texMargCorr = SavePng("Tex_Quadro_Margaret_Corrupted", BuildMargaretPortraitArt(corrupted: true));
-            Texture2D texAgedMirror = SavePng("Tex_Espelho_Envelhecido", BuildAgedVanityMirrorBacking());
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
@@ -169,11 +156,6 @@ namespace Canal420.EditorTools
                 sugarJarLabel = CreatePrintedMat(urpLit, "M_Print_Rotulo_Pote_Acucar", texSugar, 0.30f),
                 matchboxCover = CreatePrintedMat(urpLit, "M_Print_Caixa_Fosforos", texMatches, 0.16f),
                 shampooLabel = CreatePrintedMat(urpLit, "M_Print_Rotulo_Shampoo", texShampoo, 0.38f),
-                clockDigit2 = CreateEmissiveClockMat(urpLit, "M_Print_Clock_Digit_2", texClk2),
-                clockDigit3 = CreateEmissiveClockMat(urpLit, "M_Print_Clock_Digit_3", texClk3),
-                clockDigit4 = CreateEmissiveClockMat(urpLit, "M_Print_Clock_Digit_4", texClk4),
-                clockDigit0 = CreateEmissiveClockMat(urpLit, "M_Print_Clock_Digit_0", texClk0),
-                clockColon = CreateEmissiveClockMat(urpLit, "M_Print_Clock_Colon", texClkCol),
                 analogClockDial = CreatePrintedMat(urpLit, "M_Print_Mostrador_Relogio", texAnalogDial, 0.22f),
                 memoTavares = CreatePrintedMat(urpLit, "M_Print_Memorando_Tavares", texMemo, 0.10f),
                 agendaMargaret = CreatePrintedMat(urpLit, "M_Print_Agenda_Margaret", texAgenda, 0.10f),
@@ -181,7 +163,6 @@ namespace Canal420.EditorTools
                 fridgeList = CreatePrintedMat(urpLit, "M_Print_Lista_Geladeira", texList, 0.12f),
                 fridgeBillNotice = CreatePrintedMat(urpLit, "M_Print_Aviso_Conta", texBill, 0.12f),
                 newspaper1994 = CreatePrintedMat(urpLit, "M_Print_Jornal_Baixada", texNews, 0.08f),
-                mailEnvelope = CreatePrintedMat(urpLit, "M_Print_Envelope", texEnv, 0.12f),
                 santosBay = CreatePrintedMat(urpLit, "M_Print_Baia", bay, 0.09f),
                 santosPort = CreatePrintedMat(urpLit, "M_Print_Porto", port, 0.09f),
                 childDrawingHouse = CreatePrintedMat(urpLit, "M_Print_Desenho_Casa", texHouse, 0.08f),
@@ -192,7 +173,6 @@ namespace Canal420.EditorTools
                 frameCorrupted2 = CreatePrintedMat(urpLit, "M_Art_Quadro_Distorcido_2", texDist2, 0.30f),
                 frameMargaretNormal = CreatePrintedMat(urpLit, "M_Art_Quadro_Margaret_Normal", texMargNorm, 0.24f),
                 frameMargaretCorrupted = CreatePrintedMat(urpLit, "M_Art_Quadro_Margaret_Corrupted", texMargCorr, 0.30f),
-                agedVanityMirror = CreatePrintedMat(urpLit, "M_Print_Espelho_Envelhecido", texAgedMirror, 0.78f, metallic: 0.38f),
                 clearGlass = CreateTransparentGlassMat(urpLit, "M_Clear_Glass", new Color(0.84f, 0.90f, 0.92f, 0.22f), smoothness: 0.90f, metallic: 0.05f),
                 frostedGlass = CreateTransparentGlassMat(urpLit, "M_Frosted_Glass", new Color(0.86f, 0.89f, 0.90f, 0.45f), smoothness: 0.55f, metallic: 0.0f),
                 labelCylinderSleeveMesh = GetOrCreateLabelCylinderSleeveMesh()
@@ -201,22 +181,9 @@ namespace Canal420.EditorTools
 
         private static void EnsureFolders()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Textures"))
-                AssetDatabase.CreateFolder("Assets", "Textures");
-            if (!AssetDatabase.IsValidFolder("Assets/Textures/Generated"))
-                AssetDatabase.CreateFolder("Assets/Textures", "Generated");
-            if (!AssetDatabase.IsValidFolder(TexturesFolder))
-                AssetDatabase.CreateFolder("Assets/Textures/Generated", "Details");
-            if (!AssetDatabase.IsValidFolder("Assets/Materials"))
-                AssetDatabase.CreateFolder("Assets", "Materials");
-            if (!AssetDatabase.IsValidFolder(MaterialsFolder))
-                AssetDatabase.CreateFolder("Assets/Materials", "Greybox");
-            if (!AssetDatabase.IsValidFolder(DetailMaterialsFolder))
-                AssetDatabase.CreateFolder(MaterialsFolder, "Details");
-            if (!AssetDatabase.IsValidFolder("Assets/Meshes"))
-                AssetDatabase.CreateFolder("Assets", "Meshes");
-            if (!AssetDatabase.IsValidFolder(MeshesFolder))
-                AssetDatabase.CreateFolder("Assets/Meshes", "Greybox");
+            Canal420AssetPaths.EnsureFolderExists(TexturesFolder);
+            Canal420AssetPaths.EnsureFolderExists(DetailMaterialsFolder);
+            Canal420AssetPaths.EnsureFolderExists(MeshesFolder);
         }
 
         private static Texture2D SavePng(string fileName, PixelCanvas canvas)
@@ -234,15 +201,18 @@ namespace Canal420.EditorTools
             TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
             if (importer != null)
             {
+                bool wantMips = Mathf.IsPowerOfTwo(canvas.Width) && Mathf.IsPowerOfTwo(canvas.Height);
                 bool dirty = false;
                 if (importer.textureType != TextureImporterType.Default) { importer.textureType = TextureImporterType.Default; dirty = true; }
                 if (!importer.sRGBTexture) { importer.sRGBTexture = true; dirty = true; }
                 if (importer.alphaSource != TextureImporterAlphaSource.None) { importer.alphaSource = TextureImporterAlphaSource.None; dirty = true; }
-                if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; dirty = true; }
+                if (importer.mipmapEnabled != wantMips) { importer.mipmapEnabled = wantMips; dirty = true; }
                 if (importer.filterMode != FilterMode.Bilinear) { importer.filterMode = FilterMode.Bilinear; dirty = true; }
+                if (importer.anisoLevel != 4) { importer.anisoLevel = 4; dirty = true; }
                 if (importer.wrapMode != TextureWrapMode.Clamp) { importer.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+                if (importer.npotScale != TextureImporterNPOTScale.None) { importer.npotScale = TextureImporterNPOTScale.None; dirty = true; }
                 if (importer.maxTextureSize != 1024) { importer.maxTextureSize = 1024; dirty = true; }
-                if (importer.textureCompression != TextureImporterCompression.Uncompressed) { importer.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+                if (importer.textureCompression != TextureImporterCompression.CompressedHQ) { importer.textureCompression = TextureImporterCompression.CompressedHQ; dirty = true; }
                 if (dirty) importer.SaveAndReimport();
             }
 
@@ -285,40 +255,6 @@ namespace Canal420.EditorTools
             if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
-            mat.enableInstancing = true;
-
-            EditorUtility.SetDirty(mat);
-            return mat;
-        }
-
-        private static Material CreateEmissiveClockMat(Shader shader, string matName, Texture2D digitTex)
-        {
-            string path = $"{DetailMaterialsFolder}/{matName}.mat";
-            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (mat == null)
-            {
-                mat = new Material(shader) { name = matName };
-                AssetDatabase.CreateAsset(mat, path);
-            }
-
-            mat.shader = shader;
-            mat.DisableKeyword("_NORMALMAP");
-            mat.DisableKeyword("_METALLICSPECGLOSSMAP");
-            mat.DisableKeyword("_OCCLUSIONMAP");
-            mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            mat.EnableKeyword("_EMISSION");
-            mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-
-            Color ledRed = new Color(0.86f, 0.48f, 0.48f, 1f);
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 0f);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", ledRed);
-            else mat.color = ledRed;
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", digitTex);
-            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", digitTex);
-            if (mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", digitTex);
-            if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", ledRed * 1.25f);
-            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.35f);
-            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
             mat.enableInstancing = true;
 
             EditorUtility.SetDirty(mat);
@@ -746,44 +682,6 @@ namespace Canal420.EditorTools
             return c;
         }
 
-        private static PixelCanvas BuildSevenSegmentTexture(char ch)
-        {
-            int w = (ch == ':') ? 48 : 96;
-            int h = 160;
-            var c = new PixelCanvas(w, h, new Color32(10, 10, 12, 255));
-            Color32 on = new Color32(240, 236, 236, 255);
-
-            if (ch == ':')
-            {
-                c.FillRect(16, 46, 16, 16, on);
-                c.FillRect(16, 98, 16, 16, on);
-                return c;
-            }
-
-            // Segmentos A(topo), B(sup dir), C(inf dir), D(base), E(inf esq), F(sup esq), G(meio)
-            bool a = ch == '2' || ch == '3' || ch == '0';
-            bool b = ch == '2' || ch == '3' || ch == '4' || ch == '0';
-            bool segC = ch == '3' || ch == '4' || ch == '0';
-            bool d = ch == '2' || ch == '3' || ch == '0';
-            bool e = ch == '2' || ch == '0';
-            bool f = ch == '4' || ch == '0';
-            bool g = ch == '2' || ch == '3' || ch == '4';
-
-            int pad = 14;
-            int thick = 14;
-            int midY = h / 2 - thick / 2;
-
-            if (a) c.FillRect(pad + 6, pad, w - 2 * pad - 12, thick, on);
-            if (g) c.FillRect(pad + 6, midY, w - 2 * pad - 12, thick, on);
-            if (d) c.FillRect(pad + 6, h - pad - thick, w - 2 * pad - 12, thick, on);
-            if (f) c.FillRect(pad, pad + 6, thick, midY - pad - 4, on);
-            if (b) c.FillRect(w - pad - thick, pad + 6, thick, midY - pad - 4, on);
-            if (e) c.FillRect(pad, midY + 8, thick, h - pad - midY - 14, on);
-            if (segC) c.FillRect(w - pad - thick, midY + 8, thick, h - pad - midY - 14, on);
-
-            return c;
-        }
-
         private static PixelCanvas BuildAnalogClockDialTexture()
         {
             const int size = 512;
@@ -1177,27 +1075,6 @@ namespace Canal420.EditorTools
                     x += wordW + rng.Next(4, 9);
                 }
             }
-        }
-
-        private static PixelCanvas BuildEnvelopeTexture()
-        {
-            var c = new PixelCanvas(512, 256, PaperCream);
-            c.DrawRectOutline(8, 8, 496, 240, 3, InkSoft);
-            // Selo no canto superior direito
-            c.DrawRectOutline(418, 24, 64, 72, 3, BlueMuted90s);
-            c.FillRect(426, 32, 48, 56, BlueMuted90s);
-            c.DrawCenteredText(450, 52, "95", 2, PaperWhiteCrisp);
-
-            // Endereço
-            c.DrawText(44, 112, "CIAN NABS", 3, InkDark);
-            c.DrawText(44, 148, "RUA DAS ACACIAS, 420", 2, InkSoft);
-            c.FillRect(44, 180, 210, 4, InkSoft);
-
-            // Carimbo vermelho pequeno
-            c.DrawRectOutline(310, 174, 166, 46, 3, RedMuted90s);
-            c.DrawCenteredText(393, 189, "VENCIDO", 2, RedMuted90s);
-            c.ApplyDirtyPaperPatina(seed: 8306, grainAmount: 0.055f, edgeGrime: 0.20f, foldYNorm: -1f);
-            return c;
         }
 
         // Gravuras em duas tintas sobre papel envelhecido. Coordenadas em pixels a partir do topo.
@@ -2300,58 +2177,6 @@ namespace Canal420.EditorTools
         // =====================================================================
         // PIXEL CANVAS + POLÍGONOS + GIZ DE CERA + PATINA SUJA + FONTE 5x7
         // =====================================================================
-
-        private static PixelCanvas BuildAgedVanityMirrorBacking()
-        {
-            const int w = 256;
-            const int h = 256;
-            var c = new PixelCanvas(w, h, ClampCol(46, 50, 52));
-
-            // Muted pewter-silver vertical reflection gradient simulating a dim bedroom across from the vanity
-            c.FillGradientRect(0, 0, w, h, ClampCol(78, 82, 84), ClampCol(34, 36, 38));
-
-            // Subtle diagonal specular haze band typical of aged 1990s coastal dressing mirrors
-            c.FillPolygon(new[]
-            {
-                new Vector2(22f, 0f),
-                new Vector2(104f, 0f),
-                new Vector2(214f, h),
-                new Vector2(138f, h)
-            }, ClampCol(118, 122, 120), 0.16f);
-            c.FillPolygon(new[]
-            {
-                new Vector2(126f, 0f),
-                new Vector2(154f, 0f),
-                new Vector2(246f, h),
-                new Vector2(222f, h)
-            }, ClampCol(132, 134, 130), 0.11f);
-
-            // Faint warm lower-right tint echoing Margaret's bedside lamp across the room
-            c.FillRadialBlob(w * 0.78f, h * 0.62f, w * 0.42f, h * 0.48f, ClampCol(124, 108, 92), 0.18f, 1.9f);
-
-            // Coastal Santos humidity silver-backing foxing (dark desilvered spots creeping from borders & lower corners)
-            var rng = new System.Random(19940910);
-            for (int i = 0; i < 42; i++)
-            {
-                int side = i % 4;
-                float fx, fy;
-                if (side == 0) { fx = rng.Next(4, w - 4); fy = rng.Next(h - 46, h - 2); }
-                else if (side == 1) { fx = rng.Next(2, 34); fy = rng.Next(8, h - 8); }
-                else if (side == 2) { fx = rng.Next(w - 34, w - 2); fy = rng.Next(8, h - 8); }
-                else { fx = rng.Next(8, w - 8); fy = rng.Next(2, 26); }
-                float rx = 6f + (float)rng.NextDouble() * 20f;
-                float ry = 6f + (float)rng.NextDouble() * 22f;
-                Color32 tarnish = (i % 3 == 0) ? ClampCol(26, 24, 22) : ClampCol(38, 36, 32);
-                c.FillRadialBlob(fx, fy, rx, ry, tarnish, 0.34f + (float)rng.NextDouble() * 0.28f, 1.5f);
-            }
-
-            // Delicate beveled glass inner highlight edge
-            c.DrawRectOutline(6, 6, w - 12, h - 12, 2, ClampCol(136, 140, 138));
-            c.DrawRectOutline(0, 0, w, h, 5, ClampCol(26, 26, 28));
-
-            c.ApplyDirtyPhotoPatina(4, 4, w - 8, h - 8, seed: 42050, corrupted: false, grainAmount: 0.020f, dampAmount: 0.46f, vignetteAmount: 0.32f);
-            return c;
-        }
 
         private sealed class PixelCanvas
         {

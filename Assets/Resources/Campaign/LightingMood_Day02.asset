@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ff5fae5f089f544099ae3ff17ee477ef, type: 3}
+  m_Name: LightingMood_Day02
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.LightingMoodPresetSO
+  moodId: day_02_depressant
+  ambientSkyColor: {r: 0.06, g: 0.062, b: 0.066, a: 1}
+  ambientEquatorColor: {r: 0.056, g: 0.058, b: 0.062, a: 1}
+  ambientGroundColor: {r: 0.025, g: 0.026, b: 0.028, a: 1}
+  fogColor: {r: 0.02, g: 0.022, b: 0.025, a: 1}
+  fogDensity: 0.0085
+  reflectionIntensity: 0.56
+  probeIntensity: 0.56
+  dawnFactor: 0
+  dayAmbienceMood: 2
+  psychologicalState: 2
+  startsInBlackout: 0

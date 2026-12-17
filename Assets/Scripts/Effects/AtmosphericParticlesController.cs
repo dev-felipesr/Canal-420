@@ -24,6 +24,7 @@ namespace Canal420.Effects
         [SerializeField] private Light[] managedRoomLights;
         [SerializeField] private Light[] secondaryLights;
         [SerializeField] private Shader volumetricConeShader;
+        [SerializeField] private Shader particleUnlitShader;
 
         private struct RoomDustZone
         {
@@ -45,10 +46,21 @@ namespace Canal420.Effects
             public MeshRenderer renderer;
             public Material material;
             public float strength;
+            public bool handheld;
+            public string roomName;
             public float lastIntensity = -1f;
             public float lastDayScale = -1f;
             public Color lastColor;
         }
+
+        private const float ConeMaxCullDistance = 10f;
+        private const float ConeMaxCullDistanceSqr = ConeMaxCullDistance * ConeMaxCullDistance;
+
+        private bool roomDoorsCached;
+        private DoorInteractable bathroomDoor;
+        private DoorInteractable masterBedroomDoor;
+        private DoorInteractable officeDoor;
+        private DoorInteractable daughtersDoor;
 
         private FlashlightController cachedFlashlight;
         private Light cachedFlashlightSpot;
@@ -97,7 +109,8 @@ namespace Canal420.Effects
             Transform ashtray,
             Light[] roomLights,
             Light[] secLights,
-            Shader coneShader)
+            Shader coneShader,
+            Shader partShader = null)
         {
             dayManager = dm;
             tvController = tv;
@@ -110,6 +123,10 @@ namespace Canal420.Effects
             if (coneShader != null)
             {
                 volumetricConeShader = coneShader;
+            }
+            if (partShader != null)
+            {
+                particleUnlitShader = partShader;
             }
         }
 
@@ -208,7 +225,8 @@ namespace Canal420.Effects
         {
             softParticleTex = CreateSoftParticleTexture(32);
 
-            Shader partShader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+            Shader partShader = particleUnlitShader
+                             ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
                              ?? Shader.Find("Sprites/Default");
             if (partShader != null)
             {
@@ -336,7 +354,15 @@ namespace Canal420.Effects
             mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
             mr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
             mr.enabled = false;
-            var volume = new ScatterVolume { source = source, renderer = mr, material = mat, strength = strength };
+            var volume = new ScatterVolume
+            {
+                source = source,
+                renderer = mr,
+                material = mat,
+                strength = strength,
+                handheld = handheld,
+                roomName = handheld ? null : InteriorLightingController.InteriorRoom(source.transform.position)
+            };
             volumes.Add(volume);
             return volume;
         }
@@ -678,16 +704,107 @@ namespace Canal420.Effects
         {
             if (!Application.isPlaying || !initialized) return;
             UpdateFlashlightDust();
+            UpdateScatterVolumes(cachedMainCamera != null && cachedMainCamera.isActiveAndEnabled
+                ? cachedMainCamera
+                : (cachedMainCamera = Camera.main));
+        }
 
-            // Sample the real light after scripted flicker, cut-outs and TV frames.
-            // Never re-enable a source or keep its glow alive after a power cut.
+        internal void ForceUpdateScatterCullingForTests(Camera overrideCam = null)
+        {
+            if (!initialized) InitializeSubsystems();
+            UpdateScatterVolumes(overrideCam != null ? overrideCam : Camera.main);
+        }
+
+        internal int CountVisibleScatterVolumesForTests()
+        {
+            int count = 0;
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                if (volumes[i].renderer != null && volumes[i].renderer.enabled) count++;
+            }
+            return count;
+        }
+
+        internal bool IsVolumeVisibleForTests(string lightNameContains)
+        {
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                ScatterVolume v = volumes[i];
+                if (v.source != null && v.source.name.Contains(lightNameContains))
+                {
+                    return v.renderer != null && v.renderer.enabled;
+                }
+            }
+            return false;
+        }
+
+        private void EnsureRoomDoorsCached()
+        {
+            if (roomDoorsCached) return;
+            roomDoorsCached = true;
+            DoorInteractable[] doors = FindObjectsByType<DoorInteractable>(FindObjectsInactive.Include);
+            for (int i = 0; i < doors.Length; i++)
+            {
+                DoorInteractable d = doors[i];
+                if (d == null) continue;
+                switch (d.name)
+                {
+                    case "Porta_Banheiro_Pivot": bathroomDoor = d; break;
+                    case "Porta_Quarto_Cian_Pivot": masterBedroomDoor = d; break;
+                    case "Porta_Escritorio_Pivot": officeDoor = d; break;
+                    case "Porta_Quarto_Pivot": daughtersDoor = d; break;
+                }
+            }
+        }
+
+        private bool IsRoomGatedAndClosed(string roomName)
+        {
+            if (string.IsNullOrEmpty(roomName)) return false;
+            EnsureRoomDoorsCached();
+            DoorInteractable door = roomName switch
+            {
+                "Banheiro" => bathroomDoor,
+                "Casal" => masterBedroomDoor,
+                "Escritorio" => officeDoor,
+                "Filhas" => daughtersDoor,
+                _ => null
+            };
+            return door != null && !door.IsOpen && door.CurrentOpenDegrees < 2.5f;
+        }
+
+        private void UpdateScatterVolumes(Camera activeCam)
+        {
+            // Sample the real light after scripted flicker, cut-outs and TV frames, and cull cones
+            // occluded inside closed rooms or beyond 10m to prevent ZTest Always overdraw.
             float dayScatterScale = GetDayAtmosphericScatterScale();
+            bool hasCam = activeCam != null;
+            Vector3 camPos = hasCam ? activeCam.transform.position : Vector3.zero;
+            string camRoom = hasCam ? InteriorLightingController.InteriorRoom(camPos) : null;
+            bool camInClosedRoom = hasCam && IsRoomGatedAndClosed(camRoom);
+
             foreach (ScatterVolume volume in volumes)
             {
                 Light light = volume.source;
                 if (volume.renderer == null) continue;
                 bool visible = light != null && light.isActiveAndEnabled && light.intensity > 0.02f;
-                if (visible != volume.renderer.enabled) volume.renderer.enabled = visible;
+                if (visible && !volume.handheld && hasCam)
+                {
+                    if ((volume.renderer.transform.position - camPos).sqrMagnitude > ConeMaxCullDistanceSqr)
+                    {
+                        visible = false;
+                    }
+                    else if (camInClosedRoom && volume.roomName != camRoom)
+                    {
+                        visible = false;
+                    }
+                    else if (!string.IsNullOrEmpty(volume.roomName)
+                             && volume.roomName != camRoom
+                             && IsRoomGatedAndClosed(volume.roomName))
+                    {
+                        visible = false;
+                    }
+                }
+                if (volume.renderer.enabled != visible) volume.renderer.enabled = visible;
                 if (!visible) continue;
                 float intensity = light.intensity;
                 Color tint = light.color;
@@ -927,7 +1044,7 @@ namespace Canal420.Effects
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
     }

@@ -13,6 +13,12 @@ namespace Canal420.Puzzles
     {
         public static event System.Action OnPictureFrameFell;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            OnPictureFrameFell = null;
+        }
+
         [Header("Referência do Cofre Escondido Atrás")]
         [SerializeField] private SafeBoxPuzzle hiddenSafeBox;
 
@@ -41,6 +47,8 @@ namespace Canal420.Puzzles
         private bool hasFallen = false;
         private bool hasShiftedOffscreen = false;
         private Collider[] frameColliders;
+
+        internal GameObject[] PlasterChipsToRevealRef => plasterChipsToReveal;
 
         public bool CanInteract => !hasFallen;
         public bool HasFallen => hasFallen;
@@ -151,7 +159,7 @@ namespace Canal420.Puzzles
 
             PlayerController player = interactor != null
                 ? interactor.GetComponentInParent<PlayerController>()
-                : FindAnyObjectByType<PlayerController>();
+                : (PlayerController.Instance ?? FindAnyObjectByType<PlayerController>());
 
             StartCoroutine(FallRoutine(player));
         }
@@ -252,7 +260,7 @@ namespace Canal420.Puzzles
             onFrameFell?.Invoke();
 
             // Delayed heavy thud coming from behind the locked daughters' room wall
-            yield return new WaitForSeconds(0.62f);
+            yield return NarrativeTime.Wait(0.62f);
 
             if (Canal420AudioManager.Instance != null)
             {

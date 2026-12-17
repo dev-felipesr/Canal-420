@@ -1,0 +1,28 @@
+{
+  "generated_utc": "2026-12-17T06:20:37Z",
+  "unity_version": "6000.5.0f1",
+  "graphics_device_name": "Apple M5",
+  "prof_cpu_01": {
+    "idle_main_thread_ms": 0.471,
+    "idle_gc_alloc_bytes": 517.6,
+    "idle_canvas_build_batch_samples_sum": 180,
+    "idle_canvas_send_will_render_samples_sum": -1,
+    "idle_canvas_will_render_callbacks": 200,
+    "hover_main_thread_ms": 0.218,
+    "hover_gc_alloc_bytes": 419.9,
+    "hover_canvas_build_batch_samples_sum": 180,
+    "hover_canvas_send_will_render_samples_sum": -1,
+    "hover_canvas_will_render_callbacks": 180
+  },
+  "prof_cpu_03": {
+    "frames_in_closed_bathroom": 8787,
+    "crt_texture_updates_while_occluded": 40,
+    "probe_sala_render_calls_while_occluded": 2,
+    "refreshed_within_2_frames_on_reentry": false
+  },
+  "prof_cpu_04": {
+    "day3_corridor_mirror_main_thread_ms": 25.763,
+    "day3_corridor_mirror_gc_alloc_bytes": 1020.3,
+    "audio_dsp_load_pct": -1.000
+  }
+}

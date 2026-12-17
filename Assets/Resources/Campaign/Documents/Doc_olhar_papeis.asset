@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 614bff164b4cb46b99603390dfb1ec07, type: 3}
+  m_Name: Doc_olhar_papeis
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.DocumentDefinitionSO
+  documentId: olhar_papeis
+  title: "DEMONSTRATIVOS \u2014 OUTUBRO/95"
+  body: "Fechamento trimestral pendente \u2014 assinatura Cian Nabs / Tavares & Associados."
+  style: 1
+  dayIndex: 1
+  clueId: 
+  clueTitle: 
+  clueDetail: 
+  isOptionalLore: 0

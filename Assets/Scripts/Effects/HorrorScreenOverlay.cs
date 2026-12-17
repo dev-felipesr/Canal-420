@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.UI;
+using Canal420.Core;
 
 namespace Canal420.Effects
 {
@@ -37,6 +38,18 @@ namespace Canal420.Effects
         private float targetPanicWeight = 0f;
         private float currentPanicWeight = 0f;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+        }
+
+        internal RawImage SubliminalImageRef => subliminalImage;
+        internal Texture2D TexStaticTearRef => texStaticTear;
+        internal float FlashMaxAlphaRef => flashMaxAlpha;
+        internal float FlashTimerForTests { get => flashTimer; set => flashTimer = value; }
+        internal void UpdateForTests() => Update();
+
         public static HorrorScreenOverlay EnsureExists()
         {
             if (Instance != null) return Instance;
@@ -61,7 +74,6 @@ namespace Canal420.Effects
             }
 
             Instance = this;
-            BuildTextures();
             BuildOverlayUI();
         }
 
@@ -110,8 +122,8 @@ namespace Canal420.Effects
                     subliminalImage.color = c;
                     subliminalImage.enabled = true;
 
-                    float microJitterX = Random.Range(-4f, 4f);
-                    float microJitterY = Random.Range(-3f, 3f);
+                    float microJitterX = SettingsStore.GetReducedFlashing() ? 0f : Random.Range(-4f, 4f);
+                    float microJitterY = SettingsStore.GetReducedFlashing() ? 0f : Random.Range(-3f, 3f);
                     subliminalImage.rectTransform.anchoredPosition = new Vector2(microJitterX, microJitterY);
 
                     flashTimer = Mathf.Max(0f, flashTimer - Time.unscaledDeltaTime);
@@ -135,6 +147,11 @@ namespace Canal420.Effects
                 float activePanic = Mathf.InverseLerp(0.22f, 1.0f, currentPanicWeight);
                 if (activePanic > 0.005f)
                 {
+                    EnsurePanicEdgeTexture();
+                    if (panicEdgeImage.texture == null)
+                    {
+                        panicEdgeImage.texture = texPanicEdge;
+                    }
                     float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 7.5f);
                     float alpha = Mathf.Clamp(activePanic * 0.16f * pulse, 0f, 0.18f);
                     panicEdgeImage.color = new Color(0.05f, 0.05f, 0.055f, alpha);
@@ -177,17 +194,19 @@ namespace Canal420.Effects
 
         public void TriggerSubliminalFlash(SubliminalType type, float duration = 0.095f, float maxAlpha = 0.40f)
         {
-            if (texHollowEyes == null) BuildTextures();
             if (subliminalImage == null) BuildOverlayUI();
 
-            Texture2D tex = GetTextureForType(type);
+            Texture2D tex = EnsureTextureForType(type);
             if (tex == null) return;
 
             subliminalImage.texture = tex;
-            flashDuration = Mathf.Clamp(duration, 0.075f, 0.25f);
+            bool reducedFlashing = SettingsStore.GetReducedFlashing();
+            float clampedDuration = Mathf.Clamp(duration, 0.075f, 0.25f);
+            float clampedAlpha = Mathf.Clamp(maxAlpha, 0.10f, 0.85f);
+            flashDuration = reducedFlashing ? Mathf.Max(clampedDuration, 0.18f) : clampedDuration;
             flashTimer = flashDuration;
             flashRemainingMinFrames = MinFlashVisibleFrames;
-            flashMaxAlpha = Mathf.Clamp(maxAlpha, 0.10f, 0.85f);
+            flashMaxAlpha = reducedFlashing ? Mathf.Min(clampedAlpha, 0.14f) : clampedAlpha;
             switch (type)
             {
                 case SubliminalType.Date1009:
@@ -210,28 +229,48 @@ namespace Canal420.Effects
 
         public void TriggerHighContrastStrobeFrame(float duration = 0.14f)
         {
-            if (texStaticTear == null) BuildTextures();
             if (subliminalImage == null) BuildOverlayUI();
-            if (texStaticTear == null) return;
+            Texture2D staticTex = EnsureTextureForType(SubliminalType.StaticTear);
+            if (staticTex == null) return;
 
-            subliminalImage.texture = texStaticTear;
-            flashDuration = Mathf.Clamp(duration, 0.08f, 0.28f);
+            subliminalImage.texture = staticTex;
+            bool reducedFlashing = SettingsStore.GetReducedFlashing();
+            float clampedDuration = Mathf.Clamp(duration, 0.08f, 0.28f);
+            flashDuration = reducedFlashing ? Mathf.Max(clampedDuration, 0.18f) : clampedDuration;
             flashTimer = flashDuration;
             flashRemainingMinFrames = MinFlashVisibleFrames;
-            flashMaxAlpha = 0.24f;
+            flashMaxAlpha = reducedFlashing ? 0.12f : 0.24f;
             flashTint = new Color(0.90f, 0.90f, 0.92f, 1f);
         }
 
-        private Texture2D GetTextureForType(SubliminalType type)
+        private Texture2D EnsureTextureForType(SubliminalType type)
         {
             switch (type)
             {
-                case SubliminalType.HollowEyes: return texHollowEyes;
-                case SubliminalType.Date1009: return texDate1009;
-                case SubliminalType.OpenDoorway: return texOpenDoorway;
-                case SubliminalType.StaticTear: return texStaticTear;
-                case SubliminalType.MargaretImpact: return texMargaretImpact;
-                default: return texStaticTear;
+                case SubliminalType.HollowEyes:
+                    if (texHollowEyes == null) texHollowEyes = BuildHollowEyesTexture(256, 256);
+                    return texHollowEyes;
+                case SubliminalType.Date1009:
+                    if (texDate1009 == null) texDate1009 = BuildDate1009Texture(256, 256);
+                    return texDate1009;
+                case SubliminalType.OpenDoorway:
+                    if (texOpenDoorway == null) texOpenDoorway = BuildOpenDoorwayTexture(256, 256);
+                    return texOpenDoorway;
+                case SubliminalType.MargaretImpact:
+                    if (texMargaretImpact == null) texMargaretImpact = BuildMargaretImpactTexture(256, 256);
+                    return texMargaretImpact;
+                case SubliminalType.StaticTear:
+                default:
+                    if (texStaticTear == null) texStaticTear = BuildStaticTearTexture(256, 256);
+                    return texStaticTear;
+            }
+        }
+
+        private void EnsurePanicEdgeTexture()
+        {
+            if (texPanicEdge == null)
+            {
+                texPanicEdge = BuildPanicEdgeTexture(128, 128);
             }
         }
 
@@ -272,16 +311,6 @@ namespace Canal420.Effects
             img.raycastTarget = false;
             img.color = Color.clear;
             return img;
-        }
-
-        private void BuildTextures()
-        {
-            texStaticTear = BuildStaticTearTexture(256, 256);
-            texHollowEyes = BuildHollowEyesTexture(256, 256);
-            texDate1009 = BuildDate1009Texture(256, 256);
-            texOpenDoorway = BuildOpenDoorwayTexture(256, 256);
-            texMargaretImpact = BuildMargaretImpactTexture(256, 256);
-            texPanicEdge = BuildPanicEdgeTexture(128, 128);
         }
 
         private static Texture2D CreateConfiguredTex(int w, int h, string name)
@@ -405,7 +434,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -480,7 +509,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -539,7 +568,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -617,7 +646,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -641,7 +670,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -666,7 +695,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
     }

@@ -24,6 +24,8 @@ namespace Canal420.Effects
         private Material runtimeMirrorMaterial;
         private readonly Plane[] mainFrustumPlanes = new Plane[6];
         private Vector3 lastMirrorEye;
+        private Vector3 lastMirrorForward;
+        private bool lastMirrorFlashlightOn;
         private float nextMirrorRefresh;
         private bool mirrorWasVisible;
 
@@ -53,8 +55,34 @@ namespace Canal420.Effects
         private bool hasResolvedMirrorDoorDiscrepancy = false;
         private bool isOverridingBathroomDoorForReflection = false;
         private Quaternion savedBathroomDoorLocalRot = Quaternion.identity;
+
+        internal Shader PlanarMirrorShaderRef => planarMirrorShader;
+        internal bool Day2TriggeredForTests { get => day2Triggered; set => day2Triggered = value; }
+        internal bool Day3TriggeredForTests { get => day3Triggered; set => day3Triggered = value; }
+        internal bool IsRunningSequenceForTests { get => isRunningSequence; set => isRunningSequence = value; }
+        internal float PeripheralShowTimerForTests { get => peripheralShowTimer; set => peripheralShowTimer = value; }
+        internal Light BathroomSconceLightForTests { get => bathroomSconceLight; set => bathroomSconceLight = value; }
+        internal bool DippedSconcePendingRestoreForTests { get => dippedSconcePendingRestore; set => dippedSconcePendingRestore = value; }
+        internal bool IsMirrorDoorDiscrepancyArmedForTests { get => isMirrorDoorDiscrepancyArmed; set => isMirrorDoorDiscrepancyArmed = value; }
+        internal bool IsMirrorDoorDiscrepancyShowingForTests { get => isMirrorDoorDiscrepancyShowing; set => isMirrorDoorDiscrepancyShowing = value; }
+        internal Camera ReflectionCameraForTests => reflectionCamera;
+        internal void UpdatePlanarMirrorCameraForTests(Camera mainCam) => UpdatePlanarMirrorCamera(mainCam);
+        internal void RestoreDippedBathroomLightsIfPendingForTests() => RestoreDippedBathroomLightsIfPending();
+        internal void ApplyBathroomDoorMirrorDiscrepancyOverrideIfActiveForTests() => ApplyBathroomDoorMirrorDiscrepancyOverrideIfActive();
+        internal void RestoreBathroomDoorOverrideIfNeededForTests() => RestoreBathroomDoorOverrideIfNeeded();
+        internal bool CanCameraSeeMirrorThroughBathroomPortalForTests(Vector3 camPos, Vector3 mirrorPos, Bounds mirrorBounds) => CanCameraSeeMirrorThroughBathroomPortal(camPos, mirrorPos, mirrorBounds);
         private Coroutine mirrorDoorDiscrepancyThoughtCoroutine;
         private FlashlightController cachedFlashlight;
+        private Camera cachedMainCamera;
+
+        private Camera GetMainCamera()
+        {
+            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            {
+                cachedMainCamera = Camera.main;
+            }
+            return cachedMainCamera;
+        }
 
         private static readonly int ReflectionTexProp = Shader.PropertyToID("_ReflectionTex");
 
@@ -260,7 +288,7 @@ namespace Canal420.Effects
         {
             if (!Application.isPlaying) return;
 
-            Camera mainCam = Camera.main;
+            Camera mainCam = GetMainCamera();
             if (mainCam == null || ObjectiveHUD.IsGameplayInputSuppressed)
             {
                 if (reflectionCamera != null && reflectionCamera.enabled) reflectionCamera.enabled = false;
@@ -278,7 +306,7 @@ namespace Canal420.Effects
             if (!Application.isPlaying || reflectionCamera == null || renderingCam != reflectionCamera)
                 return;
 
-            Camera mainCam = Camera.main;
+            Camera mainCam = GetMainCamera();
             if (mainCam == null || mirrorGlassRenderer == null)
                 return;
 
@@ -339,7 +367,7 @@ namespace Canal420.Effects
             if (activeDay != GameDay.Day3)
                 return true;
 
-            if (InventoryState.HasItem("energia_corredor_ativa"))
+            if (InventoryState.HasDay3CorridorPower)
                 return true;
 
             if (cachedFlashlight == null)
@@ -516,16 +544,21 @@ namespace Canal420.Effects
                 return;
             }
 
-            // Retain live parallax and every haunting frame. A stationary mirror still updates steam
-            // and lighting, without submitting another full camera for each idle player frame.
-            bool moving = (camPos - lastMirrorEye).sqrMagnitude > 0.000001f;
-            bool animate = isRunningSequence || doorwayApparitionActive || isMirrorDoorDiscrepancyArmed ||
-                (cachedFlashlight != null && cachedFlashlight.IsLightOn);
-            bool refresh = !mirrorWasVisible || moving || animate || Time.unscaledTime >= nextMirrorRefresh;
+            // Retain live parallax and every active haunting frame. When stationary (even with discrepancy
+            // armed off-axis or a stationary flashlight), throttle to 20 Hz without submitting full-rate frames.
+            bool eyeMoved = (camPos - lastMirrorEye).sqrMagnitude > 0.000001f;
+            Vector3 camForward = mainCam.transform.forward;
+            bool camRotated = (camForward - lastMirrorForward).sqrMagnitude > 0.000001f;
+            bool flashlightOn = cachedFlashlight != null && cachedFlashlight.IsLightOn;
+            bool flashlightChanged = flashlightOn != lastMirrorFlashlightOn || (flashlightOn && (eyeMoved || camRotated));
+            bool animate = isRunningSequence || doorwayApparitionActive || isMirrorDoorDiscrepancyShowing || flashlightChanged;
+            bool refresh = !mirrorWasVisible || eyeMoved || animate || Time.unscaledTime >= nextMirrorRefresh;
             mirrorWasVisible = true;
             if (reflectionCamera.enabled != refresh) reflectionCamera.enabled = refresh;
             if (!refresh) return;
             lastMirrorEye = camPos;
+            lastMirrorForward = camForward;
+            lastMirrorFlashlightOn = flashlightOn;
             nextMirrorRefresh = Time.unscaledTime + 1f / 20f;
             SyncReflectionCameraToMain(mainCam);
         }
@@ -800,7 +833,16 @@ namespace Canal420.Effects
                 urpData.requiresColorOption = CameraOverrideOption.Off;
                 urpData.requiresDepthOption = CameraOverrideOption.Off;
                 urpData.renderPostProcessing = false;
-                urpData.renderShadows = true;
+                urpData.renderShadows = false;
+                urpData.SetRenderer(Canal420AssetPaths.RendererIndexNoSsao);
+            }
+            else if (reflectionCamera.TryGetComponent(out UniversalAdditionalCameraData existingUrpData))
+            {
+                existingUrpData.requiresColorOption = CameraOverrideOption.Off;
+                existingUrpData.requiresDepthOption = CameraOverrideOption.Off;
+                existingUrpData.renderPostProcessing = false;
+                existingUrpData.renderShadows = false;
+                existingUrpData.SetRenderer(Canal420AssetPaths.RendererIndexNoSsao);
             }
 
             Shader mirrorShader = planarMirrorShader != null ? planarMirrorShader : Shader.Find("Canal420/PlanarMirror");

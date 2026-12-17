@@ -15,9 +15,6 @@ namespace Canal420.Interaction
 
     public class AnimatedContainerInteractable : MonoBehaviour, IInteractable
     {
-        public static event Action<string> OnContainerFirstOpened;
-        public static event Action<string> OnLockedContainerAttempted;
-
         [Header("Identificação e Tipo de Movimento")]
         [SerializeField] private string containerId = "";
         [SerializeField] private ContainerMotionType motionType = ContainerMotionType.SlideDrawer;
@@ -97,6 +94,9 @@ namespace Canal420.Interaction
         public bool CanInteract => true;
         public bool IsOpen => isOpen && !isDay2AjarActive;
         public bool IsContentsAccessible => isOpen && !isDay2AjarActive && currentProgress >= 0.72f;
+        internal string Day2AjarCloseThoughtRef => day2AjarCloseThought;
+        internal bool IsAnimatingTransitionRef => isAnimatingTransition;
+        internal bool IgnoringPlayerCollisionRef => ignoringPlayerCollision;
 
         public string NormalizedId => string.IsNullOrWhiteSpace(containerId)
             ? gameObject.name.Trim().ToLowerInvariant()
@@ -133,6 +133,7 @@ namespace Canal420.Interaction
             DiscoverChildInspectables();
             ApplyPose(currentProgress, currentSecondaryProgress, rattleOffset: 0f);
             RefreshInteriorAccess();
+            Physics.SyncTransforms();
         }
 
         private void OnDisable()
@@ -198,6 +199,7 @@ namespace Canal420.Interaction
         private void Update()
         {
             bool needsPoseUpdate = false;
+            bool needsSyncTransforms = false;
             float rattle = 0f;
 
             if (lockedRattleTimer > 0f)
@@ -210,10 +212,7 @@ namespace Canal420.Interaction
 
             if (isAnimatingTransition)
             {
-                if (motionType == ContainerMotionType.SwingHinge)
-                {
-                    SetIgnorePlayerCollision(true);
-                }
+                SetIgnorePlayerCollision(true);
 
                 transitionElapsed += Time.deltaTime;
                 float rawT = transitionDuration > 0.0001f ? Mathf.Clamp01(transitionElapsed / transitionDuration) : 1f;
@@ -228,17 +227,23 @@ namespace Canal420.Interaction
                     currentProgress = targetProgress;
                     currentSecondaryProgress = targetSecondaryProgress;
                     isAnimatingTransition = false;
+                    needsSyncTransforms = true;
                 }
             }
-            else if (ignoringPlayerCollision)
+            else if (ignoringPlayerCollision && !IsOverlappingPlayerCapsule())
             {
                 SetIgnorePlayerCollision(false);
             }
 
             if (needsPoseUpdate)
             {
+                bool prevAccessible = IsContentsAccessible;
                 ApplyPose(currentProgress, currentSecondaryProgress, rattle);
                 RefreshInteriorAccess();
+                if (needsSyncTransforms || IsContentsAccessible != prevAccessible)
+                {
+                    Physics.SyncTransforms();
+                }
             }
         }
 
@@ -260,6 +265,7 @@ namespace Canal420.Interaction
                 currentSecondaryProgress = targetSecondaryProgress;
                 isAnimatingTransition = false;
                 ApplyPose(currentProgress, currentSecondaryProgress, 0f);
+                Physics.SyncTransforms();
                 return;
             }
 
@@ -346,7 +352,7 @@ namespace Canal420.Interaction
 
             if (cachedPlayerCC == null)
             {
-                PlayerController pc = FindAnyObjectByType<PlayerController>();
+                PlayerController pc = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
                 if (pc != null) cachedPlayerCC = pc.Controller;
             }
 
@@ -363,6 +369,47 @@ namespace Canal420.Interaction
             }
 
             ignoringPlayerCollision = ignore;
+        }
+
+        private bool IsOverlappingPlayerCapsule()
+        {
+            if (cachedPlayerCC == null)
+            {
+                PlayerController pc = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
+                if (pc != null) cachedPlayerCC = pc.Controller;
+            }
+
+            if (cachedPlayerCC == null || !cachedPlayerCC.enabled || movingColliders == null)
+                return false;
+
+            float checkRadius = cachedPlayerCC.radius + cachedPlayerCC.skinWidth + 0.02f;
+            float checkRadiusSq = checkRadius * checkRadius;
+            float halfAxis = Mathf.Max(0f, cachedPlayerCC.height * 0.5f - cachedPlayerCC.radius);
+            Vector3 centerWorld = cachedPlayerCC.transform.TransformPoint(cachedPlayerCC.center);
+            float minY = centerWorld.y - halfAxis;
+            float maxY = centerWorld.y + halfAxis;
+
+            for (int i = 0; i < movingColliders.Length; i++)
+            {
+                Collider col = movingColliders[i];
+                if (col == null || !col.enabled || col.isTrigger)
+                    continue;
+
+                Vector3 q = centerWorld;
+                for (int iter = 0; iter < 4; iter++)
+                {
+                    Vector3 closest = col.ClosestPoint(q);
+                    if (Vector3.SqrMagnitude(closest - q) <= checkRadiusSq)
+                        return true;
+
+                    float nextY = Mathf.Clamp(closest.y, minY, maxY);
+                    if (Mathf.Abs(nextY - q.y) < 0.0005f)
+                        break;
+                    q.y = nextY;
+                }
+            }
+
+            return false;
         }
 
         private Vector3 GetAudioOrigin()
@@ -432,11 +479,6 @@ namespace Canal420.Interaction
                     InteractionSystem.Instance.ShowSubtitle(day2AjarCloseThought, 5.6f);
                 }
 
-                if (!string.IsNullOrWhiteSpace(day2AjarTaskId))
-                {
-                    OnContainerFirstOpened?.Invoke(day2AjarTaskId.Trim().ToLowerInvariant());
-                }
-
                 RefreshInteriorAccess();
                 return;
             }
@@ -462,7 +504,6 @@ namespace Canal420.Interaction
                     InteractionSystem.Instance.ShowSubtitle(msg, 5.6f);
                 }
 
-                OnLockedContainerAttempted?.Invoke(NormalizedId);
                 return;
             }
 
@@ -486,7 +527,6 @@ namespace Canal420.Interaction
                     InteractionSystem.Instance.ShowSubtitle(unlockedSubtitle, 5.2f);
                 }
 
-                OnContainerFirstOpened?.Invoke(NormalizedId);
                 return;
             }
 
@@ -507,7 +547,6 @@ namespace Canal420.Interaction
                 {
                     InteractionSystem.Instance.ShowSubtitle(firstOpenThought, 5.2f);
                 }
-                OnContainerFirstOpened?.Invoke(NormalizedId);
             }
 
             RefreshInteriorAccess();
@@ -548,6 +587,7 @@ namespace Canal420.Interaction
 
             ApplyPose(currentProgress, currentSecondaryProgress, rattleOffset: 0f);
             RefreshInteriorAccess();
+            Physics.SyncTransforms();
         }
 
         public void ConfigureSlideDrawer(
@@ -617,6 +657,21 @@ namespace Canal420.Interaction
             }
             hasStoredBasePose = true;
         }
+
+#if UNITY_EDITOR
+        internal void RefreshStoredBasePoseForEditor()
+        {
+            Transform primary = movingPart != null ? movingPart : transform;
+            baseLocalPos = primary.localPosition;
+            baseLocalRot = primary.localRotation;
+            if (secondaryMovingPart != null)
+            {
+                secondaryBaseLocalPos = secondaryMovingPart.localPosition;
+                secondaryBaseLocalRot = secondaryMovingPart.localRotation;
+            }
+            hasStoredBasePose = true;
+        }
+#endif
 
         public void ConfigurePermanentLock(
             string promptWhenLocked,

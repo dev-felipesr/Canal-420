@@ -1,11 +1,12 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 using Canal420.Audio;
+using Canal420.Core.Campaign;
+using Canal420.Core.Persistence;
 using Canal420.Effects;
 using Canal420.Events;
 using Canal420.Interaction;
@@ -25,7 +26,7 @@ namespace Canal420.Core
 
     public class DayManager : MonoBehaviour
     {
-        public static DayManager Instance { get; private set; }
+        public static DayManager Instance { get; internal set; }
 
         [Header("Estado Inicial")]
         [SerializeField] private GameDay startingDay = GameDay.Day1;
@@ -33,11 +34,6 @@ namespace Canal420.Core
 
         [Header("Logo do Estúdio (Introdução)")]
         [SerializeField] private bool showStudioLogoOnStart = true;
-        [SerializeField] private Texture2D studioLogoTexture;
-        [SerializeField] private float studioLogoFadeInDuration = 1.5625f;
-        [SerializeField] private float studioLogoHoldDuration = 2.25f;
-        [SerializeField] private float studioLogoFadeOutDuration = 1.4375f;
-        [SerializeField] private float studioLogoPostBlackPause = 0.45f;
 
         [Header("Grupos da Hierarquia (Cena Única)")]
         [SerializeField] private GameObject casaBase;
@@ -63,12 +59,11 @@ namespace Canal420.Core
         [SerializeField] private DoorInteractable officeDoor;
         [SerializeField] private DoorInteractable corridorLockedDoor;
         [SerializeField] private Transform sofaRootTransform;
-        [SerializeField] private Light houseMainLight;
-        [SerializeField] private Light[] houseInteriorLights;
-        [SerializeField] private Light day3RestoredCircuitLight;
-        [SerializeField] private Light[] secondaryMotivatedLights;
-        [SerializeField] private Light[] architecturalFillLights;
-        [SerializeField] private ReflectionProbe[] interiorReflectionProbes;
+        [SerializeField] private InteriorLightingController lightingController;
+        [SerializeField] private Day3ConditionController conditionController;
+        [SerializeField] private DayTransitionOverlay transitionOverlay;
+        [SerializeField] private CampaignCatalogSO campaignCatalog;
+        [SerializeField] private InputActionAsset inputActions;
 
         [Header("Progressão do Dia 1 (Burnout + Chave do Escritório + Pilhas)")]
         [SerializeField] private bool requireDay1TasksBeforeTV = true;
@@ -109,7 +104,9 @@ namespace Canal420.Core
         [SerializeField] private Transform daughtersBoardedWindowTarget;
 
         private GameDay currentDay;
-        private GameDay lastAppliedLightingDay;
+        private int activeCampaignDayNumber = 1;
+        private GameObject activeDynamicDayPropsInstance;
+        private SaveSlotData pendingContinueSlot;
         private readonly HashSet<string> completedDay1Tasks = new HashSet<string>();
         private readonly HashSet<string> completedDay2LinearEvents = new HashSet<string>();
         private readonly HashSet<string> completedDay3Clues = new HashSet<string>();
@@ -127,63 +124,35 @@ namespace Canal420.Core
         private HallucinationTrigger day2FramesTrigger;
         private HallucinationTrigger day2WhispersTrigger;
 
-        private Light eastCorridorLight;
-        private Light centerCorridorLight;
-        private Light westCorridorLight;
-        private Light daughtersRoomLight;
-        private Light livingRoomLight;
-        private Light kitchenLight;
-        private const float DayTwoWarmIntensity = 0.90f;
-        private const float DayTwoLivingLoad = 0.56f;
-        private Light margaretFlashLight;
-        private Light margaretFaceGrazeLight;
         private float daughtersRoomTrapScale = 0f;
-        private float eastCorridorBaseIntensity = 0.45f;
-        private Color eastCorridorBaseColor = new Color(0.94f, 0.76f, 0.54f);
-        private float currentReflectionProbeBaseIntensity = DayOneProbeIntensity;
-        public const float DayOneProbeIntensity = 0.64f;
-        public static readonly Color DayOneSky = new Color(0.052f, 0.058f, 0.070f);
-        public static readonly Color DayOneEquator = new Color(0.064f, 0.065f, 0.068f);
-        public static readonly Color DayOneGround = new Color(0.032f, 0.028f, 0.024f);
-        public static readonly Color DayOneFog = new Color(0.011f, 0.0105f, 0.010f);
-        public const float DayOneFogDensity = 0.0040f;
-        public const float DayOneSpill = 0.15f;
-        private const float AfterCutProbeIntensity = 0.08f;
-        private static readonly int TrapBlackout = Shader.PropertyToID("_Canal420TrapBlackout");
-        private static readonly int DawnFactor = Shader.PropertyToID("_Canal420DawnFactor");
-        private static readonly Color MargaretLampTint = new Color(1.00f, 0.785f, 0.565f);
-        private int corridorAutoSputterSuppressDepth = 0;
-        private float userBrightnessNormalized = 0.50f;
-        private bool softShadowsEnabledByQuality = true;
-        private bool brightShadowsEnabled = false;
-        private int lastProbeRefreshFrame = -1;
-        private bool suppressNextProbeRefresh = false;
+        public const float DayOneProbeIntensity = InteriorLightingController.DayOneProbeIntensity;
+        public static readonly Color DayOneSky = InteriorLightingController.DayOneSky;
+        public static readonly Color DayOneEquator = InteriorLightingController.DayOneEquator;
+        public static readonly Color DayOneGround = InteriorLightingController.DayOneGround;
+        public static readonly Color DayOneFog = InteriorLightingController.DayOneFog;
+        public const float DayOneFogDensity = InteriorLightingController.DayOneFogDensity;
+        public const float DayOneSpill = InteriorLightingController.DayOneSpill;
 
         private PsychologicalHorrorDirector horrorDirector;
         private MirrorHauntController mirrorHaunt;
+        private FaucetWaterController cachedBathroomFaucet;
+        private SofaTVProxy cachedSofaProxy;
         private FlashlightController flashlightController;
         private InspectableObject cachedFrontDoorInspectable;
         private GameObject cachedKitchenDrawerFlashlightVisual;
         private readonly List<WatcherHallucination> cachedWatchers = new List<WatcherHallucination>();
+        private bool watchersCached = false;
+        private SafeBoxPuzzle[] cachedDay3Safes;
+        private FallingPictureFrame[] cachedDay3Frames;
+        private bool day3PropsCached = false;
         private Collider[] cachedSofaColliders;
 
         private bool hasRecordedDay2EndPose = false;
         private Vector3 recordedDay2EndPos = new Vector3(-0.84f, 0.02f, -4.55f);
         private float recordedDay2EndYaw = 180f;
 
-        private bool day3MandatoryPillTaken = false;
-        private bool day3BaseStimulantActive = false;
         private readonly Queue<string> pendingDay3Clues = new Queue<string>();
-        private bool isStimulantBoostOrReboundActive = false;
-
         private bool skipStudioLogoOnThisLoad = false;
-        private int day3CapsulesConsumedCount = 0;
-        private bool day3PostCrashVertigoActive = false;
-        private float day3BlackoutVertigo01 = 0f;
-        private float day3VertigoHeartbeatTimer = 0f;
-        private bool day3Phase1VertigoHintShown = false;
-        private bool day3Phase2VertigoHintShown = false;
-        private bool day3VertigoWasDrivingModulation = false;
 
         private bool day2OpenDoorwayFlashPlayed = false;
         private bool hasPickedNaoApagarVhsDay2 = false;
@@ -204,46 +173,134 @@ namespace Canal420.Core
         private Coroutine day2TVActivationCoroutine;
         private Coroutine vcrStaticTearCoroutine;
         private Coroutine activeCutsceneLookCoroutine;
-        private Coroutine stimulantEffectCoroutine;
-        private bool probeRefreshPending;
-        private Coroutine probeRefreshCoroutine;
-        private ReflectionProbe inFlightProbe;
-        private int inFlightProbeRenderId = -1;
-        private Coroutine doorProbeRefreshCoroutine;
-        private float nextDoorProbeRefreshTime = -10f;
-#if UNITY_EDITOR
-        private bool editModeProbeRefreshSubscribed = false;
-        private bool editModeProbeRefreshPending;
-        private int editModeProbeNextIndex = 0;
-        private ReflectionProbe editModeActiveProbe;
-        private int editModeActiveProbeRenderId = -1;
-        private double editModeProbeStartTime = 0.0;
-        private double editModeNextLaunchTime = 0.0;
-#endif
-
-        private GameObject transitionCanvasObject;
-        private CanvasGroup blackFadeGroup;
-        private CanvasGroup titleCanvasGroup;
-        private CanvasGroup subCanvasGroup;
-        private Text dayCardTitleText;
-        private Text dayCardSubText;
-        private GameObject endDemoHintObj;
-        private GameObject day4GazePromptPillObj;
-        private Text day4GazePromptPillText;
-
-        private GameObject studioLogoRoot;
-        private CanvasGroup studioLogoGroup;
 
         public GameDay CurrentDay => currentDay;
+        public int ActiveCampaignDayNumber => activeCampaignDayNumber;
+        public CampaignCatalogSO CampaignCatalog => campaignCatalog != null ? campaignCatalog : (campaignCatalog = CampaignCatalogSO.LoadDefault());
+        public void SetCampaignCatalog(CampaignCatalogSO catalog) => campaignCatalog = catalog;
+        public void SetInputActionsAsset(InputActionAsset asset) => inputActions = asset;
+        public DayDefinitionSO GetActiveDayDefinition() => CampaignCatalog != null ? CampaignCatalog.GetDayDefinition(activeCampaignDayNumber) : null;
+
+        public void QueueContinueSlotForNextSetup(SaveSlotData slot)
+        {
+            pendingContinueSlot = slot;
+        }
+
+        public List<string> ExportCompletedFlags() =>
+            DayEnvironmentalLoreAndSaveBridge.ExportCompletedFlags(completedDay1Tasks, completedDay2LinearEvents, completedDay3Clues);
+
+        public void RestoreFromSaveSlot(SaveSlotData slot) =>
+            DayEnvironmentalLoreAndSaveBridge.RestoreFromSaveSlot(this, slot);
+
+        #region Internal Test Seams
+        internal GameObject PropsDia1Ref => propsDia1;
+        internal GameObject PropsDia2Ref => propsDia2;
+        internal GameObject PropsDia3Ref => propsDia3;
+        internal GameObject QuartoFilhasRef => quartoFilhas;
+        internal Transform SpawnDia3Ref => spawnDia3;
+        internal TVController TvControllerRef => tvController;
+        internal ObjectiveHUD ObjectiveHudRef { get => objectiveHUD; set => objectiveHUD = value; }
+        internal DoorInteractable OfficeDoorRef => officeDoor;
+        internal DoorInteractable CorridorLockedDoorRef => corridorLockedDoor;
+        internal InteriorLightingController LightingControllerRef => lightingController;
+        internal Day3ConditionController ConditionControllerRef => conditionController;
+        internal DayTransitionOverlay TransitionOverlayRef => transitionOverlay;
+        internal GameObject MargaretJumpscareObjectRef => margaretJumpscareObject;
+        internal HashSet<string> CompletedDay1TasksRef => completedDay1Tasks;
+        internal HashSet<string> CompletedDay2LinearEventsRef => completedDay2LinearEvents;
+        internal HashSet<string> CompletedDay3CluesRef => completedDay3Clues;
+        internal InspectableObject StoveTopInspectableRef => stoveTopInspectable;
+        internal InspectableObject OvenPlateInspectableRef => ovenPlateInspectable;
+        internal InspectableObject FridgeNotesInspectableRef => fridgeNotesInspectable;
+        internal InspectableObject MantleClockInspectableRef => mantleClockInspectable;
+        internal FlashlightController FlashlightControllerRef => flashlightController;
+        internal void EnsureFlashlightControllerInternal() => EnsureFlashlightController();
+        internal void SetKitchenDrawerFlashlightVisualVisibleInternal(bool visible) => SetKitchenDrawerFlashlightVisualVisible(visible);
+        internal void EnsureEnvironmentalLoreInspectablesInternal() => EnsureEnvironmentalLoreInspectables();
+        internal Queue<string> PendingDay3CluesRef => pendingDay3Clues;
+        internal PsychologicalHorrorDirector HorrorDirectorRef { get => horrorDirector; set => horrorDirector = value; }
+        internal bool Day3SafeUnlockedForTests { get => day3SafeUnlocked; set => day3SafeUnlocked = value; }
+        internal bool Day3DoorTrapWaitingForEntryForTests { get => day3DoorTrapWaitingForEntry; set => day3DoorTrapWaitingForEntry = value; }
+        internal bool HasRecordedDay2EndPoseForTests => hasRecordedDay2EndPose;
+        internal bool HasPickedNaoApagarVhsDay2ForTests { get => hasPickedNaoApagarVhsDay2; set => hasPickedNaoApagarVhsDay2 = value; }
+        internal Coroutine Day2BeckonCoroutineRef => day2BeckonCoroutine;
+
+        internal void SetCurrentDayForTests(GameDay day) => currentDay = day;
+        internal void ClearTransitionStateForTests()
+        {
+            isTransitioning = false;
+            activeTransitionCoroutine = null;
+            openingPendingMainMenu = false;
+        }
+        internal Day3ConditionController EnsureConditionControllerForTests() => EnsureConditionController();
+        internal void HandleTaskCompletedForTests(string taskId) => HandleTaskCompleted(taskId);
+        internal void SetDay3CircuitLightsStateForTests(bool enabledState, float intensityScale) => SetDay3CircuitLightsState(enabledState, intensityScale);
+        internal void HandleDay3SafeUnlockedForTests() => HandleDay3SafeUnlocked();
+        internal void PopulateObjectivesForDayForTests(GameDay day) => PopulateObjectivesForDay(day);
+        internal void ApplyDaySetupImmediateForTests(GameDay day, bool enablePlayerControlsNow = true) => ApplyDaySetupImmediate(day, enablePlayerControlsNow);
+        internal void ApplyAtmosphericLightingForDayForTests(GameDay day) => ApplyAtmosphericLightingForDay(day);
+        internal void ApplyMainMenuShowcaseLightingOverlayForTests(float lampMult) => ApplyMainMenuShowcaseLightingOverlay(lampMult);
+        internal void SyncFrontDoorForDayForTests(GameDay day) => SyncFrontDoorForDay(day);
+        internal void SetJumpscareBlackoutLightingForTests() => SetJumpscareBlackoutLighting();
+        internal void SetPitchBlackTrapDarknessForTests() => SetPitchBlackTrapDarkness();
+        internal void RestoreJumpscareBlackoutAmbientForTests() => RestoreJumpscareBlackoutAmbient();
+        internal void EnsureMargaretChiaroscuroLightsForTests() => EnsureMargaretChiaroscuroLights();
+        internal void SetMargaretChiaroscuroLightsActiveForTests(bool active, float intensityScale) => SetMargaretChiaroscuroLightsActive(active, intensityScale);
+        internal void RestoreVhsNaoApagarVisualsIfNeededForTests() => RestoreVhsNaoApagarVisualsIfNeeded();
+        internal void RefreshRackVcrInspectableStateForTests(GameDay day) => RefreshRackVcrInspectableState(day);
+        internal void SyncMantleClockInspectableForTests(GameDay day) => SyncMantleClockInspectable(day);
+        #endregion
         public Transform SofaSitPoint => spawnSofaSentado;
         public bool IsTransitioning => isTransitioning;
         public bool IsDemoEnded => demoEnded;
-        public bool IsStimulantBoostOrReboundActive => isStimulantBoostOrReboundActive;
-        private bool IsInteriorProbeInFlight =>
-            inFlightProbe != null && inFlightProbe.isActiveAndEnabled && inFlightProbeRenderId >= 0 &&
-            !inFlightProbe.IsFinishedRendering(inFlightProbeRenderId);
+        public bool IsStimulantBoostOrReboundActive => conditionController != null && conditionController.IsStimulantBoostOrReboundActive;
+        public bool IsRefreshingReflectionProbes => lightingController != null && lightingController.IsRefreshingReflectionProbes;
 
-        public bool IsRefreshingReflectionProbes => probeRefreshCoroutine != null || doorProbeRefreshCoroutine != null || IsInteriorProbeInFlight;
+        private static readonly WaitForSeconds WaitTrapSlamPreImpact = new WaitForSeconds(0.10f);
+        private static readonly WaitForSeconds WaitTrapBlackoutFallback = new WaitForSeconds(0.80f);
+        private static readonly WaitForSeconds WaitTrapMargaretStillness = new WaitForSeconds(0.30f);
+        private static readonly WaitForSeconds WaitTrapLungeFallback = new WaitForSeconds(0.22f);
+        private static readonly WaitForSeconds WaitTrapToDay4Hold = new WaitForSeconds(0.95f);
+        private static readonly WaitForSeconds WaitDay4WindowSkipHold = new WaitForSeconds(0.80f);
+        private static readonly WaitForSeconds WaitDay4EndingHold = new WaitForSeconds(0.90f);
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+        }
+
+        private InteriorLightingController EnsureLightingController()
+        {
+            if (lightingController == null)
+                lightingController = GetComponent<InteriorLightingController>() ?? FindAnyObjectByType<InteriorLightingController>() ?? gameObject.AddComponent<InteriorLightingController>();
+            return lightingController;
+        }
+
+        private Day3ConditionController EnsureConditionController()
+        {
+            if (conditionController == null)
+                conditionController = GetComponent<Day3ConditionController>() ?? FindAnyObjectByType<Day3ConditionController>() ?? gameObject.AddComponent<Day3ConditionController>();
+            return conditionController;
+        }
+
+        private DayTransitionOverlay EnsureTransitionOverlay()
+        {
+            if (transitionOverlay == null)
+                transitionOverlay = GetComponent<DayTransitionOverlay>() ?? FindAnyObjectByType<DayTransitionOverlay>() ?? gameObject.AddComponent<DayTransitionOverlay>();
+            return transitionOverlay;
+        }
+
+        private void SyncLightingDependencies()
+        {
+            lightingController?.BindRuntimeDependencies(casaBase, propsDia3, player, tvController, audioManager, flashlightController, margaretJumpscareObject);
+            conditionController?.BindDependencies(player, sanityEffects, audioManager, objectiveHUD);
+        }
+
+        private LightingEvaluationContext BuildLightingContext() => new LightingEvaluationContext(
+            currentDay, lightingController != null ? lightingController.LastAppliedLightingDay : currentDay,
+            startingDay, isMainMenuShowcaseActive, isTransitioning, day3SafeUnlocked,
+            day3DoorTrapWaitingForEntry, day3DoorTrapCoroutine != null, daughtersRoomTrapScale);
 
         public bool HasCompletedDay3Clue(string taskId)
         {
@@ -253,25 +310,29 @@ namespace Canal420.Core
 
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(this);
+                return;
+            }
             Instance = this;
-            userBrightnessNormalized = Mathf.Clamp(PlayerPrefs.GetFloat(GameSettingsUI.PrefKeyBrightness, 0.50f), 0f, GameSettingsUI.MaxBrightness);
-            softShadowsEnabledByQuality = PlayerPrefs.GetInt(GameSettingsUI.PrefKeyQuality, 2) > 0;
-            brightShadowsEnabled = PlayerPrefs.GetInt(GameSettingsUI.PrefKeyBrightShadows, 0) == 1;
+            InputFacade.ConfigureAsset(inputActions);
+            LocalizationService.ReloadFromSettings();
 
-            if (player == null) player = FindAnyObjectByType<PlayerController>();
+            if (player == null) player = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             if (player != null)
             {
                 flashlightController = player.GetComponent<FlashlightController>();
                 if (flashlightController == null) flashlightController = player.gameObject.AddComponent<FlashlightController>();
             }
-            if (sanityEffects == null) sanityEffects = FindAnyObjectByType<SanityEffects>();
+            if (sanityEffects == null) sanityEffects = SanityEffects.Instance ?? FindAnyObjectByType<SanityEffects>();
             if (tvController == null) tvController = FindAnyObjectByType<TVController>();
             if (objectiveHUD == null) objectiveHUD = GetComponent<ObjectiveHUD>();
-            if (objectiveHUD == null) objectiveHUD = FindAnyObjectByType<ObjectiveHUD>();
+            if (objectiveHUD == null) objectiveHUD = ObjectiveHUD.Instance ?? FindAnyObjectByType<ObjectiveHUD>();
             if (objectiveHUD == null) objectiveHUD = gameObject.AddComponent<ObjectiveHUD>();
 
             if (audioManager == null) audioManager = GetComponent<Canal420AudioManager>();
-            if (audioManager == null) audioManager = FindAnyObjectByType<Canal420AudioManager>();
+            if (audioManager == null) audioManager = Canal420AudioManager.Instance ?? FindAnyObjectByType<Canal420AudioManager>();
             if (audioManager == null) audioManager = gameObject.AddComponent<Canal420AudioManager>();
 
             horrorDirector = GetComponent<PsychologicalHorrorDirector>();
@@ -280,7 +341,7 @@ namespace Canal420.Core
 
             HorrorScreenOverlay.EnsureExists();
 
-            if (GetComponent<GameSettingsUI>() == null && FindAnyObjectByType<GameSettingsUI>() == null)
+            if (GetComponent<GameSettingsUI>() == null && GameSettingsUI.Instance == null && FindAnyObjectByType<GameSettingsUI>() == null)
             {
                 gameObject.AddComponent<GameSettingsUI>();
             }
@@ -290,10 +351,15 @@ namespace Canal420.Core
                 margaretJumpscareObject.SetActive(false);
             }
 
-            CacheRoomLights();
-            DisableLegacyHeadlightAndMainLight();
+            InteriorLightingController lighting = EnsureLightingController();
+            EnsureConditionController();
+            DayTransitionOverlay overlay = EnsureTransitionOverlay();
+            SyncLightingDependencies();
+            lighting.InitializePreferencesFromStore();
+            lighting.CacheRoomLights();
+            lighting.DisableLegacyHeadlightAndMainLight(player);
             ValidateSpawnReferences();
-            BuildTransitionOverlayUI();
+            overlay.EnsureBuilt(showOpeningTitleOnStart);
 
             skipStudioLogoOnThisLoad = MainMenuUI.ConsumeSkipStudioLogoFlag();
             bool willOpenMainMenu = Application.isPlaying
@@ -301,9 +367,9 @@ namespace Canal420.Core
                 && !MainMenuUI.SuppressAutoBootstrapForTests
                 && !MainMenuUI.PeekSkipMainMenuFlag();
 
-            if (willOpenMainMenu && blackFadeGroup != null)
+            if (willOpenMainMenu)
             {
-                blackFadeGroup.alpha = 0f;
+                overlay.SetBlackFadeAlphaImmediate(0f);
             }
 
             bool willPlayStudioLogo = showOpeningTitleOnStart
@@ -313,15 +379,14 @@ namespace Canal420.Core
                 && !willOpenMainMenu;
             if (willPlayStudioLogo)
             {
-                EnsureStudioLogoUIReady();
+                overlay.EnsureStudioLogoUIReady(showOpeningTitleOnStart);
                 if (player != null)
                 {
                     player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
                 }
                 if (audioManager != null)
                 {
-                    float silenceSpan = 0.25f + Mathf.Max(0.15f, studioLogoFadeInDuration) + Mathf.Max(0f, studioLogoHoldDuration) + Mathf.Max(0.15f, studioLogoFadeOutDuration);
-                    audioManager.PulseSilenceDread(silenceSpan, 0.35f);
+                    audioManager.PulseSilenceDread(overlay.ComputeIntroSilenceSpan(), 0.35f);
                 }
             }
         }
@@ -340,11 +405,6 @@ namespace Canal420.Core
 
         private void OnDisable()
         {
-            if (Instance == this)
-            {
-                Shader.SetGlobalFloat(TrapBlackout, 0f);
-                Shader.SetGlobalFloat(DawnFactor, 0f);
-            }
             InspectableObject.OnTaskCompleted -= HandleTaskCompleted;
             InspectableObject.OnLockedRequirementAttempted -= HandleLockedRequirementAttempted;
             TVController.OnMissingRemoteBatteriesAttempted -= HandleDay1MissingRemoteBatteries;
@@ -354,106 +414,14 @@ namespace Canal420.Core
             SafeBoxPuzzle.OnSafeUnlockedGlobal -= HandleDay3SafeUnlocked;
             UnsubscribeDoorEvents();
             CancelRuntimeProbeRefresh();
-#if UNITY_EDITOR
-            CancelEditModeProbeRefresh();
-#endif
         }
 
         private void OnDestroy()
         {
-            probeRefreshCoroutine = null;
-            inFlightProbe = null;
-            inFlightProbeRenderId = -1;
-#if UNITY_EDITOR
-            CancelEditModeProbeRefresh();
-#endif
-            foreach (var pair in fixtureMaterials)
-            {
-                Renderer fixture = pair.Key;
-                var (source, live) = pair.Value;
-                if (fixture != null && fixture.sharedMaterial == live) fixture.sharedMaterial = source;
-                if (live != null) Destroy(live);
-            }
-            fixtureMaterials.Clear();
             if (Instance == this) Instance = null;
-            if (transitionCanvasObject != null) Destroy(transitionCanvasObject);
-            lampVisualCache.Clear();
         }
 
-        private static string GetLampIdentifier(Light l)
-        {
-            if (l == null) return string.Empty;
-            return l.transform.parent != null
-                ? $"{l.transform.parent.name}_{l.name}".ToLowerInvariant()
-                : l.name.ToLowerInvariant();
-        }
-
-        private void CacheRoomLights()
-        {
-            eastCorridorLight = null;
-            centerCorridorLight = null;
-            westCorridorLight = null;
-            daughtersRoomLight = null;
-            livingRoomLight = null;
-            kitchenLight = null;
-            if (houseInteriorLights == null) return;
-
-            for (int i = 0; i < houseInteriorLights.Length; i++)
-            {
-                Light l = houseInteriorLights[i];
-                if (l == null) continue;
-                string n = GetLampIdentifier(l);
-                if (n.Contains("corredor_leste"))
-                {
-                    eastCorridorLight = l;
-                }
-                else if (n.Contains("corredor_centro"))
-                {
-                    centerCorridorLight = l;
-                }
-                else if (n.Contains("corredor_oeste"))
-                {
-                    westCorridorLight = l;
-                }
-                else if (n.Contains("quartofilhas"))
-                {
-                    daughtersRoomLight = l;
-                }
-                else if (n.Contains("sala")) livingRoomLight = l;
-                else if (n.Contains("cozinha")) kitchenLight = l;
-            }
-        }
-
-        public void SetCorridorAutoSputterSuppressed(bool suppressed)
-        {
-            if (suppressed)
-                corridorAutoSputterSuppressDepth++;
-            else
-                corridorAutoSputterSuppressDepth = Mathf.Max(0, corridorAutoSputterSuppressDepth - 1);
-        }
-
-        private void DisableLegacyHeadlightAndMainLight()
-        {
-            if (houseMainLight != null)
-            {
-                houseMainLight.intensity = 0f;
-                houseMainLight.enabled = false;
-            }
-
-            if (player != null && player.CameraTransform != null)
-            {
-                Transform legacyHeadlight = player.CameraTransform.Find("Luz_Adaptacao_Escuro");
-                if (legacyHeadlight != null)
-                {
-                    if (legacyHeadlight.TryGetComponent<Light>(out Light l))
-                    {
-                        l.intensity = 0f;
-                        l.enabled = false;
-                    }
-                    Destroy(legacyHeadlight.gameObject);
-                }
-            }
-        }
+        public void SetCorridorAutoSputterSuppressed(bool suppressed) => lightingController?.SetCorridorAutoSputterSuppressed(suppressed);
 
         private void SubscribeDoorEvents()
         {
@@ -509,10 +477,7 @@ namespace Canal420.Core
 
         public void SetBlackFadeAlphaImmediate(float alpha)
         {
-            if (blackFadeGroup != null)
-            {
-                blackFadeGroup.alpha = Mathf.Clamp01(alpha);
-            }
+            transitionOverlay?.SetBlackFadeAlphaImmediate(alpha);
         }
 
         public void EnterMainMenuShowcase()
@@ -526,15 +491,8 @@ namespace Canal420.Core
             activeTransitionCoroutine = null;
             day4EndingCoroutine = null;
             StopTransientDayCoroutines();
-            lastProbeRefreshFrame = -1;
-            HideDay4GazePrompt();
-
-            if (blackFadeGroup != null) blackFadeGroup.alpha = 0f;
-            if (titleCanvasGroup != null) titleCanvasGroup.alpha = 0f;
-            if (subCanvasGroup != null) subCanvasGroup.alpha = 0f;
-            if (studioLogoGroup != null) studioLogoGroup.alpha = 0f;
-            if (studioLogoRoot != null) studioLogoRoot.SetActive(false);
-            if (endDemoHintObj != null) endDemoHintObj.SetActive(false);
+            lightingController?.ResetFrameAndSuppressionState();
+            transitionOverlay?.ResetVisualsForMenuShowcase();
 
             SafeBoxPuzzle.CloseAnyOpenKeypad();
             DocumentJournalUI.Instance?.CloseJournal(restorePlayerControls: false);
@@ -550,13 +508,11 @@ namespace Canal420.Core
                 InteractionSystem.Instance.ClearSubtitleImmediate();
             }
 
-            day3BlackoutVertigo01 = 0f;
-            day3PostCrashVertigoActive = false;
-            day3VertigoWasDrivingModulation = false;
             StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: true);
 
             if (player != null)
             {
+                player.DisableRestrictedLook();
                 player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: false);
                 player.SetDepressantEffect(false);
                 player.SetActivatingDrugEffect(false);
@@ -565,6 +521,7 @@ namespace Canal420.Core
                 player.ResetCrouchImmediate();
                 player.SetHorrorCameraInfluence(0f, 0f);
             }
+            SetSofaCollisionEnabled(true);
             if (flashlightController != null)
             {
                 flashlightController.SetEquipped(false, turnOnImmediately: false, playSound: false);
@@ -583,13 +540,14 @@ namespace Canal420.Core
             }
             if (horrorDirector != null)
             {
-                horrorDirector.ConfigureForDay(GameDay.Day1, player, audioManager, houseInteriorLights, eastCorridorLight, corridorLockedDoor);
+                horrorDirector.ConfigureForDay(GameDay.Day1, player, audioManager, corridorLockedDoor);
             }
             if (margaretJumpscareObject != null) margaretJumpscareObject.SetActive(false);
             SetMargaretChiaroscuroLightsActive(false, 0f);
 
-            FaucetWaterController bathroomFaucet = FindAnyObjectByType<FaucetWaterController>(FindObjectsInactive.Include);
-            if (bathroomFaucet != null) bathroomFaucet.ResetImmediate();
+            if (cachedBathroomFaucet == null)
+                cachedBathroomFaucet = FindAnyObjectByType<FaucetWaterController>(FindObjectsInactive.Include);
+            if (cachedBathroomFaucet != null) cachedBathroomFaucet.ResetImmediate();
             RefreshWatchersCacheAndDisarmAll();
 
             // Clean, spoiler-free Sala de Estar for the live 3D title showcase
@@ -598,6 +556,14 @@ namespace Canal420.Core
                 casaBase.SetActive(true);
                 ResetFreeInteriorDoors();
                 ResetAllContainersInGroup(casaBase, GameDay.Day1);
+            }
+            if (officeDoor != null)
+            {
+                officeDoor.ConfigureLockState(locked: true, allowSafeKey: false, forceCloseImmediately: true, keyItemId: "chave_escritorio");
+            }
+            if (corridorLockedDoor != null)
+            {
+                corridorLockedDoor.ConfigureLockState(locked: true, allowSafeKey: false, forceCloseImmediately: true);
             }
             if (propsDia1 != null) propsDia1.SetActive(false);
             if (propsDia2 != null) propsDia2.SetActive(false);
@@ -743,36 +709,9 @@ namespace Canal420.Core
                 return;
             }
 
-            if (corridorAutoSputterSuppressDepth == 0
-                && eastCorridorLight != null
-                && eastCorridorLight.enabled
-                && eastCorridorBaseIntensity > 0.02f)
+            if (lightingController != null)
             {
-                // Ageing contact in the east arm only. The filament cools during a
-                // dip and needs longer to recover. Scripted blackouts still cut instantly.
-                bool strained = currentDay == GameDay.Day3 && (day3SafeUnlocked || completedDay3Clues.Count >= 2);
-                float t = Time.time;
-                float contact = Mathf.PerlinNoise(t * (strained ? 5.7f : 2.6f), 2.3f);
-                float threshold = strained ? 0.34f : currentDay == GameDay.Day1 ? 0.17f : 0.235f;
-                float dip = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(threshold + 0.06f, threshold - 0.07f, contact));
-                float voltage = 0.965f + 0.065f * Mathf.PerlinNoise(1.7f, t * 0.69f) - dip * (strained ? 0.76f : 0.44f);
-                float previous = Mathf.Clamp01(eastCorridorLight.intensity / eastCorridorBaseIntensity);
-                float response = 1f - Mathf.Exp(-Time.deltaTime * (voltage < previous ? 31f : 13f));
-                float sputter = Mathf.Lerp(previous, voltage, response);
-                eastCorridorLight.intensity = eastCorridorBaseIntensity * sputter;
-                // Cooling tungsten filament shifts physically warmer during voltage dips (strictly sat <= 0.45).
-                float dipCool = Mathf.Clamp01((1f - sputter) * 1.15f);
-                eastCorridorLight.color = Color.Lerp(eastCorridorBaseColor, new Color(0.94f, 0.67f, 0.52f), dipCool * 0.62f);
-                SyncFixtureEmissive(eastCorridorLight, sputter);
-                if (audioManager != null)
-                {
-                    audioManager.SetCorridorFlickerBuzz(Mathf.Clamp01(sputter));
-                }
-            }
-            else if (corridorAutoSputterSuppressDepth == 0
-                     && (eastCorridorLight == null || !eastCorridorLight.enabled || eastCorridorBaseIntensity <= 0.02f))
-            {
-                if (audioManager != null) audioManager.SetCorridorFlickerBuzz(0f);
+                lightingController.UpdateEastCorridorSputter(currentDay, day3SafeUnlocked, completedDay3Clues.Count, audioManager);
             }
 
             if (day3DoorTrapWaitingForEntry)
@@ -930,7 +869,7 @@ namespace Canal420.Core
                     EnsureFlashlightController();
                     if (flashlightController != null)
                     {
-                        flashlightController.SetShadowQuality(softShadowsEnabledByQuality);
+                        flashlightController.SetShadowQuality(EnsureLightingController().SoftShadowsEnabledByQuality);
                         flashlightController.SetEquipped(true, turnOnImmediately: true, playSound: true);
                     }
                     if (horrorDirector != null) horrorDirector.NotifyDay3FlashlightCollected();
@@ -942,20 +881,17 @@ namespace Canal420.Core
                 }
                 else if (normalized == "engolir_capsula_dia3")
                 {
-                    day3CapsulesConsumedCount++;
-                    day3PostCrashVertigoActive = false;
-                    day3BlackoutVertigo01 = 0f;
-                    day3VertigoHeartbeatTimer = 0f;
-                    day3VertigoWasDrivingModulation = false;
+                    Day3ConditionController cond = EnsureConditionController();
+                    SyncLightingDependencies();
+                    cond.RegisterStimulantCapsuleConsumed();
 
-                    if (!day3MandatoryPillTaken)
+                    if (!cond.Day3MandatoryPillTaken)
                     {
-                        day3MandatoryPillTaken = true;
+                        cond.RegisterMandatoryPillTaken();
                         bool alreadyCrashedFromNewspaper = completedDay3Clues.Contains("arquivo_metalico_opc");
-                        if (!alreadyCrashedFromNewspaper)
+                        if (!alreadyCrashedFromNewspaper && player != null)
                         {
-                            day3BaseStimulantActive = true;
-                            if (player != null) player.SetActivatingDrugEffect(true);
+                            player.SetActivatingDrugEffect(true);
                         }
                         if (objectiveHUD != null)
                         {
@@ -1137,7 +1073,7 @@ namespace Canal420.Core
 
         private void EnsureFlashlightController()
         {
-            if (player == null) player = FindAnyObjectByType<PlayerController>();
+            if (player == null) player = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             if (player != null && flashlightController == null)
             {
                 flashlightController = player.GetComponent<FlashlightController>();
@@ -1173,555 +1109,89 @@ namespace Canal420.Core
 
         private void UpdateDay3SystemicVertigo()
         {
-            bool activeWindow = currentDay == GameDay.Day3
-                && !isTransitioning
-                && !day3DoorTrapWaitingForEntry
-                && !isStimulantBoostOrReboundActive
-                && player != null
-                && ((!day3MandatoryPillTaken && InventoryState.HasItem("lanterna_dia3")) || day3PostCrashVertigoActive);
-
-            if (!activeWindow)
-            {
-                if (!isStimulantBoostOrReboundActive && (day3BlackoutVertigo01 > 0.001f || day3VertigoWasDrivingModulation))
-                {
-                    day3BlackoutVertigo01 = Mathf.MoveTowards(day3BlackoutVertigo01, 0f, Time.deltaTime * 1.5f);
-                    if (player != null)
-                    {
-                        player.SetChemicalVertigo(day3BlackoutVertigo01);
-                    }
-                    if (day3BlackoutVertigo01 <= 0.001f)
-                    {
-                        day3BlackoutVertigo01 = 0f;
-                        day3VertigoWasDrivingModulation = false;
-                        if (sanityEffects != null) sanityEffects.ClearStimulantModulationImmediate();
-                    }
-                    else if (sanityEffects != null)
-                    {
-                        sanityEffects.SetStimulantModulation(0f, day3BlackoutVertigo01 * 0.72f, 0f);
-                    }
-                }
-                return;
-            }
-
-            bool isMoving = player.Controller != null && new Vector2(player.Controller.velocity.x, player.Controller.velocity.z).magnitude > 0.25f;
-            float clueScale = Mathf.Clamp01((completedDay3Clues.Count + (InventoryState.HasItem("energia_corredor_ativa") ? 1 : 0)) / 4f);
-            float moveRate = Mathf.Lerp(0.055f, 0.095f, clueScale) * (player.IsSprinting ? 1.35f : 1.0f);
-            float idleFloor = day3PostCrashVertigoActive ? 0.28f : 0.22f;
-
-            if (isMoving)
-            {
-                day3BlackoutVertigo01 = Mathf.MoveTowards(day3BlackoutVertigo01, 0.92f, Time.deltaTime * moveRate);
-            }
-            else
-            {
-                day3BlackoutVertigo01 = Mathf.MoveTowards(day3BlackoutVertigo01, idleFloor, Time.deltaTime * 0.12f);
-            }
-
-            player.SetChemicalVertigo(day3BlackoutVertigo01);
-
-            float beatPulse01 = 0f;
-            if (day3BlackoutVertigo01 >= 0.45f)
-            {
-                float sev = Mathf.InverseLerp(0.45f, 0.92f, day3BlackoutVertigo01);
-                float interval = Mathf.Lerp(1.25f, 0.78f, sev);
-                day3VertigoHeartbeatTimer -= Time.deltaTime;
-                if (day3VertigoHeartbeatTimer <= 0f)
-                {
-                    day3VertigoHeartbeatTimer = interval;
-                    if (audioManager != null)
-                    {
-                        float beatVol = Mathf.Lerp(0.42f, 0.86f, sev);
-                        float beatPitch = Mathf.Lerp(1.02f, 0.90f, sev);
-                        audioManager.PlayFoley2D(FoleySoundId.HeavyHeartbeatThud, beatVol, beatPitch);
-                    }
-                }
-
-                float sinceBeat = Mathf.Max(0f, interval - day3VertigoHeartbeatTimer);
-                if (sinceBeat < 0.72f)
-                {
-                    beatPulse01 = Mathf.Clamp01(Mathf.Exp(-sinceBeat * 5.8f) + 0.52f * Mathf.Exp(-Mathf.Abs(sinceBeat - 0.175f) * 20f));
-                }
-            }
-            else
-            {
-                day3VertigoHeartbeatTimer = 0f;
-            }
-
-            if (sanityEffects != null)
-            {
-                sanityEffects.SetStimulantModulation(0f, day3BlackoutVertigo01 * 0.72f, beatPulse01);
-            }
-            day3VertigoWasDrivingModulation = true;
-
-            if (day3BlackoutVertigo01 >= 0.48f && (InteractionSystem.Instance == null || !InteractionSystem.Instance.IsDocumentOpen))
-            {
-                if (!day3MandatoryPillTaken && !day3Phase1VertigoHintShown)
-                {
-                    day3Phase1VertigoHintShown = true;
-                    if (InteractionSystem.Instance != null)
-                    {
-                        InteractionSystem.Instance.ShowSubtitle(
-                            "Minha vista tá escurecendo de novo... preciso tomar aquelas pílulas na sala antes que eu apague.",
-                            5.6f);
-                    }
-                    if (objectiveHUD != null)
-                    {
-                        objectiveHUD.SetObjectiveVisible("engolir_capsula_dia3", true);
-                    }
-                }
-                else if (day3PostCrashVertigoActive && day3CapsulesConsumedCount < 2 && !day3Phase2VertigoHintShown)
-                {
-                    day3Phase2VertigoHintShown = true;
-                    if (InteractionSystem.Instance != null)
-                    {
-                        InteractionSystem.Instance.ShowSubtitle(
-                            "A tontura voltou com tudo... ainda tem mais uma cápsula na cartela da sala.",
-                            5.6f);
-                    }
-                    if (objectiveHUD != null)
-                    {
-                        objectiveHUD.SetObjectiveVisible("engolir_capsula_dia3", true);
-                    }
-                }
-            }
+            EnsureConditionController()?.UpdateSystemicVertigo(
+                currentDay,
+                isTransitioning,
+                day3DoorTrapWaitingForEntry,
+                completedDay3Clues.Count);
         }
 
         public bool CanConsumeStimulantCapsule(out string blockedReason)
         {
-            blockedReason = string.Empty;
-            if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-            {
-                blockedReason = "Agora não.";
-                return false;
-            }
-
-            if (!InventoryState.HasItem("lanterna_dia3"))
-            {
-                blockedReason = "Tá escuro demais, não consigo nem ver o que tô pegando.";
-                RefreshDay3Objective();
-                return false;
-            }
-
-            // The clipping may be waiting behind another clue. Do not consume a dose
-            // that its pending crash would immediately cancel.
-            if (isStimulantBoostOrReboundActive || pendingDay3Clues.Contains("arquivo_metalico_opc"))
-                return false;
-
-            return true;
+            return EnsureConditionController().CanConsumeStimulantCapsule(
+                currentDay,
+                isTransitioning,
+                day3DoorTrapWaitingForEntry,
+                pendingDay3Clues.Contains("arquivo_metalico_opc"),
+                out blockedReason,
+                RefreshDay3Objective);
         }
 
         public void TriggerStimulantDrySwallowBoost()
         {
-            if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-                return;
-
-            float startSpeedBlend = player != null
-                ? player.CurrentStimulantSpeedBlend
-                : (day3BaseStimulantActive ? 1f : 0f);
-            StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: false);
-            stimulantEffectCoroutine = StartCoroutine(RunStimulantDrySwallowRoutine(startSpeedBlend));
+            EnsureConditionController();
+            SyncLightingDependencies();
+            conditionController.TriggerDrySwallowBoost(
+                currentDay,
+                isTransitioning,
+                day3DoorTrapWaitingForEntry,
+                () => currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry);
         }
 
         private void BeginDay3NewspaperChemicalCrash()
         {
-            day3BaseStimulantActive = false;
-            if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-            {
-                StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: true);
-                return;
-            }
-
-            float startSpeedBlend = player != null ? player.CurrentStimulantSpeedBlend : 1f;
-            float startRebound = sanityEffects != null ? sanityEffects.CurrentChemicalRebound01 : 0f;
-            if (stimulantEffectCoroutine != null)
-            {
-                StopCoroutine(stimulantEffectCoroutine);
-                stimulantEffectCoroutine = null;
-            }
-            if (audioManager != null) audioManager.SetStimulantRoomToneClarity(0f);
-            stimulantEffectCoroutine = StartCoroutine(RunNewspaperChemicalCrashRoutine(startSpeedBlend, startRebound));
+            EnsureConditionController();
+            SyncLightingDependencies();
+            conditionController.BeginNewspaperChemicalCrash(
+                currentDay,
+                isTransitioning,
+                day3DoorTrapWaitingForEntry,
+                () => currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry);
         }
 
         private void StopAndResetStimulantEffectsImmediate(bool clearPlayerDrugState)
         {
-            if (stimulantEffectCoroutine != null)
-            {
-                StopCoroutine(stimulantEffectCoroutine);
-                stimulantEffectCoroutine = null;
-            }
-
-            isStimulantBoostOrReboundActive = false;
-            day3BlackoutVertigo01 = 0f;
-            day3VertigoHeartbeatTimer = 0f;
-            day3VertigoWasDrivingModulation = false;
-            if (audioManager != null) audioManager.SetStimulantRoomToneClarity(0f);
-            if (sanityEffects != null) sanityEffects.ClearStimulantModulationImmediate();
-
-            if (player != null)
-            {
-                if (clearPlayerDrugState)
-                {
-                    player.SetActivatingDrugEffect(false);
-                }
-                player.ResetChemicalEffectsImmediate();
-            }
-        }
-
-        private IEnumerator RunStimulantDrySwallowRoutine(float startSpeedBlend)
-        {
-            const float stabilizeDuration = 14.0f;
-            const float reboundDuration = 8.0f;
-            const float totalDuration = stabilizeDuration + reboundDuration;
-            const float beatInterval = 0.86f;
-
-            isStimulantBoostOrReboundActive = true;
-            float elapsed = 0f;
-            float nextBeatTime = stabilizeDuration + 0.12f;
-            float lastBeatTime = -10f;
-
-            while (elapsed < totalDuration)
-            {
-                if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-                {
-                    StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: !day3BaseStimulantActive);
-                    yield break;
-                }
-
-                float dt = NarrativeTime.DeltaTime;
-                if (dt <= 0f)
-                {
-                    yield return null;
-                    continue;
-                }
-                elapsed += dt;
-
-                if (elapsed < stabilizeDuration)
-                {
-                    // 0..14s: temporary stabilization of tremor/buzz/focus while sustaining activatingDrugMoveSpeed
-                    float rampIn = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / 1.10f));
-                    float tailFade = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((elapsed - (stabilizeDuration - 1.15f)) / 1.15f));
-                    float stab01 = rampIn * tailFade;
-                    float currentSpeedBlend = Mathf.Lerp(startSpeedBlend, 1f, rampIn);
-
-                    if (player != null)
-                    {
-                        player.SetChemicalEffectModifiers(
-                            speedBlend01: currentSpeedBlend,
-                            speedMultiplier: 1f,
-                            lookDrag01: 0f,
-                            eyeDropMeters: 0f,
-                            pitchOffsetDeg: 0f,
-                            rollOffsetDeg: 0f,
-                            fovOffsetDeg: 0.9f * stab01);
-                    }
-
-                    if (sanityEffects != null) sanityEffects.SetStimulantModulation(stab01, 0f, 0f);
-                    if (audioManager != null) audioManager.SetStimulantRoomToneClarity(stab01);
-                }
-                else
-                {
-                    // 14..22s: 8s chemical rebound — subtle FOV narrowing, vignette/grain pulse + heavy heartbeat, momentary camera weight
-                    float rebElapsed = elapsed - stabilizeDuration;
-                    float u = Mathf.Clamp01(rebElapsed / reboundDuration);
-                    float rise = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.22f));
-                    float recover = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.66f) / 0.34f));
-                    float rebound01 = rise * recover;
-
-                    if (elapsed >= nextBeatTime && rebound01 > 0.16f)
-                    {
-                        lastBeatTime = elapsed;
-                        nextBeatTime = elapsed + beatInterval;
-                        float beatVol = Mathf.Lerp(0.55f, 0.94f, rebound01);
-                        float beatPitch = Mathf.Lerp(1.04f, 0.90f, u);
-                        if (audioManager != null) audioManager.PlayFoley2D(FoleySoundId.HeavyHeartbeatThud, beatVol, beatPitch);
-                    }
-
-                    float sinceBeat = elapsed - lastBeatTime;
-                    float beatPulse01 = (sinceBeat >= 0f && sinceBeat < 0.72f)
-                        ? Mathf.Clamp01(Mathf.Exp(-sinceBeat * 5.8f) + 0.56f * Mathf.Exp(-Mathf.Abs(sinceBeat - 0.175f) * 20f))
-                        : 0f;
-
-                    float speedBlend = day3BaseStimulantActive ? 1f : Mathf.Lerp(1f, 0f, Mathf.SmoothStep(0f, 1f, u));
-                    float speedMult = 1f - (0.12f * rebound01);
-                    float fovNarrow = -rebound01 * (2.5f + 1.8f * beatPulse01);
-                    float camWeightPitch = rebound01 * (1.45f + 0.55f * beatPulse01);
-                    float camWeightRoll = Mathf.Sin(elapsed * 1.85f) * 1.10f * rebound01;
-
-                    if (player != null)
-                    {
-                        player.SetChemicalEffectModifiers(
-                            speedBlend01: speedBlend,
-                            speedMultiplier: speedMult,
-                            lookDrag01: rebound01 * 0.85f,
-                            eyeDropMeters: rebound01 * 0.045f,
-                            pitchOffsetDeg: camWeightPitch,
-                            rollOffsetDeg: camWeightRoll,
-                            fovOffsetDeg: fovNarrow);
-                    }
-
-                    if (sanityEffects != null) sanityEffects.SetStimulantModulation(0f, rebound01, beatPulse01);
-                    if (audioManager != null) audioManager.SetStimulantRoomToneClarity(0f);
-                }
-
-                yield return null;
-            }
-
-            StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: !day3BaseStimulantActive);
-        }
-
-        private IEnumerator RunNewspaperChemicalCrashRoutine(float startSpeedBlend, float startRebound)
-        {
-            const float crashDuration = 4.6f;
-            const float beatInterval = 0.92f;
-
-            isStimulantBoostOrReboundActive = true;
-            float clampedStartSpeed = Mathf.Clamp01(startSpeedBlend);
-            float clampedStartRebound = Mathf.Clamp01(startRebound);
-            float elapsed = 0f;
-            float nextBeatTime = 0.25f;
-            float lastBeatTime = -10f;
-
-            while (elapsed < crashDuration)
-            {
-                if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-                {
-                    StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: true);
-                    yield break;
-                }
-
-                float dt = NarrativeTime.DeltaTime;
-                if (dt <= 0f)
-                {
-                    yield return null;
-                    continue;
-                }
-                elapsed += dt;
-                float u = Mathf.Clamp01(elapsed / crashDuration);
-
-                // Smooth gradual drop from current stimulant speed down to normalMoveSpeed (0.0) without snapping
-                float speedBlend = Mathf.Lerp(clampedStartSpeed, 0f, Mathf.SmoothStep(0f, 1f, u));
-                float waveEnv = Mathf.Sin(u * Mathf.PI);
-                float carryEnv = clampedStartRebound * (1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.35f)));
-                float crashEnv = Mathf.Clamp01(Mathf.Max(waveEnv, carryEnv));
-                float speedMult = 1f - (0.09f * crashEnv);
-
-                if (elapsed >= nextBeatTime && crashEnv > 0.24f)
-                {
-                    lastBeatTime = elapsed;
-                    nextBeatTime = elapsed + beatInterval;
-                    if (audioManager != null) audioManager.PlayFoley2D(FoleySoundId.HeavyHeartbeatThud, 0.62f + 0.28f * crashEnv, Mathf.Lerp(0.96f, 0.84f, u));
-                }
-
-                float sinceBeat = elapsed - lastBeatTime;
-                float beatPulse01 = (sinceBeat >= 0f && sinceBeat < 0.72f)
-                    ? Mathf.Clamp01(Mathf.Exp(-sinceBeat * 5.8f) + 0.52f * Mathf.Exp(-Mathf.Abs(sinceBeat - 0.175f) * 20f))
-                    : 0f;
-
-                if (player != null)
-                {
-                    player.SetChemicalEffectModifiers(
-                        speedBlend01: speedBlend,
-                        speedMultiplier: speedMult,
-                        lookDrag01: crashEnv * 0.78f,
-                        eyeDropMeters: crashEnv * 0.040f,
-                        pitchOffsetDeg: crashEnv * (1.25f + 0.45f * beatPulse01),
-                        rollOffsetDeg: Mathf.Sin(elapsed * 1.65f) * 0.90f * crashEnv,
-                        fovOffsetDeg: -crashEnv * (2.2f + 1.3f * beatPulse01));
-                }
-
-                if (sanityEffects != null) sanityEffects.SetStimulantModulation(0f, crashEnv * 0.88f, beatPulse01);
-                if (audioManager != null) audioManager.SetStimulantRoomToneClarity(0f);
-
-                yield return null;
-            }
-
-            StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: true);
-            if (currentDay == GameDay.Day3 && !isTransitioning && !day3DoorTrapWaitingForEntry && day3CapsulesConsumedCount < 2)
-            {
-                day3PostCrashVertigoActive = true;
-                day3BlackoutVertigo01 = 0.22f;
-            }
-        }
-
-        private Light FindSecondaryLightContaining(string tokenLower)
-        {
-            if (secondaryMotivatedLights == null) return null;
-            for (int i = 0; i < secondaryMotivatedLights.Length; i++)
-            {
-                Light sec = secondaryMotivatedLights[i];
-                if (sec != null && sec.name.ToLowerInvariant().Contains(tokenLower))
-                {
-                    return sec;
-                }
-            }
-            return null;
+            conditionController?.StopAndResetImmediate(clearPlayerDrugState);
         }
 
         private IEnumerator PlayEastCorridorBeckonCueRoutine()
         {
-            yield return NarrativeTime.Wait(1.35f);
-            if (currentDay != GameDay.Day2 || isTransitioning) yield break;
-
-            if (audioManager != null)
+            try
             {
-                Vector3 eastPos = eastCorridorLight != null
-                    ? eastCorridorLight.transform.position
-                    : new Vector3(1.78f, 2.55f, 4.03f);
-                audioManager.PlayFoley3D(FoleySoundId.BulbFlickerBuzz, eastPos, 0.78f);
-                audioManager.PlayFoley3D(FoleySoundId.DistantFloorCreak, new Vector3(eastPos.x, 0.1f, Mathf.Max(2.2f, eastPos.z - 0.8f)), 0.85f);
+                // Defer until the Day 2 6.2s cassette playback finishes (GAMEPLAY-004).
+                yield return NarrativeTime.Wait(6.35f);
+                if (currentDay != GameDay.Day2 || isTransitioning) yield break;
+
+                if (audioManager != null)
+                {
+                    Light eastLight = lightingController != null ? lightingController.EastCorridorLight : null;
+                    Vector3 eastPos = eastLight != null
+                        ? eastLight.transform.position
+                        : new Vector3(1.78f, 2.55f, 4.03f);
+                    audioManager.PlayFoley3D(FoleySoundId.BulbFlickerBuzz, eastPos, 0.78f);
+                    audioManager.PlayFoley3D(FoleySoundId.DistantFloorCreak, new Vector3(eastPos.x, 0.1f, Mathf.Max(2.2f, eastPos.z - 0.8f)), 0.85f);
+                }
+            }
+            finally
+            {
+                day2BeckonCoroutine = null;
             }
         }
 
         private IEnumerator RestoreDay3CorridorCircuitLightsRoutine()
         {
-            if (day3RestoredCircuitLight != null)
-            {
-                day3RestoredCircuitLight.enabled = true;
-            }
-
-            Vector3 buzzPos = westCorridorLight != null
-                ? westCorridorLight.transform.position
-                : (eastCorridorLight != null ? eastCorridorLight.transform.position : new Vector3(-0.42f, 2.55f, 1.28f));
-
-            for (int step = 0; step < 3; step++)
-            {
-                if (currentDay != GameDay.Day3 || isTransitioning)
-                {
-                    day3CircuitRestoreCoroutine = null;
-                    yield break;
-                }
-
-                bool on = (step % 2 == 0);
-                SetDay3CircuitLightsState(on, on ? 0.55f : 0f);
-                if (step == 0 && audioManager != null)
-                {
-                    audioManager.SetPowerGridState(true);
-                }
-                if (step == 1)
-                {
-                    ArmWatchersForDay(GameDay.Day3, "dia3_energia");
-                }
-                if (on && audioManager != null)
-                {
-                    audioManager.PlayFoley3D(FoleySoundId.BulbFlickerBuzz, buzzPos, 0.75f);
-                }
-                yield return new WaitForSeconds(0.11f);
-            }
-
-            if (currentDay == GameDay.Day3 && !isTransitioning)
-            {
-                SetDay3CircuitLightsState(true, 1f);
-                RefreshInteriorReflectionProbes();
-            }
-            day3CircuitRestoreCoroutine = null;
+            EnsureLightingController();
+            SyncLightingDependencies();
+            return lightingController.RunDay3CorridorCircuitRestoreRoutine(
+                () => currentDay != GameDay.Day3 || isTransitioning,
+                () => day3SafeUnlocked,
+                () => isMainMenuShowcaseActive,
+                () => ArmWatchersForDay(GameDay.Day3, "dia3_energia"),
+                () => day3CircuitRestoreCoroutine = null);
         }
 
-        private void SetDay3CircuitLightsState(bool enabledState, float intensityScale)
-        {
-            float lampMult = GetUserLampMultiplier();
-            float ambMult = GetUserAmbientMultiplier();
-            bool on = enabledState && intensityScale > 0.01f;
-            float warmIntensity = 0.62f * lampMult;
-            float coolIntensity = 0.76f * lampMult;
-
-            if (houseInteriorLights != null)
-            {
-                for (int i = 0; i < houseInteriorLights.Length; i++)
-                {
-                    Light l = houseInteriorLights[i];
-                    if (l == null) continue;
-                    string n = GetLampIdentifier(l);
-                    if (n.Contains("corredor_oeste"))
-                    {
-                        l.enabled = on;
-                        l.color = new Color(0.95f, 0.76f, 0.54f);
-                        l.intensity = on ? (day3SafeUnlocked ? 0.18f : 0.48f) * intensityScale * lampMult : 0f;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("corredor_centro"))
-                    {
-                        float siegeScale = day3SafeUnlocked ? 0.42f : 1.0f;
-                        l.enabled = on;
-                        l.color = Color.Lerp(new Color(0.95f, 0.76f, 0.54f), new Color(0.98f, 0.90f, 0.78f), 0.44f);
-                        l.intensity = on ? 0.56f * intensityScale * siegeScale * lampMult : 0f;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("corredor_leste"))
-                    {
-                        l.enabled = on;
-                        eastCorridorBaseColor = new Color(0.92f, 0.72f, 0.52f);
-                        l.color = eastCorridorBaseColor;
-                        eastCorridorBaseIntensity = on ? (0.46f * intensityScale * lampMult) : 0f;
-                        l.intensity = eastCorridorBaseIntensity;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("escritorio"))
-                    {
-                        l.enabled = on;
-                        l.color = new Color(0.90f, 0.92f, 0.91f);
-                        l.intensity = on ? (day3SafeUnlocked ? 0.14f : 0.34f) * intensityScale * lampMult : 0f;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("cozinha"))
-                    {
-                        l.enabled = on;
-                        l.color = new Color(0.88f, 0.91f, 0.89f);
-                        l.intensity = on ? (day3SafeUnlocked ? coolIntensity * 0.28f : coolIntensity) * intensityScale : 0f;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("banheiro"))
-                    {
-                        l.enabled = on;
-                        l.color = new Color(0.79f, 0.906f, 0.98f);
-                        l.intensity = on ? (day3SafeUnlocked ? coolIntensity * 0.22f : coolIntensity * 0.44f) * intensityScale : 0f;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("quarto_cian"))
-                    {
-                        l.enabled = on;
-                        l.color = new Color(0.95f, 0.76f, 0.54f);
-                        l.intensity = on ? (day3SafeUnlocked ? warmIntensity * 0.22f : warmIntensity * 0.34f) * intensityScale : 0f;
-                        SyncLampFixtureVisual(l, on, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                }
-            }
-
-            if (day3RestoredCircuitLight != null)
-            {
-                day3RestoredCircuitLight.enabled = on;
-                day3RestoredCircuitLight.color = new Color(1.00f, 0.815f, 0.595f);
-                day3RestoredCircuitLight.intensity = on ? (day3SafeUnlocked ? 0.42f : RestoredDeskPower) * intensityScale * lampMult : 0f;
-                SyncBankerLampVisual(day3RestoredCircuitLight, on, Mathf.Clamp01(intensityScale * (day3SafeUnlocked ? 0.38f : 0.92f)));
-            }
-
-            if (secondaryMotivatedLights != null)
-            {
-                for (int i = 0; i < secondaryMotivatedLights.Length; i++)
-                {
-                    Light sec = secondaryMotivatedLights[i];
-                    if (sec == null) continue;
-                    string sn = sec.name.ToLowerInvariant();
-                    if (sn.Contains("abajur_margaret"))
-                    {
-                        sec.enabled = on;
-                        sec.color = MargaretLampTint;
-                        sec.intensity = on ? (day3SafeUnlocked ? 0.26f : 0.68f) * intensityScale * lampMult : 0f;
-                        SyncSecondaryFixtureVisual(sec, on, sec.color, on ? (day3SafeUnlocked ? 0.30f : 0.90f) * intensityScale : 0f);
-                    }
-                    else if (sn.Contains("arandela_banheiro"))
-                    {
-                        sec.enabled = on;
-                        sec.color = new Color(0.92f, 0.94f, 0.96f);
-                        sec.intensity = on ? (day3SafeUnlocked ? 0.24f : 0.78f) * intensityScale * lampMult : 0f;
-                        SyncSecondaryFixtureVisual(sec, on, sec.color, on ? (day3SafeUnlocked ? 0.28f : 0.80f) * intensityScale : 0f);
-                    }
-                }
-            }
-
-            SyncKitchenSpill(on ? (day3SafeUnlocked ? 0.09f : 0.10f) * intensityScale * ambMult : 0f);
-
-            SyncInteriorReflectionProbeIntensities(GameDay.Day3, circuitActive: on, blackoutOverride: false);
-        }
+        private void SetDay3CircuitLightsState(bool enabledState, float intensityScale) =>
+            lightingController?.SetDay3CircuitLightsState(enabledState, intensityScale, day3SafeUnlocked, isMainMenuShowcaseActive);
 
         private void HandleLockedRequirementAttempted(string taskId)
         {
@@ -1936,8 +1406,8 @@ namespace Canal420.Core
             if (objectiveHUD == null || day3DoorTrapWaitingForEntry) return;
             bool hasFuse = InventoryState.HasItem("fusivel_reserva");
             string next = DayProgressionRules.NextDay3Objective(day3SafeUnlocked,
-                InventoryState.HasItem("energia_corredor_ativa"), day3PictureFrameFell,
-                hasFuse, day3PanelChecked, day3MandatoryPillTaken, InventoryState.HasItem("lanterna_dia3"));
+                InventoryState.HasDay3CorridorPower, day3PictureFrameFell,
+                hasFuse, day3PanelChecked, conditionController != null && conditionController.Day3MandatoryPillTaken, InventoryState.HasItem("lanterna_dia3"));
             if (hasFuse || day3PanelChecked)
                 objectiveHUD.SetObjectiveLabel("restaurar_energia_dia3", "Trocar o fusível no quadro de força");
 
@@ -1982,136 +1452,26 @@ namespace Canal420.Core
 
         private IEnumerator RunDay3SafeUnlockedSiegeRoutine()
         {
-            yield return NarrativeTime.Wait(0.75f);
-            if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-            {
-                day3SiegeCoroutine = null;
-                yield break;
-            }
-
-            float lampMult = GetUserLampMultiplier();
-            float ambMult = GetUserAmbientMultiplier();
-            float coolIntensity = 0.76f * lampMult;
-            float warmIntensity = 0.62f * lampMult;
-
-            // Step 1: Dim distant rooms (Kitchen, Bathroom) to a dying brownout so the house closes in around the corridor while staying navigable
-            if (houseInteriorLights != null)
-            {
-                for (int i = 0; i < houseInteriorLights.Length; i++)
-                {
-                    Light l = houseInteriorLights[i];
-                    if (l == null) continue;
-                    string n = GetLampIdentifier(l);
-                    if (n.Contains("cozinha"))
-                    {
-                        l.enabled = true;
-                        l.intensity = coolIntensity * 0.28f;
-                        SyncLampFixtureVisual(l, true, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("banheiro"))
-                    {
-                        l.enabled = true;
-                        l.intensity = coolIntensity * 0.22f;
-                        SyncLampFixtureVisual(l, true, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                }
-            }
-
-            Light bathSconce = FindSecondaryLightContaining("arandela_banheiro");
-            if (bathSconce != null)
-            {
-                bathSconce.enabled = true;
-                bathSconce.intensity = 0.24f * lampMult;
-                SyncSecondaryFixtureVisual(bathSconce, true, bathSconce.color, 0.28f);
-            }
-
-            SyncKitchenSpill(0.09f * ambMult);
-
-            if (audioManager != null)
-            {
-                audioManager.PlayFoley3DPanned(FoleySoundId.LightSwitchClick, new Vector3(-4.20f, 1.40f, 1.28f), 0.85f, 1.0f, 18f, 0.90f);
-            }
-
-            yield return NarrativeTime.Wait(0.55f);
-            if (currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry)
-            {
-                day3SiegeCoroutine = null;
-                yield break;
-            }
-
-            lampMult = GetUserLampMultiplier();
-            warmIntensity = 0.62f * lampMult;
-
-            // Step 2: Dim Bedroom & Office lights to low brownout, close open interior doors, and narrow corridor lighting to the East/North end
-            if (houseInteriorLights != null)
-            {
-                for (int i = 0; i < houseInteriorLights.Length; i++)
-                {
-                    Light l = houseInteriorLights[i];
-                    if (l == null) continue;
-                    string n = GetLampIdentifier(l);
-                    if (n.Contains("quarto_cian"))
-                    {
-                        l.enabled = true;
-                        l.intensity = warmIntensity * 0.22f;
-                        SyncLampFixtureVisual(l, true, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                }
-            }
-
-            Light abajur = FindSecondaryLightContaining("abajur_margaret");
-            if (abajur != null)
-            {
-                abajur.enabled = true;
-                abajur.intensity = 0.26f * lampMult;
-                SyncSecondaryFixtureVisual(abajur, true, abajur.color, 0.30f);
-            }
-
-            if (officeDoor != null && officeDoor.IsOpen)
-            {
-                officeDoor.SetDoorOpen(false, playSound: true);
-            }
-
-            SetDay3CircuitLightsState(true, 1f);
-            if (audioManager != null)
-            {
-                audioManager.PlayFoley3DPanned(FoleySoundId.PowerCutDown, new Vector3(2.00f, 1.80f, 0.46f), 0.82f, 1.2f, 18f, 0.92f);
-            }
-
-            RefreshInteriorReflectionProbes();
-            day3SiegeCoroutine = null;
+            EnsureLightingController();
+            SyncLightingDependencies();
+            return lightingController.RunDay3SafeUnlockedSiegeRoutine(
+                () => currentDay != GameDay.Day3 || isTransitioning || day3DoorTrapWaitingForEntry,
+                officeDoor,
+                isMainMenuShowcaseActive,
+                () => day3SiegeCoroutine = null);
         }
 
         private void PrepareDaughtersRoomForDay3Trap(float lampIntensityScale)
         {
             daughtersRoomTrapScale = Mathf.Max(0f, lampIntensityScale);
             if (quartoFilhas == null) return;
-            if (!quartoFilhas.activeSelf)
-            {
-                quartoFilhas.SetActive(true);
-            }
+            if (!quartoFilhas.activeSelf) quartoFilhas.SetActive(true);
             EnsureDaughtersRoomInteractables();
             SetDaughtersRoomInteractablesEnabled(false);
             RefreshDaughtersRoomTrapLight();
         }
 
-        private void RefreshDaughtersRoomTrapLight()
-        {
-            if (daughtersRoomLight == null)
-            {
-                CacheRoomLights();
-            }
-
-            if (daughtersRoomLight != null)
-            {
-                bool active = daughtersRoomTrapScale > 0.01f;
-                Color trapColor = new Color(0.68f, 0.80f, 0.95f);
-                daughtersRoomLight.enabled = active;
-                daughtersRoomLight.color = trapColor;
-                daughtersRoomLight.intensity = active ? (0.32f * daughtersRoomTrapScale * GetUserLampMultiplier()) : 0f;
-                SyncLampFixtureVisual(daughtersRoomLight, active, trapColor, ComputeCeilingEmissionWeight(daughtersRoomLight.intensity));
-            }
-        }
+        private void RefreshDaughtersRoomTrapLight() => lightingController?.RefreshDaughtersRoomTrapLight(daughtersRoomTrapScale);
 
         public bool CanSitAtTVDay1(out string blockedReason, out bool missingOnlyBatteries)
         {
@@ -2217,11 +1577,7 @@ namespace Canal420.Core
 
         private Light[] BuildCorridorFlickerLightArray()
         {
-            var list = new List<Light>();
-            if (westCorridorLight != null) list.Add(westCorridorLight);
-            if (centerCorridorLight != null) list.Add(centerCorridorLight);
-            if (eastCorridorLight != null) list.Add(eastCorridorLight);
-            return list.ToArray();
+            return lightingController != null ? lightingController.BuildCorridorFlickerLightArray() : System.Array.Empty<Light>();
         }
 
         private void PopulateObjectivesForDay(GameDay day)
@@ -2231,7 +1587,7 @@ namespace Canal420.Core
             switch (day)
             {
                 case GameDay.Day1:
-                    objectiveHUD.ConfigureDayHeader("DIA 1", new Color(0.86f, 0.86f, 0.86f, 0.92f));
+                    objectiveHUD.ConfigureDayHeader(LocalizationService.Format("hud.day_prefix", "DIA {0}", 1), new Color(0.86f, 0.86f, 0.86f, 0.92f));
                     objectiveHUD.AddOrUpdateObjective("lavar_rosto", "Lavar o rosto no banheiro", false, true);
                     objectiveHUD.AddOrUpdateObjective("checar_secretaria", "Ouvir a secretária eletrônica", false, true);
                     objectiveHUD.AddOrUpdateObjective("pegar_chave_escritorio", "Achar a chave do escritório na cozinha", false, false);
@@ -2243,7 +1599,7 @@ namespace Canal420.Core
                     break;
 
                 case GameDay.Day2:
-                    objectiveHUD.ConfigureDayHeader("DIA 2", new Color(0.86f, 0.86f, 0.86f, 0.92f));
+                    objectiveHUD.ConfigureDayHeader(LocalizationService.Format("hud.day_prefix", "DIA {0}", 2), new Color(0.86f, 0.86f, 0.86f, 0.92f));
                     objectiveHUD.AddOrUpdateObjective("frascos_calmantes_dia2", "Ver os frascos na mesa da sala", false, true);
                     objectiveHUD.AddOrUpdateObjective("pegar_fita_banheiro_dia2", "Achar a fita da secretária", false, false);
                     objectiveHUD.AddOrUpdateObjective("secretaria_fita_dia2", "Checar a secretária apitando no corredor", false, true);
@@ -2253,7 +1609,7 @@ namespace Canal420.Core
                     break;
 
                 case GameDay.Day3:
-                    objectiveHUD.ConfigureDayHeader("DIA 3", new Color(0.86f, 0.86f, 0.86f, 0.92f));
+                    objectiveHUD.ConfigureDayHeader(LocalizationService.Format("hud.day_prefix", "DIA {0}", 3), new Color(0.86f, 0.86f, 0.86f, 0.92f));
                     objectiveHUD.AddOrUpdateObjective("pegar_lanterna_dia3", "Pegar a lanterna na gaveta da cozinha", false, true);
                     objectiveHUD.AddOrUpdateObjective("engolir_capsula_dia3", "Tomar as pílulas na mesa da sala", false, false);
                     objectiveHUD.AddOrUpdateObjective("restaurar_energia_dia3", "Checar o quadro de força na cozinha", false, false);
@@ -2337,16 +1693,8 @@ namespace Canal420.Core
                 StopCoroutine(activeCutsceneLookCoroutine);
                 activeCutsceneLookCoroutine = null;
             }
-            if (stimulantEffectCoroutine != null)
-            {
-                StopCoroutine(stimulantEffectCoroutine);
-                stimulantEffectCoroutine = null;
-            }
             CancelRuntimeProbeRefresh();
-            isStimulantBoostOrReboundActive = false;
-            day3BlackoutVertigo01 = 0f;
-            day3VertigoHeartbeatTimer = 0f;
-            day3VertigoWasDrivingModulation = false;
+            conditionController?.ClearStimulantCoroutineOnly();
             if (audioManager != null) audioManager.SetStimulantRoomToneClarity(0f);
             if (sanityEffects != null) sanityEffects.ClearStimulantModulationImmediate();
             if (player != null) player.ResetChemicalEffectsImmediate();
@@ -2368,7 +1716,6 @@ namespace Canal420.Core
             {
                 GameSettingsUI.Instance.CloseSettingsMenu(restorePlayerState: false);
             }
-            ObjectiveHUD.IsBlockingModalOpen = false;
             SafeBoxPuzzle.CloseAnyOpenKeypad();
             DocumentJournalUI.Instance?.CloseJournal(restorePlayerControls: false);
             InventoryInspectorUI.Instance?.CloseInspector(restorePlayerControls: false);
@@ -2384,6 +1731,7 @@ namespace Canal420.Core
                 InteractionSystem.Instance.ClearOverridePrompt();
                 InteractionSystem.Instance.ClearSubtitleImmediate();
             }
+            ModalCoordinator.ClearAllModals(restoreControls: false);
 
             if (player != null)
             {
@@ -2402,14 +1750,13 @@ namespace Canal420.Core
                 HorrorScreenOverlay.Instance.ClearImmediate();
             }
 
-            titleCanvasGroup.alpha = 0f;
-            subCanvasGroup.alpha = 0f;
-            if (studioLogoGroup != null) studioLogoGroup.alpha = 0f;
-            if (studioLogoRoot != null) studioLogoRoot.SetActive(false);
+            DayTransitionOverlay overlay = EnsureTransitionOverlay();
+            overlay.EnsureBuilt(showOpeningTitleOnStart);
+            overlay.PrepareForTransitionStart();
 
             if (instantCutToBlack)
             {
-                blackFadeGroup.alpha = 1f;
+                overlay.SetBlackFadeAlphaImmediate(1f);
             }
             else
             {
@@ -2420,25 +1767,16 @@ namespace Canal420.Core
                     audioManager.FadeOutAndStopTVLoop(fadeOutDuration);
                 }
 
-                float startAlpha = blackFadeGroup.alpha;
-                float elapsed = 0f;
-                while (elapsed < fadeOutDuration)
+                yield return overlay.FadeToBlackRoutine(fadeOutDuration, t =>
                 {
-                    elapsed += Time.deltaTime;
-                    float t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / fadeOutDuration));
-                    blackFadeGroup.alpha = Mathf.Lerp(startAlpha, 1f, t);
-
                     if (drowsyDay1SleepFade && player != null)
                     {
-                        // Continua abaixando suavemente o olhar enquanto adormece no sofá ao fim do Dia 1
                         player.SetPostureAndFovOffset(
                             Mathf.Lerp(14.0f, 19.5f, t),
                             Mathf.Lerp(-3.2f, -5.2f, t),
                             Mathf.Lerp(-10.5f, -12.0f, t));
                     }
-                    yield return null;
-                }
-                blackFadeGroup.alpha = 1f;
+                });
             }
 
             if (player != null)
@@ -2464,7 +1802,7 @@ namespace Canal420.Core
 
             if (playStudioLogoIntro)
             {
-                yield return PlayStudioLogoIntroRoutine();
+                yield return overlay.PlayStudioLogoIntroRoutine(audioManager);
             }
             else
             {
@@ -2474,62 +1812,7 @@ namespace Canal420.Core
 
             ApplyDaySetupImmediate(targetDay, enablePlayerControlsNow: false);
 
-            GetDayCardTexts(targetDay, out string title, out string subtitle);
-            if (!string.IsNullOrEmpty(title))
-            {
-                dayCardTitleText.text = title;
-                dayCardSubText.text = subtitle;
-
-                if (audioManager != null && targetDay == GameDay.Day3)
-                {
-                    audioManager.PlayFoley2D(FoleySoundId.DreadSubPulse, 0.52f, 0.86f);
-                }
-
-                float titleInElapsed = 0f;
-                const float titleInDur = 0.85f;
-                while (titleInElapsed < titleInDur)
-                {
-                    titleInElapsed += Time.deltaTime;
-                    titleCanvasGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(titleInElapsed / titleInDur));
-                    yield return null;
-                }
-                titleCanvasGroup.alpha = 1f;
-
-                yield return new WaitForSeconds(0.20f);
-
-                float subInElapsed = 0f;
-                const float subInDur = 0.70f;
-                while (subInElapsed < subInDur)
-                {
-                    subInElapsed += Time.deltaTime;
-                    subCanvasGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(subInElapsed / subInDur));
-                    yield return null;
-                }
-                subCanvasGroup.alpha = 1f;
-
-                yield return new WaitForSeconds(2.15f);
-
-                float cardOutElapsed = 0f;
-                const float cardOutDur = 0.80f;
-                while (cardOutElapsed < cardOutDur)
-                {
-                    cardOutElapsed += Time.deltaTime;
-                    float a = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(cardOutElapsed / cardOutDur));
-                    titleCanvasGroup.alpha = a;
-                    subCanvasGroup.alpha = a;
-                    yield return null;
-                }
-                titleCanvasGroup.alpha = 0f;
-                subCanvasGroup.alpha = 0f;
-                dayCardTitleText.text = string.Empty;
-                dayCardSubText.text = string.Empty;
-
-                yield return new WaitForSeconds(0.30f);
-            }
-            else
-            {
-                yield return new WaitForSeconds(0.15f);
-            }
+            yield return overlay.ShowDayCardRoutine(targetDay, audioManager);
 
             float startWakePitch = targetDay == GameDay.Day2 ? 11f : (targetDay == GameDay.Day3 ? -8.0f : 6.5f);
             float startWakeRoll = targetDay == GameDay.Day2 ? -4.5f : (targetDay == GameDay.Day3 ? 26.0f : -2.0f);
@@ -2540,18 +1823,10 @@ namespace Canal420.Core
             }
 
             float openEyesDuration = targetDay == GameDay.Day4_Prelude ? 2.15f : (targetDay == GameDay.Day3 ? 1.60f : 1.85f);
-            float openElapsed = 0f;
             bool lookUnlockedEarly = false;
 
-            while (openElapsed < openEyesDuration)
+            yield return overlay.FadeFromBlackRoutine(openEyesDuration, (u, easedClear) =>
             {
-                openElapsed += Time.deltaTime;
-                float u = Mathf.Clamp01(openElapsed / openEyesDuration);
-                float easedClear = Mathf.SmoothStep(0f, 1f, u);
-
-                blackFadeGroup.alpha = 1f - easedClear;
-
-                // On Day 3, keep Cian collapsed sideways on the floor while eyes open; stand-up animation follows immediately
                 if (player != null && targetDay != GameDay.Day3)
                 {
                     float postureEase = 1f - easedClear;
@@ -2570,89 +1845,17 @@ namespace Canal420.Core
                         player.SetControlsEnabled(moveEnabled: false, lookEnabled: true, lockCursor: true);
                     }
                 }
+            });
 
-                yield return null;
-            }
-
-            blackFadeGroup.alpha = 0f;
-
-            ShowWakeupMonologue(targetDay);
+            overlay.ShowWakeupMonologue(targetDay);
 
             if (targetDay == GameDay.Day2 && player != null && spawnSofaSentado != null)
             {
-                player.ResetPostureAndFovOffsets(snap: false);
-                Vector3 sitPos = spawnSofaSentado.position;
-                Vector3 standPos = GetSofaStandUpWorldPosition();
-                const float standUpDuration = 0.90f;
-                float standElapsed = 0f;
-                while (standElapsed < standUpDuration)
-                {
-                    standElapsed += Time.deltaTime;
-                    float u = Mathf.Clamp01(standElapsed / standUpDuration);
-                    float moveEase = Mathf.SmoothStep(0f, 1f, u);
-                    player.transform.position = Vector3.Lerp(sitPos, standPos, moveEase);
-                    player.UpdateWakeupStandEase(1.12f, u);
-                    yield return null;
-                }
-                player.transform.position = standPos;
-                Physics.SyncTransforms();
-                player.ClearWakeupEyeHeightOverride();
-                SetSofaCollisionEnabled(true);
+                yield return overlay.RunDay2SofaStandUpRoutine(player, spawnSofaSentado.position, GetSofaStandUpWorldPosition(), () => SetSofaCollisionEnabled(true));
             }
             else if (targetDay == GameDay.Day3 && player != null)
             {
-                // Collapsed-on-floor -> 2-stage weighted stand-up camera animation (0.28m -> 0.92m -> 1.65m)
-                yield return new WaitForSeconds(0.45f);
-                if (audioManager != null)
-                {
-                    audioManager.PlayFoley2D(FoleySoundId.ClothInspect, 0.72f, 0.88f);
-                    audioManager.PlayFoley3D(FoleySoundId.DistantFloorCreak, player.transform.position, 0.56f);
-                }
-
-                const float riseDuration = 1.95f;
-                float riseElapsed = 0f;
-                bool stage2FoleyPlayed = false;
-                while (riseElapsed < riseDuration)
-                {
-                    riseElapsed += Time.deltaTime;
-                    float u = Mathf.Clamp01(riseElapsed / riseDuration);
-                    float eyeY;
-                    float curPitch;
-                    float curRoll;
-                    float curFov;
-
-                    if (u < 0.55f)
-                    {
-                        float s = Mathf.SmoothStep(0f, 1f, u / 0.55f);
-                        eyeY = Mathf.Lerp(0.28f, 0.92f, s);
-                        curRoll = Mathf.Lerp(26.0f, 7.0f, s) + Mathf.Sin(s * Mathf.PI) * 2.4f;
-                        curPitch = Mathf.Lerp(-8.0f, 6.5f, s);
-                        curFov = Mathf.Lerp(-7.0f, -2.5f, s);
-                    }
-                    else
-                    {
-                        if (!stage2FoleyPlayed)
-                        {
-                            stage2FoleyPlayed = true;
-                            if (audioManager != null)
-                            {
-                                audioManager.PlayFoley2D(FoleySoundId.ClothInspect, 0.60f, 0.96f);
-                            }
-                        }
-                        float s = Mathf.SmoothStep(0f, 1f, (u - 0.55f) / 0.45f);
-                        eyeY = Mathf.Lerp(0.92f, 1.65f, s);
-                        curRoll = Mathf.Lerp(7.0f, 0f, s) - Mathf.Sin(s * Mathf.PI) * 1.4f;
-                        curPitch = Mathf.Lerp(6.5f, 0f, s);
-                        curFov = Mathf.Lerp(-2.5f, 0f, s);
-                    }
-
-                    player.SetWakeupEyeHeightTarget(eyeY, snapCameraY: true);
-                    player.SetPostureAndFovOffset(curPitch, curRoll, curFov, snapFov: false);
-                    yield return null;
-                }
-
-                player.ClearWakeupEyeHeightOverride();
-                player.ResetPostureAndFovOffsets(snap: false);
+                yield return overlay.RunDay3FloorStandUpRoutine(player, audioManager);
             }
             else if (player != null)
             {
@@ -2678,22 +1881,25 @@ namespace Canal420.Core
         private void ApplyDaySetupImmediate(GameDay day, bool enablePlayerControlsNow = true)
         {
             currentDay = day;
+            activeCampaignDayNumber = Mathf.Max(1, (int)day);
             if (day != GameDay.Day3) hasRecordedDay2EndPose = false;
             demoEnded = false;
-            if (endDemoHintObj != null) endDemoHintObj.SetActive(false);
+            transitionOverlay?.ClearDayCardAndEndHintImmediate();
             HideDay4GazePrompt();
 
-            if (Application.isPlaying && !Application.isBatchMode && !MainMenuUI.SuppressAutoBootstrapForTests &&
-                (day == GameDay.Day1 || day == GameDay.Day2 || day == GameDay.Day3))
+            if (activeDynamicDayPropsInstance != null)
             {
-                MainMenuUI.SaveDayCheckpoint(day);
+                Destroy(activeDynamicDayPropsInstance);
+                activeDynamicDayPropsInstance = null;
             }
 
             InventoryState.ClearAll();
             DoorInteractable.PlayerHasSafeKey = false;
             if (objectiveHUD != null) objectiveHUD.ClearEventHides();
-            CacheRoomLights();
-            DisableLegacyHeadlightAndMainLight();
+            EnsureLightingController();
+            SyncLightingDependencies();
+            lightingController.CacheRoomLights();
+            lightingController.DisableLegacyHeadlightAndMainLight(player);
 
             if (audioManager != null)
             {
@@ -2715,30 +1921,32 @@ namespace Canal420.Core
             if (propsDia3 != null) propsDia3.SetActive(day == GameDay.Day3);
             if (quartoFilhas != null) quartoFilhas.SetActive(day == GameDay.Day4_Prelude);
 
+            DayDefinitionSO activeDayDef = GetActiveDayDefinition();
+            if (activeDayDef != null && activeDayDef.dayPropsPrefab != null && activeCampaignDayNumber > 4)
+            {
+                activeDynamicDayPropsInstance = Instantiate(activeDayDef.dayPropsPrefab);
+            }
+
+            EnsureLightingController();
+            SyncLightingDependencies();
             if (margaretJumpscareObject != null) margaretJumpscareObject.SetActive(false);
             SetMargaretChiaroscuroLightsActive(false, 0f);
             daughtersRoomTrapScale = 0f;
-            if (day3RestoredCircuitLight != null) day3RestoredCircuitLight.enabled = false;
+            if (lightingController != null && lightingController.Day3RestoredCircuitLight != null)
+            {
+                lightingController.Day3RestoredCircuitLight.enabled = false;
+            }
             completedDay3Clues.Clear();
             day3SafeUnlocked = false;
             day3DoorTrapWaitingForEntry = false;
-            day3MandatoryPillTaken = false;
-            day3BaseStimulantActive = false;
             day3PictureFrameFell = false;
             day3PanelChecked = false;
             CancelDay3ClueReactions();
-            day3CapsulesConsumedCount = 0;
-            day3PostCrashVertigoActive = false;
-            day3BlackoutVertigo01 = 0f;
-            day3VertigoHeartbeatTimer = 0f;
-            day3Phase1VertigoHintShown = false;
-            day3Phase2VertigoHintShown = false;
-            day3VertigoWasDrivingModulation = false;
             day2OpenDoorwayFlashPlayed = false;
             hasPickedNaoApagarVhsDay2 = false;
             hasTriggeredVcrTapeTearDay2 = false;
             daughtersRoomVisit = null;
-            StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: true);
+            EnsureConditionController().ResetForDay(day);
             SetKitchenDrawerFlashlightVisualVisible(true);
             EnsureFlashlightController();
             if (flashlightController != null)
@@ -2748,8 +1956,9 @@ namespace Canal420.Core
 
             if (mirrorHaunt == null) mirrorHaunt = FindAnyObjectByType<MirrorHauntController>(FindObjectsInactive.Include);
             if (mirrorHaunt != null) mirrorHaunt.ConfigureForDay(day);
-            FaucetWaterController bathroomFaucet = FindAnyObjectByType<FaucetWaterController>(FindObjectsInactive.Include);
-            if (bathroomFaucet != null) bathroomFaucet.ResetImmediate();
+            if (cachedBathroomFaucet == null)
+                cachedBathroomFaucet = FindAnyObjectByType<FaucetWaterController>(FindObjectsInactive.Include);
+            if (cachedBathroomFaucet != null) cachedBathroomFaucet.ResetImmediate();
 
             RefreshWatchersCacheAndDisarmAll();
 
@@ -2803,7 +2012,7 @@ namespace Canal420.Core
                     ResetAllContainersInGroup(propsDia2, GameDay.Day2);
 
                     if (officeDoor != null)
-                        officeDoor.ConfigureLockState(locked: false, allowSafeKey: false, forceCloseImmediately: false);
+                        officeDoor.ConfigureLockState(locked: false, allowSafeKey: false, forceCloseImmediately: true);
 
                     if (corridorLockedDoor != null)
                     {
@@ -2846,21 +2055,26 @@ namespace Canal420.Core
 
                     if (propsDia3 != null)
                     {
-                        SafeBoxPuzzle[] safes = propsDia3.GetComponentsInChildren<SafeBoxPuzzle>(true);
-                        for (int i = 0; i < safes.Length; i++)
+                        if (!day3PropsCached)
                         {
-                            if (safes[i] != null) safes[i].ResetSafeState();
+                            cachedDay3Safes = propsDia3.GetComponentsInChildren<SafeBoxPuzzle>(true);
+                            cachedDay3Frames = propsDia3.GetComponentsInChildren<FallingPictureFrame>(true);
+                            day3PropsCached = true;
                         }
-
-                        FallingPictureFrame[] frames = propsDia3.GetComponentsInChildren<FallingPictureFrame>(true);
-                        for (int i = 0; i < frames.Length; i++)
+                        if (cachedDay3Safes != null)
                         {
-                            if (frames[i] != null) frames[i].ResetFrameState();
+                            for (int i = 0; i < cachedDay3Safes.Length; i++)
+                                if (cachedDay3Safes[i] != null) cachedDay3Safes[i].ResetSafeState();
+                        }
+                        if (cachedDay3Frames != null)
+                        {
+                            for (int i = 0; i < cachedDay3Frames.Length; i++)
+                                if (cachedDay3Frames[i] != null) cachedDay3Frames[i].ResetFrameState();
                         }
                     }
 
                     if (officeDoor != null)
-                        officeDoor.ConfigureLockState(locked: false, allowSafeKey: false, forceCloseImmediately: false);
+                        officeDoor.ConfigureLockState(locked: false, allowSafeKey: false, forceCloseImmediately: true);
 
                     if (corridorLockedDoor != null)
                         corridorLockedDoor.ConfigureLockState(locked: true, allowSafeKey: true, forceCloseImmediately: true);
@@ -2921,7 +2135,7 @@ namespace Canal420.Core
                 horrorDirector = GetComponent<PsychologicalHorrorDirector>();
                 if (horrorDirector == null) horrorDirector = gameObject.AddComponent<PsychologicalHorrorDirector>();
             }
-            horrorDirector.ConfigureForDay(day, player, audioManager, houseInteriorLights, eastCorridorLight, corridorLockedDoor);
+            horrorDirector.ConfigureForDay(day, player, audioManager, corridorLockedDoor);
 
             if (audioManager != null)
             {
@@ -2936,19 +2150,42 @@ namespace Canal420.Core
             {
                 player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
             }
+
+            bool isResumingFromContinue = pendingContinueSlot != null;
+            if (isResumingFromContinue)
+            {
+                SaveSlotData slotToApply = pendingContinueSlot;
+                pendingContinueSlot = null;
+                RestoreFromSaveSlot(slotToApply);
+            }
+
+            if (Application.isPlaying &&
+                !isResumingFromContinue &&
+                (SaveStorageService.IsUsingTestSaveRoot || (!Application.isBatchMode && !MainMenuUI.SuppressAutoBootstrapForTests)) &&
+                (day == GameDay.Day1 || day == GameDay.Day2 || day == GameDay.Day3))
+            {
+                MainMenuUI.SaveDayCheckpoint(day);
+            }
         }
 
         private void RefreshWatchersCacheAndDisarmAll()
         {
-            corridorAutoSputterSuppressDepth = 0;
-            cachedWatchers.Clear();
-            WatcherHallucination[] found = FindObjectsByType<WatcherHallucination>(FindObjectsInactive.Include);
-            for (int i = 0; i < found.Length; i++)
+            lightingController?.ResetCorridorAutoSputterSuppression();
+            if (!watchersCached)
             {
-                if (found[i] != null)
+                cachedWatchers.Clear();
+                WatcherHallucination[] found = FindObjectsByType<WatcherHallucination>(FindObjectsInactive.Include);
+                for (int i = 0; i < found.Length; i++)
                 {
-                    found[i].ResetForDay();
-                    cachedWatchers.Add(found[i]);
+                    if (found[i] != null) cachedWatchers.Add(found[i]);
+                }
+                watchersCached = true;
+            }
+            for (int i = 0; i < cachedWatchers.Count; i++)
+            {
+                if (cachedWatchers[i] != null)
+                {
+                    cachedWatchers[i].ResetForDay();
                 }
             }
         }
@@ -2970,10 +2207,12 @@ namespace Canal420.Core
 
         private void ArmWatchersForDay(GameDay targetDay, string contextFilter)
         {
-            if (cachedWatchers.Count == 0)
+            if (!watchersCached)
             {
+                cachedWatchers.Clear();
                 WatcherHallucination[] found = FindObjectsByType<WatcherHallucination>(FindObjectsInactive.Include);
                 cachedWatchers.AddRange(found);
+                watchersCached = true;
             }
 
             Light[] corridorLights = BuildCorridorFlickerLightArray();
@@ -3020,1027 +2259,46 @@ namespace Canal420.Core
             }
         }
 
-        public void SetUserBrightnessNormalized(float normalized01)
-        {
-            userBrightnessNormalized = Mathf.Clamp(normalized01, 0f, GameSettingsUI.MaxBrightness);
-            RefreshLightingSettings();
-        }
-
-        public void SetUserBrightnessNormalizedDeferredProbes(float normalized01)
-        {
-            suppressNextProbeRefresh = true;
-            try
-            {
-                SetUserBrightnessNormalized(normalized01);
-            }
-            finally
-            {
-                suppressNextProbeRefresh = false;
-            }
-        }
-
-        public void SetBrightShadowsEnabled(bool enabled)
-        {
-            brightShadowsEnabled = enabled;
-            RefreshLightingSettings();
-        }
-
-        private void RefreshLightingSettings()
-        {
-            // The trap sequence owns the lamps until it hands control to Day 4.
-            if (currentDay == GameDay.Day3 && day3DoorTrapCoroutine != null) return;
-            ApplyAtmosphericLightingForDay(ResolveEditableLightingDay());
-        }
-
-        private GameDay ResolveEditableLightingDay()
-        {
-            if (System.Enum.IsDefined(typeof(GameDay), currentDay))
-                return currentDay;
-            if (System.Enum.IsDefined(typeof(GameDay), lastAppliedLightingDay))
-                return lastAppliedLightingDay;
-            return startingDay;
-        }
-
-        public void ApplyShadowQualityToInteriorLights(bool enableSoftShadows)
-        {
-            softShadowsEnabledByQuality = enableSoftShadows;
-            LightShadows casterMode = enableSoftShadows ? LightShadows.Soft : LightShadows.Hard;
-
-            if (houseInteriorLights != null)
-            {
-                for (int i = 0; i < houseInteriorLights.Length; i++)
-                {
-                    Light l = houseInteriorLights[i];
-                    if (l == null) continue;
-                    l.shadows = casterMode;
-                }
-            }
-
-            if (day3RestoredCircuitLight != null)
-            {
-                day3RestoredCircuitLight.shadows = casterMode;
-            }
-
-            if (secondaryMotivatedLights != null)
-            {
-                for (int i = 0; i < secondaryMotivatedLights.Length; i++)
-                {
-                    Light sec = secondaryMotivatedLights[i];
-                    if (sec == null) continue;
-                    sec.shadows = casterMode;
-                }
-            }
-
-            if (architecturalFillLights != null)
-            {
-                for (int i = 0; i < architecturalFillLights.Length; i++)
-                {
-                    Light fill = architecturalFillLights[i];
-                    if (fill == null) continue;
-                    fill.shadows = casterMode;
-                }
-            }
-
-            if (margaretFlashLight != null)
-            {
-                margaretFlashLight.shadows = casterMode;
-            }
-
-            if (tvController != null)
-            {
-                tvController.SetTvLightShadowMode(casterMode);
-            }
-
-            if (flashlightController != null)
-            {
-                flashlightController.SetShadowQuality(enableSoftShadows);
-            }
-        }
-
-        private float GetUserAmbientMultiplier()
-        {
-            return userBrightnessNormalized < 0.5f
-                ? Mathf.Lerp(0.58f, 1.0f, userBrightnessNormalized / 0.5f)
-                : Mathf.Lerp(1.0f, 2.42f, (userBrightnessNormalized - 0.5f) / 0.50f);
-        }
-
-        private float GetUserLampMultiplier()
-        {
-            return userBrightnessNormalized < 0.5f
-                ? Mathf.Lerp(0.75f, 1.0f, userBrightnessNormalized / 0.5f)
-                : Mathf.Lerp(1.0f, 1.70f, (userBrightnessNormalized - 0.5f) / 0.50f);
-        }
-
-        private static Color ScaleLinear(Color srgbColor, float linearMultiplier)
-        {
-            return (srgbColor.linear * Mathf.Max(0f, linearMultiplier)).gamma;
-        }
-
-        private void ApplyShadowCornerAmbient(
-            Color normalSky, Color normalEquator, Color normalGround,
-            Color clearSky, Color clearEquator, Color clearGround,
-            float ambMult)
-        {
-            if (!brightShadowsEnabled)
-            {
-                RenderSettings.ambientSkyColor = ScaleLinear(normalSky, ambMult);
-                RenderSettings.ambientEquatorColor = ScaleLinear(normalEquator, ambMult);
-                RenderSettings.ambientGroundColor = ScaleLinear(normalGround, ambMult);
-                return;
-            }
-
-            float clearScale = userBrightnessNormalized < 0.5f
-                ? Mathf.Lerp(0.72f, 1.0f, userBrightnessNormalized / 0.5f)
-                : Mathf.Lerp(1.0f, 1.42f, (userBrightnessNormalized - 0.5f) / 0.50f);
-
-            RenderSettings.ambientSkyColor = ScaleLinear(clearSky, clearScale);
-            RenderSettings.ambientEquatorColor = ScaleLinear(clearEquator, clearScale);
-            RenderSettings.ambientGroundColor = ScaleLinear(clearGround, clearScale);
-        }
+        public void SetUserBrightnessNormalized(float normalized01) => EnsureLightingController().SetUserBrightnessNormalized(normalized01, BuildLightingContext());
+        public void SetUserBrightnessNormalizedDeferredProbes(float normalized01) => EnsureLightingController().SetUserBrightnessNormalizedDeferredProbes(normalized01, BuildLightingContext());
+        public void SetBrightShadowsEnabled(bool enabled) => EnsureLightingController().SetBrightShadowsEnabled(enabled, BuildLightingContext());
+        public void ApplyShadowQualityToInteriorLights(bool enableSoftShadows, int qualityTier = -1) => EnsureLightingController().ApplyShadowQualityToInteriorLights(enableSoftShadows, qualityTier);
 
         private void ApplyAtmosphericLightingForDay(GameDay day)
         {
-            if (System.Enum.IsDefined(typeof(GameDay), day))
-            {
-                lastAppliedLightingDay = day;
-            }
-            DisableLegacyHeadlightAndMainLight();
-            Shader.SetGlobalFloat(TrapBlackout, 0f);
-            Shader.SetGlobalFloat(DawnFactor, day == GameDay.Day4_Prelude ? 1f : 0f);
-
-            RenderSettings.skybox = null;
-            RenderSettings.sun = null;
-            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
-            RenderSettings.reflectionIntensity = brightShadowsEnabled ? 0.52f : 0.28f;
-            RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.ExponentialSquared;
-
-            float ambMult = GetUserAmbientMultiplier();
-            float lampMult = GetUserLampMultiplier();
-
-            bool day3CircuitActiveForProbes = day == GameDay.Day3 && InventoryState.HasItem("energia_corredor_ativa");
-
-            switch (day)
-            {
-                case GameDay.Day1:
-                    ApplyShadowCornerAmbient(
-                        DayOneSky,
-                        DayOneEquator,
-                        DayOneGround,
-                        new Color(0.156f, 0.153f, 0.148f),
-                        new Color(0.194f, 0.190f, 0.184f),
-                        new Color(0.122f, 0.119f, 0.115f),
-                        ambMult
-                    );
-                    RenderSettings.fogColor = DayOneFog;
-                    RenderSettings.fogDensity = DayOneFogDensity;
-
-                    ConfigureRoomLamps(
-                        day: GameDay.Day1,
-                        warmTungstenColor: new Color(1.00f, 0.81f, 0.595f),
-                        warmIntensity: 1.34f * lampMult,
-                        coolFluorescentColor: new Color(0.84f, 0.935f, 0.955f),
-                        coolIntensity: 1.64f * lampMult,
-                        eastCorridorIntensity: 0.48f * lampMult,
-                        blackoutCorridorCircuit: false
-                    );
-                    ConfigureSecondaryAndFillLights(GameDay.Day1, ambMult, lampMult, corridorRestored: true);
-                    break;
-
-                case GameDay.Day2:
-                    ApplyShadowCornerAmbient(
-                        new Color(0.039f, 0.052f, 0.059f),
-                        new Color(0.049f, 0.058f, 0.057f),
-                        new Color(0.024f, 0.024f, 0.024f),
-                        new Color(0.146f, 0.144f, 0.142f),
-                        new Color(0.182f, 0.180f, 0.177f),
-                        new Color(0.114f, 0.112f, 0.110f),
-                        ambMult
-                    );
-                    RenderSettings.fogColor = new Color(0.0085f, 0.0085f, 0.009f);
-                    RenderSettings.fogDensity = 0.0054f;
-
-                    ConfigureRoomLamps(
-                        day: GameDay.Day2,
-                        warmTungstenColor: new Color(0.89f, 0.834f, 0.683f),
-                        warmIntensity: DayTwoWarmIntensity * lampMult,
-                        coolFluorescentColor: new Color(0.703f, 0.91f, 0.875f),
-                        coolIntensity: 1.28f * lampMult,
-                        eastCorridorIntensity: 0.36f * lampMult,
-                        blackoutCorridorCircuit: false
-                    );
-                    ConfigureSecondaryAndFillLights(GameDay.Day2, ambMult, lampMult, corridorRestored: true);
-                    break;
-
-                case GameDay.Day3:
-                    ApplyShadowCornerAmbient(
-                        new Color(0.032f, 0.040f, 0.052f),
-                        new Color(0.045f, 0.051f, 0.054f),
-                        new Color(0.020f, 0.020f, 0.021f),
-                        new Color(0.128f, 0.128f, 0.132f),
-                        new Color(0.160f, 0.160f, 0.165f),
-                        new Color(0.098f, 0.098f, 0.101f),
-                        ambMult
-                    );
-                    RenderSettings.fogColor = new Color(0.0045f, 0.0045f, 0.005f);
-                    RenderSettings.fogDensity = 0.0062f;
-
-                    bool circuitActive = day3CircuitActiveForProbes;
-                    ConfigureRoomLamps(
-                        day: GameDay.Day3,
-                        warmTungstenColor: new Color(0.95f, 0.76f, 0.54f),
-                        warmIntensity: 0.62f * lampMult,
-                        coolFluorescentColor: new Color(0.88f, 0.91f, 0.89f),
-                        coolIntensity: 0.76f * lampMult,
-                        eastCorridorIntensity: 0.0f,
-                        blackoutCorridorCircuit: !circuitActive
-                    );
-                    ConfigureSecondaryAndFillLights(GameDay.Day3, ambMult, lampMult, corridorRestored: circuitActive);
-
-                    if (circuitActive)
-                    {
-                        SetDay3CircuitLightsState(true, 1f);
-                        if (Application.isPlaying && audioManager != null)
-                        {
-                            audioManager.SetPowerGridState(true);
-                        }
-                    }
-                    if (daughtersRoomTrapScale > 0.01f && (day3SafeUnlocked || day3DoorTrapWaitingForEntry))
-                    {
-                        RefreshDaughtersRoomTrapLight();
-                    }
-                    break;
-
-                case GameDay.Day4_Prelude:
-                    ApplyShadowCornerAmbient(
-                        new Color(0.072f, 0.086f, 0.104f),
-                        new Color(0.078f, 0.090f, 0.096f),
-                        new Color(0.042f, 0.047f, 0.054f),
-                        new Color(0.140f, 0.140f, 0.144f),
-                        new Color(0.176f, 0.176f, 0.180f),
-                        new Color(0.108f, 0.108f, 0.112f),
-                        ambMult
-                    );
-                    RenderSettings.fogColor = new Color(0.012f, 0.013f, 0.014f);
-                    RenderSettings.fogDensity = 0.0048f;
-
-                    ConfigureRoomLamps(
-                        day: GameDay.Day4_Prelude,
-                        warmTungstenColor: new Color(0.82f, 0.89f, 0.96f),
-                        warmIntensity: 1.24f * lampMult,
-                        coolFluorescentColor: new Color(0.82f, 0.89f, 0.96f),
-                        coolIntensity: 1.24f * lampMult,
-                        eastCorridorIntensity: 0.0f,
-                        blackoutCorridorCircuit: true
-                    );
-                    ConfigureSecondaryAndFillLights(GameDay.Day4_Prelude, ambMult, lampMult, corridorRestored: false);
-                    break;
-            }
-
-            SyncAppliancePowerIndicators(day, blackoutOverride: false);
-            if (isMainMenuShowcaseActive)
-            {
-                ApplyMainMenuShowcaseLightingOverlay(lampMult);
-            }
-            SyncInteriorReflectionProbeIntensities(day, day3CircuitActiveForProbes, blackoutOverride: false);
-            ApplyShadowQualityToInteriorLights(softShadowsEnabledByQuality);
-            if (Application.isPlaying && !suppressNextProbeRefresh)
-            {
-                RefreshInteriorReflectionProbes();
-            }
+            EnsureLightingController();
+            SyncLightingDependencies();
+            lightingController.ApplyAtmosphericLightingForDay(day, BuildLightingContext());
         }
 
-        private void ApplyMainMenuShowcaseLightingOverlay(float lampMult)
-        {
-            // Cinematic late-night chiaroscuro: low overhead fill so the cold phosphor cyan CRT TV on the right
-            // and the warm amber corner floor lamp on the left sculpt dramatic contrast across the living room.
-            if (houseInteriorLights != null)
-            {
-                for (int i = 0; i < houseInteriorLights.Length; i++)
-                {
-                    Light l = houseInteriorLights[i];
-                    if (l == null) continue;
-                    string n = GetLampIdentifier(l);
-                    if (n.Contains("sala"))
-                    {
-                        l.enabled = true;
-                        l.color = new Color(0.95f, 0.76f, 0.54f);
-                        l.intensity = 0.15f * lampMult;
-                        SyncLampFixtureVisual(l, true, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                    else if (n.Contains("cozinha") || n.Contains("corredor"))
-                    {
-                        l.enabled = true;
-                        l.intensity = 0.10f * lampMult;
-                        SyncLampFixtureVisual(l, true, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                    }
-                }
-            }
+        private void ApplyMainMenuShowcaseLightingOverlay(float lampMult) =>
+            lightingController?.ApplyMainMenuShowcaseLightingOverlay(lampMult);
 
-            // With the kitchen in standby there is no visible bounce at the arch.
-            SyncKitchenSpill(0f);
-            Light floorLamp = FindSecondaryLightContaining("luminaria_coluna_sala");
-            if (floorLamp != null)
-            {
-                floorLamp.enabled = true;
-                floorLamp.color = new Color(1.00f, 0.76f, 0.56f);
-                floorLamp.intensity = 0.58f * lampMult;
-                SyncSecondaryFixtureVisual(floorLamp, true, floorLamp.color, 0.92f);
-            }
-        }
+        public void SetBroadcastCeilingDip(float progress) => lightingController?.SetBroadcastCeilingDip(currentDay, isTransitioning, progress);
 
-        private void ConfigureRoomLamps(
-            GameDay day,
-            Color warmTungstenColor,
-            float warmIntensity,
-            Color coolFluorescentColor,
-            float coolIntensity,
-            float eastCorridorIntensity,
-            bool blackoutCorridorCircuit)
-        {
-            eastCorridorBaseIntensity = eastCorridorIntensity;
-            if (houseInteriorLights == null) return;
+        public static string InteriorRoom(Vector3 p) => InteriorLightingController.InteriorRoom(p);
+        public static uint CeilingReturnMask(Vector3 p) => InteriorLightingController.CeilingReturnMask(p);
+        public static uint CeilingSourceMask(Vector3 p) => InteriorLightingController.CeilingSourceMask(p);
 
-            for (int i = 0; i < houseInteriorLights.Length; i++)
-            {
-                Light l = houseInteriorLights[i];
-                if (l == null) continue;
+        public const float CeilingReturn = InteriorLightingController.CeilingReturn;
+        public const float DeskPower = InteriorLightingController.DeskPower;
+        public const float ProbeShadowDistance = InteriorLightingController.ProbeShadowDistance;
+        public const float ProbeWallPaddingXZ = InteriorLightingController.ProbeWallPaddingXZ;
+        public const float ProbeVerticalPaddingY = InteriorLightingController.ProbeVerticalPaddingY;
+        public const float ProbeWallBlendDistance = InteriorLightingController.ProbeWallBlendDistance;
 
-                string n = GetLampIdentifier(l);
-                if (day == GameDay.Day4_Prelude)
-                {
-                    bool isDaughtersLamp = n.Contains("quartofilhas");
-                    l.enabled = isDaughtersLamp;
-                    l.color = new Color(0.82f, 0.89f, 0.96f);
-                    l.intensity = isDaughtersLamp ? warmIntensity : 0f;
-                    SyncLampFixtureVisual(l, isDaughtersLamp && l.intensity > 0.02f, l.color, isDaughtersLamp ? ComputeCeilingEmissionWeight(l.intensity) : 0f);
-                    continue;
-                }
+        public float CurrentReflectionProbeBaseIntensity =>
+            lightingController != null ? lightingController.CurrentReflectionProbeBaseIntensity : DayOneProbeIntensity;
 
-                // True total blackout at Day 3 start until circuit breaker is restored
-                if (day == GameDay.Day3 && blackoutCorridorCircuit)
-                {
-                    l.enabled = false;
-                    l.intensity = 0f;
-                    SyncLampFixtureVisual(l, false, Color.black, 0f);
-                    continue;
-                }
+        public static float ComputeCeilingEmissionWeight(float lightIntensity) => InteriorLightingController.ComputeCeilingEmissionWeight(lightIntensity);
+        public static void SyncBankerLampVisual(Light deskLight, bool isLit, float emissionWeight) => InteriorLightingController.SyncBankerLampVisual(deskLight, isLit, emissionWeight);
+        public static void SyncSecondaryFixtureVisual(Light sec, bool isLit, Color glowTint, float emissionWeight) => InteriorLightingController.SyncSecondaryFixtureVisual(sec, isLit, glowTint, emissionWeight);
+        internal static void SetFixtureColors(Renderer fixture, Color surface, Color emission) => InteriorLightingController.SetFixtureColors(fixture, surface, emission);
+        public static void SyncFixtureEmissive(Light l, float normalizedIntensity) => InteriorLightingController.SyncFixtureEmissive(l, normalizedIntensity);
+        public static void SyncLampFixtureVisual(Light l, bool isLit, Color glowTint, float emissionWeight) => InteriorLightingController.SyncLampFixtureVisual(l, isLit, glowTint, emissionWeight);
 
-                if ((blackoutCorridorCircuit || day == GameDay.Day3) &&
-                    (n.Contains("sala") || n.Contains("quartofilhas")))
-                {
-                    l.enabled = false;
-                    l.intensity = 0f;
-                    SyncLampFixtureVisual(l, false, Color.black, 0f);
-                    continue;
-                }
-
-                if (blackoutCorridorCircuit &&
-                    (n.Contains("corredor") || n.Contains("escritorio")))
-                {
-                    l.enabled = false;
-                    l.intensity = 0f;
-                    SyncLampFixtureVisual(l, false, Color.black, 0f);
-                    continue;
-                }
-
-                l.enabled = true;
-                if (n.Contains("corredor_leste"))
-                {
-                    eastCorridorBaseColor = day == GameDay.Day2
-                        ? new Color(0.90f, 0.76f, 0.59f)
-                        : new Color(0.94f, 0.75f, 0.535f);
-                    l.color = eastCorridorBaseColor;
-                    l.intensity = eastCorridorIntensity;
-                    SyncLampFixtureVisual(l, eastCorridorIntensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else if (n.Contains("banheiro"))
-                {
-                    l.enabled = true;
-                    l.color = new Color(0.79f, 0.906f, 0.98f);
-                    if (day == GameDay.Day3)
-                    {
-                        l.intensity = day3SafeUnlocked ? coolIntensity * 0.22f : coolIntensity * 0.44f;
-                    }
-                    else
-                    {
-                        // Restrained ceiling fill so the vanity sconce over the mirror anchors the damp bathroom.
-                        l.intensity = coolIntensity * 0.72f;
-                    }
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else if (n.Contains("cozinha"))
-                {
-                    l.enabled = true;
-                    l.color = coolFluorescentColor;
-                    if (day == GameDay.Day3 && day3SafeUnlocked)
-                    {
-                        l.intensity = coolIntensity * 0.28f;
-                    }
-                    else
-                    {
-                        l.intensity = coolIntensity;
-                    }
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else if (n.Contains("quarto_cian"))
-                {
-                    // Subdued, slightly desaturated overhead so deep corner shadows frame Margaret's warm amber bedside vigil.
-                    l.enabled = true;
-                    if (day == GameDay.Day1)
-                    {
-                        l.color = Color.Lerp(warmTungstenColor, new Color(0.94f, 0.89f, 0.80f), 0.24f);
-                        l.intensity = warmIntensity * 0.64f;
-                    }
-                    else if (day == GameDay.Day2)
-                    {
-                        l.color = Color.Lerp(warmTungstenColor, new Color(0.84f, 0.88f, 0.88f), 0.22f);
-                        l.intensity = warmIntensity * 0.56f;
-                    }
-                    else if (day == GameDay.Day3)
-                    {
-                        l.color = warmTungstenColor;
-                        l.intensity = day3SafeUnlocked ? warmIntensity * 0.22f : warmIntensity * 0.34f;
-                    }
-                    else
-                    {
-                        l.color = warmTungstenColor;
-                        l.intensity = warmIntensity * 0.64f;
-                    }
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else if (n.Contains("escritorio"))
-                {
-                    l.color = new Color(0.84f, 0.93f, 0.97f);
-                    // Cool overhead stays subdued so the green banker lamp carves an intimate warm desk island.
-                    l.intensity = day == GameDay.Day1 ? coolIntensity * 0.70f : coolIntensity * 0.64f;
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else if (n.Contains("sala"))
-                {
-                    l.color = warmTungstenColor;
-                    l.intensity = warmIntensity * (day == GameDay.Day2 ? DayTwoLivingLoad : 0.76f);
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else if (n.Contains("corredor_oeste") || n.Contains("corredor_centro"))
-                {
-                    bool west = n.Contains("corredor_oeste");
-                    float load = day == GameDay.Day2 ? (west ? 0.60f : 0.48f) : (west ? 0.68f : 0.56f);
-                    if (west)
-                    {
-                        l.color = day == GameDay.Day2
-                            ? Color.Lerp(warmTungstenColor, new Color(0.85f, 0.87f, 0.85f), 0.14f)
-                            : Color.Lerp(warmTungstenColor, new Color(0.95f, 0.86f, 0.72f), 0.16f);
-                    }
-                    else
-                    {
-                        l.color = Color.Lerp(warmTungstenColor, new Color(0.98f, 0.90f, 0.78f), 0.42f);
-                    }
-                    l.intensity = warmIntensity * load;
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-                else
-                {
-                    l.color = warmTungstenColor;
-                    l.intensity = warmIntensity;
-                    SyncLampFixtureVisual(l, l.intensity > 0.02f, l.color, ComputeCeilingEmissionWeight(l.intensity));
-                }
-            }
-        }
-
-        // One source of reflected colour, including restores, settings changes and the safe sequence.
-        private void SyncKitchenSpill(float flux)
-        {
-            if (architecturalFillLights == null) return;
-            if (kitchenLight == null) CacheRoomLights();
-            Light kitchen = kitchenLight;
-            bool lit = kitchen != null && kitchen.enabled && kitchen.intensity > 0f && flux > 0f;
-            foreach (Light spill in architecturalFillLights)
-            {
-                if (spill == null) continue;
-                if (kitchen != null) spill.color = kitchen.color;
-                spill.intensity = lit ? flux : 0f;
-                spill.enabled = lit;
-            }
-        }
-
-        public void SetBroadcastCeilingDip(float progress)
-        {
-            if (currentDay != GameDay.Day2 || isTransitioning) return;
-            if (livingRoomLight == null) CacheRoomLights();
-            Light ceiling = livingRoomLight;
-            if (ceiling == null || !ceiling.enabled) return;
-            float load = Mathf.SmoothStep(DayTwoWarmIntensity * DayTwoLivingLoad, 0.18f, progress);
-            ceiling.intensity = load * GetUserLampMultiplier();
-            SyncLampFixtureVisual(ceiling, true, ceiling.color, ComputeCeilingEmissionWeight(ceiling.intensity));
-        }
-
-        private void ConfigureSecondaryAndFillLights(GameDay day, float ambMult, float lampMult, bool corridorRestored)
-        {
-            if (day3RestoredCircuitLight != null)
-            {
-                bool deskLampLit = (day == GameDay.Day1) || (day == GameDay.Day3 && corridorRestored);
-                day3RestoredCircuitLight.enabled = deskLampLit;
-                day3RestoredCircuitLight.color = new Color(1.00f, 0.815f, 0.595f);
-                day3RestoredCircuitLight.intensity = deskLampLit
-                    ? (day == GameDay.Day1 ? DeskPower : day3SafeUnlocked ? 0.42f : RestoredDeskPower) * lampMult
-                    : 0f;
-                SyncBankerLampVisual(day3RestoredCircuitLight, deskLampLit, day == GameDay.Day1 ? 0.68f : (day3SafeUnlocked ? 0.38f : 0.92f));
-            }
-
-            if (secondaryMotivatedLights != null)
-            {
-                for (int i = 0; i < secondaryMotivatedLights.Length; i++)
-                {
-                    Light sec = secondaryMotivatedLights[i];
-                    if (sec == null) continue;
-                    string sn = sec.name.ToLowerInvariant();
-
-                    if (sn.Contains("abajur_margaret"))
-                    {
-                        bool on = day == GameDay.Day1 || day == GameDay.Day2 || (day == GameDay.Day3 && corridorRestored);
-                        float baseVal = day == GameDay.Day1 ? 0.62f : (day == GameDay.Day2 ? 0.44f : (day3SafeUnlocked ? 0.26f : 0.68f));
-                        sec.enabled = on;
-                        sec.color = MargaretLampTint;
-                        sec.intensity = on ? baseVal * lampMult : 0f;
-                        SyncSecondaryFixtureVisual(sec, on, sec.color, on ? (day == GameDay.Day3 && day3SafeUnlocked ? 0.30f : 0.90f) : 0f);
-                    }
-                    else if (sn.Contains("luminaria_coluna_sala"))
-                    {
-                        bool on = day == GameDay.Day1 || day == GameDay.Day2;
-                        float baseVal = day == GameDay.Day1 ? 0.54f : 0.40f;
-                        sec.enabled = on;
-                        sec.color = new Color(1.00f, 0.795f, 0.57f);
-                        sec.intensity = on ? baseVal * lampMult : 0f;
-                        SyncSecondaryFixtureVisual(sec, on, sec.color, on ? 0.85f : 0f);
-                    }
-                    else if (sn.Contains("arandela_banheiro"))
-                    {
-                        bool on = day == GameDay.Day1 || day == GameDay.Day2 || (day == GameDay.Day3 && corridorRestored);
-                        float baseVal = day == GameDay.Day1 ? 0.96f : (day == GameDay.Day2 ? 0.88f : (day3SafeUnlocked ? 0.24f : 0.78f));
-                        sec.enabled = on;
-                        sec.color = new Color(0.92f, 0.94f, 0.96f);
-                        sec.intensity = on ? baseVal * lampMult : 0f;
-                        SyncSecondaryFixtureVisual(sec, on, sec.color, on ? (day == GameDay.Day3 && day3SafeUnlocked ? 0.28f : 0.80f) : 0f);
-                    }
-                    else
-                    {
-                        sec.enabled = false;
-                        sec.intensity = 0f;
-                        SyncSecondaryFixtureVisual(sec, false, Color.black, 0f);
-                    }
-                }
-            }
-
-            float spill = day switch
-            {
-                GameDay.Day1 => DayOneSpill,
-                GameDay.Day2 => 0.11f,
-                GameDay.Day3 when corridorRestored => day3SafeUnlocked ? 0.09f : 0.10f,
-                _ => 0f
-            };
-            SyncKitchenSpill(spill * ambMult);
-        }
-
-        // The same inner faces delimit static batches and diffuse light transport.
-        // XZ min, XZ max. Keep the two legs of the hall separate at the elbow.
-        private static readonly Vector4[] RoomBounds =
-        {
-            new Vector4(-6.54f, -5.84f, -2.94f, 0.38f),
-            new Vector4(-2.78f, -5.84f,  1.32f, 0.38f),
-            new Vector4( 1.48f, -5.84f,  6.34f, 0.38f),
-            new Vector4( 2.68f,  0.54f,  6.34f, 6.04f),
-            new Vector4(-6.54f,  0.54f,  2.52f, 2.02f),
-            new Vector4( 1.04f,  2.02f,  2.52f, 6.04f),
-            new Vector4(-6.54f,  2.18f, -3.52f, 6.04f),
-            new Vector4(-3.36f,  2.18f,  0.88f, 6.04f)
-        };
-
-        private static int InteriorCell(Vector3 p)
-        {
-            for (int i = 0; i < RoomBounds.Length; ++i)
-            {
-                Vector4 r = RoomBounds[i];
-                if (p.x >= r.x && p.z >= r.y && p.x <= r.z && p.z <= r.w) return i;
-            }
-            return -1;
-        }
-
-        private static readonly string[] RoomNames =
-            { "Copa", "Sala", "Escritorio", "Filhas", "Corredor", "AlaLeste", "Banheiro", "Casal" };
-
-        public static string InteriorRoom(Vector3 p)
-        {
-            int cell = InteriorCell(p);
-            return cell < 0 ? null : RoomNames[cell];
-        }
-
-        // URP rendering layer 4 marks a diffuse return. Layers 1..3 encode its cell.
-        // Leave layer 0 clear so regular URP Lit surfaces never receive an unbounded point light.
-        public static uint CeilingReturnMask(Vector3 p)
-        {
-            int cell = InteriorCell(p);
-            if (cell < 0) throw new System.ArgumentOutOfRangeException(nameof(p), p, "Plafon fora da residência.");
-            return 16u | ((uint)cell << 1);
-        }
-
-#if UNITY_EDITOR
-        [UnityEditor.InitializeOnLoadMethod]
-#endif
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void UploadRoomBounds()
-        {
-            Shader.SetGlobalVectorArray("_CanalRoomBounds", RoomBounds);
-            Shader.SetGlobalFloat(DawnFactor, 0f);
-        }
-
-        // Always follows the actual lamp, including brownouts.
-        public const float CeilingReturn = 0.198f;
-
-        // Default + a ceiling tag. Tile scatters a cooler return than wood.
-        public static uint CeilingSourceMask(Vector3 p)
-        {
-            bool tile = InteriorRoom(p) is "Banheiro" or "Copa";
-            return 1u | (1u << 5) | (tile ? (1u << 6) : 0u);
-        }
-        public const float DeskPower = 0.44f;
-        private const float RestoredDeskPower = 0.62f;
-        public const float ProbeShadowDistance = 7.5f;
-        public const float ProbeWallPaddingXZ = 0.15f;
-        public const float ProbeVerticalPaddingY = 0.24f;
-        public const float ProbeWallBlendDistance = 0.07f;
-
-        public float CurrentReflectionProbeBaseIntensity => currentReflectionProbeBaseIntensity;
-
-        public static float ComputeCeilingEmissionWeight(float lightIntensity)
-        {
-            if (lightIntensity <= 0.01f) return 0f;
-            return Mathf.Pow(Mathf.Clamp(lightIntensity / 1.65f, 0f, 1.20f), 0.52f);
-        }
-
-        private void SyncInteriorReflectionProbeIntensities(GameDay day, bool circuitActive, bool blackoutOverride)
-        {
-            float baseInt;
-            if (blackoutOverride)
-            {
-                baseInt = AfterCutProbeIntensity;
-            }
-            else
-            {
-                switch (day)
-                {
-                    case GameDay.Day1:
-                        baseInt = isMainMenuShowcaseActive ? 0.56f : DayOneProbeIntensity;
-                        break;
-                    case GameDay.Day2:
-                        baseInt = 0.64f;
-                        break;
-                    case GameDay.Day3:
-                        baseInt = !circuitActive ? 0.36f : (day3SafeUnlocked ? 0.42f : 0.56f);
-                        break;
-                    case GameDay.Day4_Prelude:
-                        baseInt = 0.70f;
-                        break;
-                    default:
-                        baseInt = 0.72f;
-                        break;
-                }
-                if (brightShadowsEnabled)
-                {
-                    baseInt = Mathf.Min(0.96f, baseInt + 0.18f);
-                }
-            }
-
-            SetProbeFlux(baseInt);
-        }
-
-        private void SetProbeFlux(float baseInt)
-        {
-            // The CRT also reads this value. Its delayed reset must respect a power cut.
-            currentReflectionProbeBaseIntensity = baseInt;
-            if (interiorReflectionProbes == null) return;
-            for (int i = 0; i < interiorReflectionProbes.Length; i++)
-            {
-                ReflectionProbe probe = interiorReflectionProbes[i];
-                if (probe == null) continue;
-                probe.intensity = baseInt;
-                probe.shadowDistance = ProbeShadowDistance;
-            }
-        }
-
-        public static void SyncBankerLampVisual(Light deskLight, bool isLit, float emissionWeight)
-        {
-            if (deskLight == null || deskLight.transform.parent == null) return;
-            Transform desk = deskLight.transform.parent;
-
-            Transform onState = desk.Find("Estado_Ligado_Luminaria");
-            Transform offState = desk.Find("Estado_Desligado_Luminaria");
-            if (onState != null) onState.gameObject.SetActive(isLit);
-            if (offState != null) offState.gameObject.SetActive(!isLit);
-
-            if (isLit && onState != null)
-            {
-                float drive = emissionWeight <= 0.001f ? 0f
-                    : (deskLight.intensity > 0.01f
-                        ? Mathf.Pow(Mathf.Clamp(deskLight.intensity / RestoredDeskPower, 0f, 1.15f), 0.52f)
-                        : Mathf.Clamp01(emissionWeight));
-                // Linear HDR radiance calibrated to URP Bloom threshold 1.28 gamma (1.76 linear / 0.88 knee):
-                // emerald cased glass stays richly translucent below bloom while underside diffuser holds soft halation.
-                ApplyEmissiveBlock(onState.Find("Luminaria_Cupula"), true, new Color(0.18f, 0.68f, 0.28f), drive * 1.85f, new Color(0.14f, 0.44f, 0.20f, 1f));
-                ApplyEmissiveBlock(onState.Find("Luminaria_Vidro_Verde"), true, new Color(1.00f, 0.90f, 0.68f), drive * 2.15f, new Color(0.92f, 0.88f, 0.76f, 1f));
-                ApplyEmissiveBlock(onState.Find("Bulbo_Luminaria_Escritorio"), true, new Color(1.00f, 0.92f, 0.72f), drive * 2.80f, new Color(1.00f, 0.95f, 0.84f, 1f));
-            }
-        }
-
-        public static void SyncSecondaryFixtureVisual(Light sec, bool isLit, Color glowTint, float emissionWeight)
-        {
-            if (sec == null || sec.transform.parent == null) return;
-            Transform parent = sec.transform.parent;
-
-            Transform onState = parent.Find("Estado_Ligado");
-            Transform offState = parent.Find("Estado_Desligado");
-            if (onState != null) onState.gameObject.SetActive(isLit);
-            if (offState != null) offState.gameObject.SetActive(!isLit);
-
-            if (!isLit || onState == null) return;
-
-            // Couple linear HDR glass/cloth radiance directly to actual Light intensity so linen shades
-            // glow richly without wall/cloth bloom blowout while vanity glass and exposed bulbs carry crisp halation.
-            bool isPointShade = sec.type == LightType.Point;
-            float refFlux = isPointShade ? 0.58f : 1.00f;
-            float drive = emissionWeight <= 0.001f ? 0f
-                : (sec.intensity > 0.01f
-                    ? Mathf.Pow(Mathf.Clamp(sec.intensity / refFlux, 0f, 1.15f), 0.52f)
-                    : Mathf.Clamp01(emissionWeight));
-
-            for (int i = 0; i < onState.childCount; i++)
-            {
-                Transform child = onState.GetChild(i);
-                string cn = child.name;
-                if (cn.Contains("Bulbo_") || cn.Contains("Tubo_"))
-                {
-                    ApplyEmissiveBlock(child, true, glowTint, drive * (isPointShade ? 2.60f : 2.75f), new Color(1.00f, 0.95f, 0.86f, 1f));
-                }
-                else
-                {
-                    float shadeGain = isPointShade ? 1.40f : 2.35f;
-                    ApplyEmissiveBlock(child, true, glowTint, drive * shadeGain, new Color(0.92f, 0.89f, 0.82f, 1f));
-                }
-            }
-        }
-
-        private sealed class LampVisualCache
-        {
-            public Transform fixtureRoot;
-            public Transform onState;
-            public Transform offState;
-            public Light halo;
-            public Renderer plafonRenderer;
-            public Renderer cupulaRenderer;
-            public Renderer bulboRenderer;
-            public bool hasEmissive;
-            public bool lastLit;
-            public float lastWeight;
-            public Color lastTint;
-        }
-
-        private static readonly System.Collections.Generic.Dictionary<EntityId, LampVisualCache> lampVisualCache =
-            new System.Collections.Generic.Dictionary<EntityId, LampVisualCache>();
-        private static MaterialPropertyBlock sharedEmissiveBlock;
-        private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
-        private static readonly int PropColor = Shader.PropertyToID("_Color");
-        private static readonly int PropEmissionColor = Shader.PropertyToID("_EmissionColor");
-
-        private static readonly int DiffuserMode = Shader.PropertyToID("_DiffuserMode");
-        private static readonly int DiffuserCenter = Shader.PropertyToID("_DiffuserCenter");
-        private static readonly int DiffuserScale = Shader.PropertyToID("_DiffuserScale");
-
-        // Use world bounds so static batching cannot change the optical centre.
-        private static void SetDiffuserBounds(Renderer fixture, Material mat, MaterialPropertyBlock preview)
-        {
-            if (mat == null || !mat.HasProperty(DiffuserMode) || mat.GetFloat(DiffuserMode) < 0.5f) return;
-            Bounds bounds = fixture.bounds;
-            Vector3 e = bounds.extents;
-            var inv = new Vector4(1f / Mathf.Max(e.x, 0.001f), 1f / Mathf.Max(e.y, 0.001f), 1f / Mathf.Max(e.z, 0.001f), 0f);
-            if (preview != null)
-            {
-                preview.SetVector(DiffuserCenter, bounds.center);
-                preview.SetVector(DiffuserScale, inv);
-                return;
-            }
-            mat.SetVector(DiffuserCenter, bounds.center);
-            mat.SetVector(DiffuserScale, inv);
-        }
-
-        // Fixtures fade independently. Bound the number of copies by the number of actual
-        // renderers, never by the number of intermediate colors in a flicker or day transition.
-        private readonly Dictionary<Renderer, (Material source, Material live)> fixtureMaterials = new();
-
-        internal static void SetFixtureColors(Renderer fixture, Color surface, Color emission)
-        {
-            if (fixture == null) return;
-            // Always upload HDR _EmissionColor via SetVector as raw linear RGB so EditMode (MaterialPropertyBlock)
-            // and PlayMode (Material) deliver 100% identical radiance without SetColor gamma/clamping divergence.
-            Vector4 linearEmission = new Vector4(emission.r, emission.g, emission.b, 1f);
-            if (!Application.isPlaying || Instance == null)
-            {
-                // Non-persistent light preview. Never dirty the material asset in the editor.
-                sharedEmissiveBlock ??= new MaterialPropertyBlock();
-                fixture.GetPropertyBlock(sharedEmissiveBlock);
-                SetDiffuserBounds(fixture, fixture.sharedMaterial, sharedEmissiveBlock);
-                sharedEmissiveBlock.SetColor(PropBaseColor, surface);
-                sharedEmissiveBlock.SetColor(PropColor, surface);
-                sharedEmissiveBlock.SetVector(PropEmissionColor, linearEmission);
-                fixture.SetPropertyBlock(sharedEmissiveBlock);
-                return;
-            }
-
-            var cache = Instance.fixtureMaterials;
-            if (!cache.TryGetValue(fixture, out var materials))
-            {
-                Material source = fixture.sharedMaterial;
-                if (source == null) return;
-                var live = new Material(source) { hideFlags = HideFlags.DontSave };
-                if (live.HasProperty(PropEmissionColor)) live.EnableKeyword("_EMISSION");
-                SetDiffuserBounds(fixture, live, null);
-                cache.Add(fixture, materials = (source, live));
-                fixture.SetPropertyBlock(null);
-                fixture.sharedMaterial = live;
-            }
-            // A haunting can temporarily take ownership of the answering machine LED.
-            // Update its normal state in the background without replacing the override.
-            Material mat = materials.live;
-            if (mat.HasProperty(PropBaseColor)) mat.SetColor(PropBaseColor, surface);
-            else if (mat.HasProperty(PropColor)) mat.SetColor(PropColor, surface);
-            if (mat.HasProperty(PropEmissionColor)) mat.SetVector(PropEmissionColor, linearEmission);
-        }
-
-        private static void ApplyEmissiveBlock(Transform target, bool isLit, Color glowTint, float linearRadiance, Color baseAlbedo)
-        {
-            if (target == null || !target.TryGetComponent<Renderer>(out Renderer r)) return;
-            ApplyEmissiveBlock(r, isLit, glowTint, linearRadiance, baseAlbedo);
-        }
-
-        private static void ApplyEmissiveBlock(Renderer r, bool isLit, Color glowTint, float linearRadiance, Color baseAlbedo)
-        {
-            if (r == null) return;
-            Color surfaceColor = isLit ? Color.Lerp(baseAlbedo, glowTint, 0.45f) : baseAlbedo;
-            Color emissive = isLit ? glowTint.linear * Mathf.Max(0f, linearRadiance) : Color.black;
-            SetFixtureColors(r, surfaceColor, emissive);
-        }
-
-        public static void SyncFixtureEmissive(Light l, float normalizedIntensity)
-        {
-            if (l == null) return;
-            bool lit = l.enabled && l.intensity > 0.02f && normalizedIntensity > 0.01f;
-            float weight = lit ? ComputeCeilingEmissionWeight(l.intensity) : 0f;
-            SyncLampFixtureVisual(l, lit, l.color, weight);
-        }
-
-        public static void SyncLampFixtureVisual(Light l, bool isLit, Color glowTint, float emissionWeight)
-        {
-            if (l == null || l.transform.parent == null) return;
-            Transform fixtureRoot = l.transform.parent;
-            // Anchor ceiling diffuser linear HDR radiance strictly to the real Light intensity so EditMode,
-            // Day transitions, brownouts, and corridor sputters share one physically coherent curve.
-            float effectiveDrive = 0f;
-            if (isLit && emissionWeight > 0.001f)
-            {
-                effectiveDrive = l.intensity > 0.01f ? ComputeCeilingEmissionWeight(l.intensity) : Mathf.Clamp01(emissionWeight);
-            }
-
-            if (!Application.isPlaying)
-            {
-                Transform editOn = fixtureRoot.Find("Estado_Ligado");
-                Transform editOff = fixtureRoot.Find("Estado_Desligado");
-                if (editOn != null && editOn.gameObject.activeSelf != isLit) editOn.gameObject.SetActive(isLit);
-                if (editOff != null && editOff.gameObject.activeSelf != !isLit) editOff.gameObject.SetActive(!isLit);
-
-                if (editOn != null)
-                {
-                    Light editHalo = editOn.GetComponentInChildren<Light>(true);
-                    if (editHalo != null && editHalo != l)
-                    {
-                        editHalo.enabled = isLit && l.intensity > 0.02f;
-                        editHalo.color = glowTint;
-                        editHalo.intensity = editHalo.enabled ? l.intensity * CeilingReturn : 0f;
-                    }
-
-                    if (isLit)
-                    {
-                        ApplyEmissiveBlock(editOn.Find("Plafon_Teto"), true, glowTint, effectiveDrive * 0.72f, new Color(0.95f, 0.92f, 0.85f, 1f));
-                        ApplyEmissiveBlock(editOn.Find("Cupula_Fosca"), true, glowTint, effectiveDrive * 2.55f, new Color(0.90f, 0.88f, 0.82f, 1f));
-                        ApplyEmissiveBlock(editOn.Find("Bulbo_Interno"), true, glowTint, effectiveDrive * 3.10f, new Color(1.00f, 0.96f, 0.88f, 1f));
-                    }
-                }
-                return;
-            }
-
-            EntityId key = l.GetEntityId();
-            if (!lampVisualCache.TryGetValue(key, out LampVisualCache cached) || cached.fixtureRoot != fixtureRoot)
-            {
-                Transform onStateFound = fixtureRoot.Find("Estado_Ligado");
-                Transform offStateFound = fixtureRoot.Find("Estado_Desligado");
-                cached = new LampVisualCache
-                {
-                    fixtureRoot = fixtureRoot,
-                    onState = onStateFound,
-                    offState = offStateFound,
-                    halo = onStateFound != null ? onStateFound.GetComponentInChildren<Light>(true) : null,
-                    plafonRenderer = onStateFound != null && onStateFound.Find("Plafon_Teto") != null ? onStateFound.Find("Plafon_Teto").GetComponent<Renderer>() : null,
-                    cupulaRenderer = onStateFound != null && onStateFound.Find("Cupula_Fosca") != null ? onStateFound.Find("Cupula_Fosca").GetComponent<Renderer>() : null,
-                    bulboRenderer = onStateFound != null && onStateFound.Find("Bulbo_Interno") != null ? onStateFound.Find("Bulbo_Interno").GetComponent<Renderer>() : null,
-                    hasEmissive = false
-                };
-                lampVisualCache[key] = cached;
-            }
-
-            if (cached.onState != null && cached.onState.gameObject.activeSelf != isLit)
-                cached.onState.gameObject.SetActive(isLit);
-            if (cached.offState != null && cached.offState.gameObject.activeSelf != !isLit)
-                cached.offState.gameObject.SetActive(!isLit);
-
-            if (cached.onState != null)
-            {
-                Light halo = cached.halo;
-                if (halo != null && halo != l)
-                {
-                    bool haloShouldEnable = isLit && l.intensity > 0.02f;
-                    float haloTargetIntensity = haloShouldEnable ? l.intensity * CeilingReturn : 0f;
-                    if (halo.enabled != haloShouldEnable) halo.enabled = haloShouldEnable;
-                    if (halo.color != glowTint) halo.color = glowTint;
-                    if (!haloShouldEnable || Mathf.Abs(halo.intensity - haloTargetIntensity) > 0.0005f) halo.intensity = haloTargetIntensity;
-                }
-
-                if (isLit)
-                {
-                    float dr = glowTint.r - cached.lastTint.r;
-                    float dg = glowTint.g - cached.lastTint.g;
-                    float db = glowTint.b - cached.lastTint.b;
-                    float colorDeltaSq = dr * dr + dg * dg + db * db;
-                    if (!cached.hasEmissive
-                        || !cached.lastLit
-                        || Mathf.Abs(effectiveDrive - cached.lastWeight) > 0.012f
-                        || colorDeltaSq > 0.0001f)
-                    {
-                        ApplyEmissiveBlock(cached.plafonRenderer, true, glowTint, effectiveDrive * 0.72f, new Color(0.95f, 0.92f, 0.85f, 1f));
-                        ApplyEmissiveBlock(cached.cupulaRenderer, true, glowTint, effectiveDrive * 2.55f, new Color(0.90f, 0.88f, 0.82f, 1f));
-                        ApplyEmissiveBlock(cached.bulboRenderer, true, glowTint, effectiveDrive * 3.10f, new Color(1.00f, 0.96f, 0.88f, 1f));
-                        cached.hasEmissive = true;
-                        cached.lastWeight = effectiveDrive;
-                        cached.lastTint = glowTint;
-                    }
-                    cached.lastLit = true;
-                }
-                else
-                {
-                    cached.lastLit = false;
-                }
-            }
-        }
-
-        private static Transform FindDescendant(Transform root, string exactName)
-        {
-            if (root == null || string.IsNullOrEmpty(exactName)) return null;
-            Transform direct = root.Find(exactName);
-            if (direct != null) return direct;
-
-            for (int i = 0; i < root.childCount; i++)
-            {
-                Transform child = root.GetChild(i);
-                if (child.name == exactName) return child;
-                Transform found = FindDescendant(child, exactName);
-                if (found != null) return found;
-            }
-            return null;
-        }
-
-        private static Transform FindDescendantChild(Transform root, string parentName, string childName)
-        {
-            Transform parent = FindDescendant(root, parentName);
-            return parent != null ? parent.Find(childName) : null;
-        }
-
-        private void SyncAppliancePowerIndicators(GameDay day, bool blackoutOverride)
-        {
-            if (casaBase == null) return;
-
-            bool livingRoomPowered = !blackoutOverride && (day == GameDay.Day1 || day == GameDay.Day2);
-            bool bedroomPowered = !blackoutOverride && day != GameDay.Day4_Prelude;
-
-            Transform tvLed = FindDescendantChild(casaBase.transform, "TV_Sala", "LED_Standby_TV");
-            ApplyEmissiveBlock(tvLed, livingRoomPowered, new Color(0.95f, 0.10f, 0.08f), 1.55f, new Color(0.14f, 0.05f, 0.05f, 1f));
-
-            Transform vcrVisor = FindDescendantChild(casaBase.transform, "Rack_TV", "Visor_VCR");
-            ApplyEmissiveBlock(vcrVisor, livingRoomPowered, new Color(0.18f, 0.55f, 0.22f), 1.65f, new Color(0.05f, 0.07f, 0.06f, 1f));
-
-            Transform alarm = FindDescendant(casaBase.transform, "Despertador_CriadoMudo");
-            if (alarm != null && blackoutOverride && alarm.TryGetComponent<AnalogClockController>(out AnalogClockController alarmClock))
-            {
-                alarmClock.SetRunning(false);
-            }
-        }
+        private static Transform FindDescendant(Transform root, string exactName) => InteriorLightingController.FindDescendant(root, exactName);
+        private static Transform FindDescendantChild(Transform root, string parentName, string childName) => InteriorLightingController.FindDescendantChild(root, parentName, childName);
 
         private void SyncClocksForDay(GameDay day)
         {
@@ -4181,303 +2439,20 @@ namespace Canal420.Core
             cachedFrontDoorInspectable.SetInteractableState(day != GameDay.Day4_Prelude, resetUsedState: true);
         }
 
-        public void RefreshInteriorReflectionProbes()
-        {
-            if (interiorReflectionProbes == null) return;
-            if (!Application.isPlaying)
-            {
-#if UNITY_EDITOR
-                QueueSerializedEditModeProbeRefresh();
-#endif
-                return;
-            }
-
-            if (!isActiveAndEnabled || lastProbeRefreshFrame == Time.frameCount) return;
-            lastProbeRefreshFrame = Time.frameCount;
-            if (doorProbeRefreshCoroutine != null)
-            {
-                StopCoroutine(doorProbeRefreshCoroutine);
-                doorProbeRefreshCoroutine = null;
-            }
-            if (probeRefreshCoroutine != null)
-            {
-                // Finish all rooms before refreshing ones rendered with earlier lighting.
-                probeRefreshPending = true;
-                return;
-            }
-            probeRefreshCoroutine = StartCoroutine(RefreshProbePasses());
-        }
-
-        private void CancelRuntimeProbeRefresh()
-        {
-            if (probeRefreshCoroutine != null) StopCoroutine(probeRefreshCoroutine);
-            probeRefreshCoroutine = null;
-            if (doorProbeRefreshCoroutine != null) StopCoroutine(doorProbeRefreshCoroutine);
-            doorProbeRefreshCoroutine = null;
-            probeRefreshPending = false;
-            lastProbeRefreshFrame = -1;
-        }
-
-        public void NotifyInteriorDoorSettled(Vector3 doorWorldPos)
-        {
-            if (!Application.isPlaying || !isActiveAndEnabled || interiorReflectionProbes == null) return;
-            if (isTransitioning || currentDay == GameDay.Day4_Prelude || day3DoorTrapCoroutine != null) return;
-            if (probeRefreshCoroutine != null || doorProbeRefreshCoroutine != null) return;
-            if (Time.unscaledTime < nextDoorProbeRefreshTime) return;
-            if (IsInteriorProbeInFlight || ProceduralCRTFeed.IsAnyProbeRenderInFlight) return;
-
-            nextDoorProbeRefreshTime = Time.unscaledTime + 0.90f;
-            doorProbeRefreshCoroutine = StartCoroutine(RefreshDoorAdjacentProbesRoutine(doorWorldPos));
-        }
-
-        private IEnumerator RefreshDoorAdjacentProbesRoutine(Vector3 doorWorldPos)
-        {
-            yield return null;
-            if (probeRefreshCoroutine != null || isTransitioning || day3DoorTrapCoroutine != null)
-            {
-                doorProbeRefreshCoroutine = null;
-                yield break;
-            }
-
-            while (IsInteriorProbeInFlight || ProceduralCRTFeed.IsAnyProbeRenderInFlight)
-                yield return null;
-
-            inFlightProbe = null;
-            inFlightProbeRenderId = -1;
-            int refreshed = 0;
-            for (int i = 0; i < interiorReflectionProbes.Length && refreshed < 2; i++)
-            {
-                ReflectionProbe probe = interiorReflectionProbes[i];
-                if (probe == null || !probe.isActiveAndEnabled) continue;
-                Bounds padded = probe.bounds;
-                padded.Expand(0.55f);
-                if (!padded.Contains(doorWorldPos)) continue;
-
-                if (probe.shadowDistance < ProbeShadowDistance - 0.1f) probe.shadowDistance = ProbeShadowDistance;
-                inFlightProbeRenderId = probe.RenderProbe();
-                inFlightProbe = probe;
-                refreshed++;
-                while (IsInteriorProbeInFlight)
-                    yield return null;
-
-                inFlightProbe = null;
-                inFlightProbeRenderId = -1;
-                yield return null;
-            }
-            doorProbeRefreshCoroutine = null;
-        }
-
-        private IEnumerator RefreshProbePasses()
-        {
-            // Coalesce requests made while the scene settles in this frame.
-            yield return null;
-            do
-            {
-                probeRefreshPending = false;
-                yield return StaggeredReflectionProbeRefreshRoutine();
-            } while (probeRefreshPending);
-            probeRefreshCoroutine = null;
-        }
-
-#if UNITY_EDITOR
-        private void QueueSerializedEditModeProbeRefresh()
-        {
-            if (Application.isBatchMode || interiorReflectionProbes == null || interiorReflectionProbes.Length == 0)
-                return;
-
-            if (editModeProbeRefreshSubscribed)
-            {
-                editModeProbeRefreshPending = editModeProbeNextIndex > 0;
-                return;
-            }
-            editModeProbeRefreshSubscribed = true;
-            UnityEditor.EditorApplication.update += StepEditModeSerializedProbeRefresh;
-        }
-
-        private void CancelEditModeProbeRefresh()
-        {
-            if (editModeProbeRefreshSubscribed)
-            {
-                editModeProbeRefreshSubscribed = false;
-                UnityEditor.EditorApplication.update -= StepEditModeSerializedProbeRefresh;
-            }
-            editModeActiveProbe = null;
-            editModeActiveProbeRenderId = -1;
-            editModeProbeStartTime = 0.0;
-            editModeNextLaunchTime = 0.0;
-            editModeProbeNextIndex = 0;
-            editModeProbeRefreshPending = false;
-        }
-
-        private void StepEditModeSerializedProbeRefresh()
-        {
-            if (this == null || Application.isPlaying || Application.isBatchMode || interiorReflectionProbes == null)
-            {
-                CancelEditModeProbeRefresh();
-                return;
-            }
-
-            const double MaxEditWaitSeconds = 2.5;
-            const double EditBreathSeconds = 0.15;
-            double now = UnityEditor.EditorApplication.timeSinceStartup;
-
-            if (editModeActiveProbe != null && editModeActiveProbeRenderId >= 0)
-            {
-                if (editModeActiveProbe.gameObject.activeInHierarchy &&
-                    !editModeActiveProbe.IsFinishedRendering(editModeActiveProbeRenderId) &&
-                    (now - editModeProbeStartTime) < MaxEditWaitSeconds)
-                {
-                    return;
-                }
-                editModeActiveProbe = null;
-                editModeActiveProbeRenderId = -1;
-                editModeNextLaunchTime = now + EditBreathSeconds;
-                return;
-            }
-
-            if (now < editModeNextLaunchTime)
-                return;
-
-            while (editModeProbeNextIndex < interiorReflectionProbes.Length)
-            {
-                ReflectionProbe probe = interiorReflectionProbes[editModeProbeNextIndex++];
-                if (probe != null && probe.gameObject.activeInHierarchy && probe.enabled)
-                {
-                    if (probe.shadowDistance < ProbeShadowDistance - 0.1f) probe.shadowDistance = ProbeShadowDistance;
-                    editModeActiveProbe = probe;
-                    editModeActiveProbeRenderId = probe.RenderProbe();
-                    editModeProbeStartTime = now;
-                    return;
-                }
-            }
-
-            if (editModeProbeRefreshPending)
-            {
-                editModeProbeRefreshPending = false;
-                editModeProbeNextIndex = 0;
-                return;
-            }
-            CancelEditModeProbeRefresh();
-        }
-#endif
-
-        private IEnumerator StaggeredReflectionProbeRefreshRoutine()
-        {
-            if (interiorReflectionProbes == null) yield break;
-
-            // A cancelled coroutine cannot cancel a GPU render. Keep the ticket until
-            // Unity reports completion, even if the player paused for more than 45 frames.
-            while (IsInteriorProbeInFlight || ProceduralCRTFeed.IsAnyProbeRenderInFlight)
-                yield return null;
-
-            inFlightProbe = null;
-            inFlightProbeRenderId = -1;
-            foreach (ReflectionProbe probe in interiorReflectionProbes)
-            {
-                if (probe == null || !probe.isActiveAndEnabled) continue;
-                if (probe.shadowDistance < ProbeShadowDistance - 0.1f) probe.shadowDistance = ProbeShadowDistance;
-                inFlightProbeRenderId = probe.RenderProbe();
-                inFlightProbe = probe;
-                while (IsInteriorProbeInFlight)
-                    yield return null;
-
-                inFlightProbe = null;
-                inFlightProbeRenderId = -1;
-                yield return null;
-            }
-        }
+        public void RefreshInteriorReflectionProbes() => lightingController?.RefreshInteriorReflectionProbes();
+        private void CancelRuntimeProbeRefresh() => lightingController?.CancelRuntimeProbeRefresh();
+        public void NotifyInteriorDoorSettled(Vector3 doorWorldPos) =>
+            lightingController?.NotifyInteriorDoorSettled(doorWorldPos, isTransitioning, currentDay == GameDay.Day4_Prelude, day3DoorTrapCoroutine != null);
 
         private void SetJumpscareBlackoutLighting()
         {
-            ApplyJumpscareBlackoutLightingInternal(preserveFlashlight: false);
+            EnsureLightingController();
+            SyncLightingDependencies();
+            lightingController.SetJumpscareBlackoutLighting(currentDay, day3SafeUnlocked, isMainMenuShowcaseActive, preserveFlashlight: false);
         }
 
-        private void ApplyJumpscareBlackoutLightingInternal(bool preserveFlashlight)
-        {
-            if (!preserveFlashlight && flashlightController != null)
-            {
-                flashlightController.ForceBlackout(true);
-            }
-            SetDay3CircuitLightsState(false, 0f);
-            if (houseInteriorLights != null)
-            {
-                for (int i = 0; i < houseInteriorLights.Length; i++)
-                {
-                    Light l = houseInteriorLights[i];
-                    if (l == null) continue;
-                    l.enabled = false;
-                    l.intensity = 0f;
-                    SyncLampFixtureVisual(l, false, Color.black, 0f);
-                }
-            }
-
-            if (secondaryMotivatedLights != null)
-            {
-                for (int i = 0; i < secondaryMotivatedLights.Length; i++)
-                {
-                    Light sec = secondaryMotivatedLights[i];
-                    if (sec != null)
-                    {
-                        sec.enabled = false;
-                        sec.intensity = 0f;
-                        SyncSecondaryFixtureVisual(sec, false, Color.black, 0f);
-                    }
-                }
-            }
-
-            if (architecturalFillLights != null)
-            {
-                for (int i = 0; i < architecturalFillLights.Length; i++)
-                {
-                    if (architecturalFillLights[i] != null)
-                    {
-                        architecturalFillLights[i].enabled = false;
-                        architecturalFillLights[i].intensity = 0f;
-                    }
-                }
-            }
-
-            SyncAppliancePowerIndicators(currentDay, blackoutOverride: true);
-            if (propsDia3 != null)
-            {
-                var safe = propsDia3.GetComponentInChildren<SafeBoxPuzzle>(true);
-                if (safe != null) safe.CutDisplayPower();
-            }
-            if (Application.isPlaying && audioManager != null)
-            {
-                audioManager.SetPowerGridState(false);
-            }
-            RestoreJumpscareBlackoutAmbient();
-        }
-
-        private void SetPitchBlackTrapDarkness()
-        {
-            Shader.SetGlobalFloat(TrapBlackout, 1f);
-            SetProbeFlux(0f);
-            RenderSettings.ambientSkyColor = Color.black;
-            RenderSettings.ambientEquatorColor = Color.black;
-            RenderSettings.ambientGroundColor = Color.black;
-            RenderSettings.reflectionIntensity = 0f;
-        }
-
-        private void RestoreJumpscareBlackoutAmbient()
-        {
-            Shader.SetGlobalFloat(TrapBlackout, 0f);
-            SyncInteriorReflectionProbeIntensities(currentDay, circuitActive: false, blackoutOverride: true);
-            RenderSettings.reflectionIntensity = brightShadowsEnabled ? 0.52f : 0.28f;
-            if (brightShadowsEnabled)
-            {
-                RenderSettings.ambientSkyColor = new Color(0.056f, 0.056f, 0.058f);
-                RenderSettings.ambientEquatorColor = new Color(0.076f, 0.076f, 0.078f);
-                RenderSettings.ambientGroundColor = new Color(0.042f, 0.042f, 0.044f);
-            }
-            else
-            {
-                RenderSettings.ambientSkyColor = new Color(0.016f, 0.016f, 0.017f);
-                RenderSettings.ambientEquatorColor = new Color(0.024f, 0.024f, 0.025f);
-                RenderSettings.ambientGroundColor = new Color(0.010f, 0.010f, 0.010f);
-            }
-        }
+        private void SetPitchBlackTrapDarkness() => EnsureLightingController().SetPitchBlackTrapDarkness();
+        private void RestoreJumpscareBlackoutAmbient() => EnsureLightingController().RestoreJumpscareBlackoutAmbient(currentDay, isMainMenuShowcaseActive);
 
         private void HandleCorridorDoorUnlockedDay3()
         {
@@ -4573,9 +2548,11 @@ namespace Canal420.Core
             // across the empty child beds and boarded window in near-total silence.
             // =================================================================================
             day3DoorTrapWaitingForEntry = true;
-            if (pendingDay3Clues.Contains("arquivo_metalico_opc"))
-                day3BaseStimulantActive = false;
-            StopAndResetStimulantEffectsImmediate(clearPlayerDrugState: !day3BaseStimulantActive);
+            if (conditionController != null)
+            {
+                conditionController.ClearBaseStimulantIfPendingNewspaperCrash(pendingDay3Clues.Contains("arquivo_metalico_opc"));
+                conditionController.StopAndResetImmediate(clearPlayerDrugState: !conditionController.Day3BaseStimulantActive);
+            }
             if (horrorDirector != null)
             {
                 horrorDirector.NotifyDay3DoorTrapOpened();
@@ -4669,19 +2646,7 @@ namespace Canal420.Core
                 if (!retreatDeterrentPlayed && p.z < 3.10f)
                 {
                     retreatDeterrentPlayed = true;
-                    float lampMult = GetUserLampMultiplier();
-                    if (centerCorridorLight != null)
-                    {
-                        centerCorridorLight.enabled = true;
-                        centerCorridorLight.intensity = 0.14f * lampMult;
-                        SyncLampFixtureVisual(centerCorridorLight, true, centerCorridorLight.color, ComputeCeilingEmissionWeight(centerCorridorLight.intensity));
-                    }
-                    if (westCorridorLight != null)
-                    {
-                        westCorridorLight.enabled = true;
-                        westCorridorLight.intensity = 0.12f * lampMult;
-                        SyncLampFixtureVisual(westCorridorLight, true, westCorridorLight.color, ComputeCeilingEmissionWeight(westCorridorLight.intensity));
-                    }
+                    lightingController?.ApplyDay3DoorTrapRetreatDim();
                     if (audioManager != null)
                     {
                         audioManager.PlayFoley3DPanned(FoleySoundId.LightSwitchClick, new Vector3(1.78f, 1.4f, 2.0f), 0.88f, 1.0f, 14f, 0.90f);
@@ -4718,11 +2683,7 @@ namespace Canal420.Core
                     {
                         audioManager.PlayFoley3DPanned(FoleySoundId.DistantFloorCreak, new Vector3(2.88f, 0.04f, 4.52f), 0.50f, 0.8f, 10f, 0.86f);
                     }
-                    if (eastCorridorLight != null && eastCorridorLight.enabled)
-                    {
-                        eastCorridorBaseIntensity = 0.22f * GetUserLampMultiplier();
-                        eastCorridorLight.intensity = eastCorridorBaseIntensity;
-                    }
+                    lightingController?.DimEastCorridorForDoorTrap();
                 }
 
                 if (!roomBeckonPlayed && daughtersRoomVisit.InsideSeconds >= 6.5f)
@@ -4815,9 +2776,11 @@ namespace Canal420.Core
             {
                 audioManager.PlayFoley3DPanned(FoleySoundId.DoorClose, slamSoundPos, 0.76f, 1.0f, 14f, 1.08f);
             }
-            yield return new WaitForSeconds(0.10f);
+            yield return WaitTrapSlamPreImpact;
 
-            ApplyJumpscareBlackoutLightingInternal(preserveFlashlight: true);
+            EnsureLightingController();
+            SyncLightingDependencies();
+            lightingController.SetJumpscareBlackoutLighting(currentDay, day3SafeUnlocked, isMainMenuShowcaseActive, preserveFlashlight: true);
             PrepareDaughtersRoomForDay3Trap(lampIntensityScale: 0f);
             if (player != null)
             {
@@ -4838,7 +2801,7 @@ namespace Canal420.Core
             }
             else
             {
-                yield return new WaitForSeconds(0.80f);
+                yield return WaitTrapBlackoutFallback;
             }
 
             // =================================================================================
@@ -4995,7 +2958,7 @@ namespace Canal420.Core
             {
                 player.TriggerCameraShake(1.85f, 0.24f);
             }
-            yield return new WaitForSeconds(0.30f);
+            yield return WaitTrapMargaretStillness;
 
             // Explosive fluid skeletal attack lunge (Anim_Char_VisceralAttackLunge.anim) into the lens
             if (margaretAnim != null)
@@ -5052,14 +3015,11 @@ namespace Canal420.Core
                 {
                     audioManager.PlaySubliminalCue(FoleySoundId.TVSubliminalBurst, 0.95f, 0f);
                 }
-                yield return new WaitForSeconds(0.22f);
+                yield return WaitTrapLungeFallback;
             }
 
             // Abrupt, heavy hard cut to black at the exact peak of impact -> unilateral tinnitus ring -> Day 4
-            if (blackFadeGroup != null)
-            {
-                blackFadeGroup.alpha = 1f;
-            }
+            transitionOverlay?.SetBlackFadeAlphaImmediate(1f);
             if (flashlightController != null)
             {
                 flashlightController.StopClimaxEffectsAndBlackout();
@@ -5105,7 +3065,7 @@ namespace Canal420.Core
                 InteractionSystem.Instance.ClearSubtitleImmediate();
             }
 
-            yield return new WaitForSeconds(0.95f);
+            yield return WaitTrapToDay4Hold;
 
             day3DoorTrapCoroutine = null;
             activeTransitionCoroutine = StartCoroutine(TransitionRoutine(GameDay.Day4_Prelude, instantCutToBlack: true));
@@ -5113,250 +3073,15 @@ namespace Canal420.Core
 
         private void EnsureMargaretChiaroscuroLights()
         {
-            if (margaretJumpscareObject == null) return;
-
-            if (margaretFlashLight == null)
-            {
-                Transform existingRim = margaretJumpscareObject.transform.Find("Luz_Estrobo_Margaret");
-                if (existingRim == null) existingRim = margaretJumpscareObject.transform.Find("Luz_Contraluz_Margaret");
-                if (existingRim != null)
-                {
-                    margaretFlashLight = existingRim.GetComponent<Light>();
-                }
-                else
-                {
-                    GameObject rimGo = new GameObject("Luz_Contraluz_Margaret");
-                    rimGo.transform.SetParent(margaretJumpscareObject.transform, false);
-                    margaretFlashLight = rimGo.AddComponent<Light>();
-                }
-            }
-
-            // Position behind her head/shoulders (-Z local) with real shadows so her silhouette blocks the backlight cleanly
-            margaretFlashLight.transform.localPosition = new Vector3(0f, 1.58f, -0.44f);
-            margaretFlashLight.type = LightType.Point;
-            margaretFlashLight.color = new Color(0.50f, 0.60f, 0.76f);
-            margaretFlashLight.range = 2.0f;
-            margaretFlashLight.shadows = softShadowsEnabledByQuality ? LightShadows.Soft : LightShadows.Hard;
-            margaretFlashLight.shadowNearPlane = 0.12f;
-            margaretFlashLight.shadowBias = 0.015f;
-            margaretFlashLight.shadowNormalBias = 0.14f;
-            margaretFlashLight.enabled = false;
-
-            if (margaretFaceGrazeLight == null)
-            {
-                Transform existingGraze = margaretJumpscareObject.transform.Find("Luz_Penumbra_Rosto_Margaret");
-                if (existingGraze != null)
-                {
-                    margaretFaceGrazeLight = existingGraze.GetComponent<Light>();
-                }
-                else
-                {
-                    GameObject grazeGo = new GameObject("Luz_Penumbra_Rosto_Margaret");
-                    grazeGo.transform.SetParent(margaretJumpscareObject.transform, false);
-                    margaretFaceGrazeLight = grazeGo.AddComponent<Light>();
-                }
-            }
-
-            // Subtle steep grazing light below the chin to catch only the hollow eye sockets and pinprick reflections
-            margaretFaceGrazeLight.transform.localPosition = new Vector3(0f, 1.18f, 0.24f);
-            margaretFaceGrazeLight.type = LightType.Point;
-            margaretFaceGrazeLight.color = new Color(0.58f, 0.63f, 0.70f);
-            margaretFaceGrazeLight.range = 0.78f;
-            margaretFaceGrazeLight.shadows = LightShadows.None;
-            margaretFaceGrazeLight.enabled = false;
+            EnsureLightingController();
+            SyncLightingDependencies();
+            lightingController.EnsureMargaretChiaroscuroLights();
         }
 
-        private void SetMargaretChiaroscuroLightsActive(bool active, float intensityScale)
-        {
-            if (margaretFlashLight != null)
-            {
-                margaretFlashLight.enabled = active;
-                margaretFlashLight.intensity = active ? 1.35f * intensityScale : 0f;
-            }
-            if (margaretFaceGrazeLight != null)
-            {
-                margaretFaceGrazeLight.enabled = active;
-                margaretFaceGrazeLight.intensity = active ? 0.035f * intensityScale : 0f;
-            }
-        }
+        private void SetMargaretChiaroscuroLightsActive(bool active, float intensityScale) =>
+            lightingController?.SetMargaretChiaroscuroLightsActive(active, intensityScale);
 
-        private sealed class Day4GazeTarget
-        {
-            public string id;
-            public string prompt;
-            public Vector3 worldPos;
-            public bool isMusicBox;
-            public bool visited;
-        }
-
-        private void ShowDay4GazePrompt(string promptText)
-        {
-            if (day4GazePromptPillObj == null || day4GazePromptPillText == null)
-                return;
-
-            day4GazePromptPillText.text = $"[E] {promptText}";
-            if (!day4GazePromptPillObj.activeSelf)
-            {
-                day4GazePromptPillObj.SetActive(true);
-            }
-        }
-
-        private void HideDay4GazePrompt()
-        {
-            if (day4GazePromptPillObj != null && day4GazePromptPillObj.activeSelf)
-            {
-                day4GazePromptPillObj.SetActive(false);
-            }
-        }
-
-        private List<Day4GazeTarget> BuildDay4GazeTargets()
-        {
-            var targets = new List<Day4GazeTarget>(4);
-            Transform qRoot = quartoFilhas != null ? quartoFilhas.transform : null;
-
-            Transform wallDrawingTr = daughtersWallDrawingInspectable != null
-                ? daughtersWallDrawingInspectable.transform
-                : FindDescendant(qRoot, "Desenho_Parede_2");
-            targets.Add(new Day4GazeTarget
-            {
-                id = "desenho_parede_2",
-                prompt = "Observar desenho na parede",
-                worldPos = wallDrawingTr != null ? wallDrawingTr.position : new Vector3(3.48f, 1.46f, 0.548f),
-                isMusicBox = false,
-                visited = false
-            });
-
-            Transform musicBoxTr = daughtersMusicBoxInspectable != null
-                ? daughtersMusicBoxInspectable.transform
-                : FindDescendant(qRoot, "Caixinha_Musica_Infantil");
-            targets.Add(new Day4GazeTarget
-            {
-                id = "caixinha_musica",
-                prompt = "Ouvir caixinha de música",
-                worldPos = musicBoxTr != null ? musicBoxTr.position + Vector3.up * 0.04f : new Vector3(3.54f, 0.80f, 0.82f),
-                isMusicBox = true,
-                visited = false
-            });
-
-            Vector3 doorWorldPos = corridorLockedDoor != null
-                ? corridorLockedDoor.GetClosedDoorCenterWorld() + Vector3.up * 1.15f
-                : new Vector3(2.60f, 1.15f, 4.60f);
-            targets.Add(new Day4GazeTarget
-            {
-                id = "porta_quarto",
-                prompt = "Olhar a porta trancada",
-                worldPos = doorWorldPos,
-                isMusicBox = false,
-                visited = false
-            });
-
-            Transform winTr = daughtersBoardedWindowTarget != null
-                ? daughtersBoardedWindowTarget
-                : FindDescendant(qRoot, "Janela_Lacrada_Tabuas");
-            targets.Add(new Day4GazeTarget
-            {
-                id = "janela_lacrada",
-                prompt = "Olhar a janela lacrada",
-                worldPos = winTr != null ? winTr.position : new Vector3(6.30f, 1.58f, 3.29f),
-                isMusicBox = false,
-                visited = false
-            });
-
-            return targets;
-        }
-
-        private IEnumerator WaitForDay4GazeBeatRoutine(List<Day4GazeTarget> targets, float timeoutSeconds, string preferredTargetId = null)
-        {
-            float elapsed = 0f;
-            float dwellTimer = 0f;
-            Day4GazeTarget currentFocus = null;
-            bool musicBoxStartedInBeat = false;
-
-            while (elapsed < timeoutSeconds && currentDay == GameDay.Day4_Prelude && !isTransitioning)
-            {
-                if (ObjectiveHUD.IsBlockingModalOpen || (InteractionSystem.Instance != null && InteractionSystem.Instance.IsDocumentOpen) || Time.timeScale <= 0.01f)
-                {
-                    HideDay4GazePrompt();
-                    yield return null;
-                    continue;
-                }
-
-                elapsed += Time.deltaTime;
-                Transform camTr = player != null ? player.CameraTransform : null;
-                Day4GazeTarget best = null;
-                float bestDot = 0.82f;
-
-                if (camTr != null && targets != null)
-                {
-                    Vector3 camPos = camTr.position;
-                    Vector3 camFwd = camTr.forward;
-                    for (int i = 0; i < targets.Count; i++)
-                    {
-                        Day4GazeTarget t = targets[i];
-                        if (t.visited) continue;
-                        Vector3 toTarget = t.worldPos - camPos;
-                        if (toTarget.sqrMagnitude < 0.001f) continue;
-                        float dot = Vector3.Dot(camFwd, toTarget.normalized);
-                        float scoreBoost = (!string.IsNullOrEmpty(preferredTargetId) && t.id == preferredTargetId) ? 0.03f : 0f;
-                        if (dot + scoreBoost > bestDot)
-                        {
-                            bestDot = dot + scoreBoost;
-                            best = t;
-                        }
-                    }
-                }
-
-                if (best != currentFocus)
-                {
-                    currentFocus = best;
-                    dwellTimer = 0f;
-                }
-
-                if (currentFocus != null)
-                {
-                    ShowDay4GazePrompt(currentFocus.prompt);
-                    dwellTimer += Time.deltaTime;
-
-                    if (currentFocus.isMusicBox && !musicBoxStartedInBeat && dwellTimer >= 0.25f)
-                    {
-                        musicBoxStartedInBeat = true;
-                        if (audioManager != null)
-                        {
-                            audioManager.PlayMusicBoxLullaby(currentFocus.worldPos, 0.52f);
-                        }
-                    }
-
-                    bool interactPressed = (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-                        || (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
-                        || (Gamepad.current != null && Gamepad.current.buttonWest.wasPressedThisFrame);
-
-                    float rawDot = bestDot - ((!string.IsNullOrEmpty(preferredTargetId) && currentFocus.id == preferredTargetId) ? 0.03f : 0f);
-                    if (interactPressed || (rawDot >= 0.88f && dwellTimer >= 0.95f))
-                    {
-                        if (currentFocus.isMusicBox && !musicBoxStartedInBeat && audioManager != null)
-                        {
-                            musicBoxStartedInBeat = true;
-                            audioManager.PlayMusicBoxLullaby(currentFocus.worldPos, 0.52f);
-                        }
-                        else if (!currentFocus.isMusicBox && audioManager != null)
-                        {
-                            audioManager.PlayFoley2D(FoleySoundId.ClothInspect, 0.34f, 0.96f);
-                        }
-                        currentFocus.visited = true;
-                        HideDay4GazePrompt();
-                        yield break;
-                    }
-                }
-                else
-                {
-                    HideDay4GazePrompt();
-                }
-
-                yield return null;
-            }
-
-            HideDay4GazePrompt();
-        }
+        private void HideDay4GazePrompt() => transitionOverlay?.HideDay4GazePrompt();
 
         private IEnumerator RunDay4PreludeEndingRoutine()
         {
@@ -5365,7 +3090,13 @@ namespace Canal420.Core
                 audioManager.SetDay4MelancholicBed(true);
             }
 
-            List<Day4GazeTarget> gazeTargets = BuildDay4GazeTargets();
+            DayTransitionOverlay overlay = EnsureTransitionOverlay();
+            Transform qRoot = quartoFilhas != null ? quartoFilhas.transform : null;
+            Transform wallDrawingTr = daughtersWallDrawingInspectable != null ? daughtersWallDrawingInspectable.transform : FindDescendant(qRoot, "Desenho_Parede_2");
+            Transform musicBoxTr = daughtersMusicBoxInspectable != null ? daughtersMusicBoxInspectable.transform : FindDescendant(qRoot, "Caixinha_Musica_Infantil");
+            Vector3 doorWorldPos = corridorLockedDoor != null ? corridorLockedDoor.GetClosedDoorCenterWorld() + Vector3.up * 1.15f : new Vector3(2.60f, 1.15f, 4.60f);
+            Transform winTr = daughtersBoardedWindowTarget != null ? daughtersBoardedWindowTarget : FindDescendant(qRoot, "Janela_Lacrada_Tabuas");
+            List<DayTransitionOverlay.Day4GazeTarget> gazeTargets = overlay.BuildDay4GazeTargets(wallDrawingTr, musicBoxTr, doorWorldPos, winTr);
 
             float firstMonologueElapsed = 0f;
             while (firstMonologueElapsed < 9.5f)
@@ -5380,7 +3111,9 @@ namespace Canal420.Core
             }
 
             float beat1Timeout = Mathf.Clamp(day4PreludeDuration * 0.65f, 9.5f, 11.5f);
-            yield return WaitForDay4GazeBeatRoutine(gazeTargets, beat1Timeout);
+            yield return overlay.WaitForDay4GazeBeatRoutine(
+                gazeTargets, beat1Timeout, player, audioManager,
+                () => currentDay == GameDay.Day4_Prelude && !isTransitioning);
 
             if (InteractionSystem.Instance != null)
             {
@@ -5403,7 +3136,10 @@ namespace Canal420.Core
                 yield return null;
             }
 
-            yield return WaitForDay4GazeBeatRoutine(gazeTargets, 11.5f, preferredTargetId: "porta_quarto");
+            yield return overlay.WaitForDay4GazeBeatRoutine(
+                gazeTargets, 11.5f, player, audioManager,
+                () => currentDay == GameDay.Day4_Prelude && !isTransitioning,
+                preferredTargetId: "porta_quarto");
 
             if (InteractionSystem.Instance != null)
             {
@@ -5437,11 +3173,14 @@ namespace Canal420.Core
 
             if (!windowVisited)
             {
-                yield return WaitForDay4GazeBeatRoutine(gazeTargets, 4.5f, preferredTargetId: "janela_lacrada");
+                yield return overlay.WaitForDay4GazeBeatRoutine(
+                    gazeTargets, 4.5f, player, audioManager,
+                    () => currentDay == GameDay.Day4_Prelude && !isTransitioning,
+                    preferredTargetId: "janela_lacrada");
             }
             else
             {
-                yield return new WaitForSeconds(0.80f);
+                yield return WaitDay4WindowSkipHold;
             }
 
             HideDay4GazePrompt();
@@ -5451,33 +3190,28 @@ namespace Canal420.Core
                 audioManager.SetDay4MelancholicBed(false);
             }
 
-            float fadeDuration = 3.2f;
-            float elapsed = 0f;
-            while (elapsed < fadeDuration)
-            {
-                elapsed += Time.deltaTime;
-                blackFadeGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / fadeDuration));
-                yield return null;
-            }
-            blackFadeGroup.alpha = 1f;
+            yield return overlay.FadeToBlackRoutine(3.2f);
 
             if (player != null)
             {
                 player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
             }
 
-            yield return new WaitForSeconds(0.90f);
+            yield return WaitDay4EndingHold;
 
             demoEnded = true;
             day4EndingCoroutine = null;
 
+            int catalogMax = CampaignCatalog != null ? CampaignCatalog.GetMaxAvailableDay(respectSku: false) : CampaignSkuRules.DemoMaxPlayableDay;
+            if (!CampaignSkuRules.ShouldShowDemoEndScreenAfterDay(4, catalogMax) && catalogMax > 4)
+            {
+                activeCampaignDayNumber = 5;
+                MainMenuUI.SaveDayCheckpoint(activeCampaignDayNumber);
+            }
+
             if (!MainMenuUI.SuppressAutoBootstrapForTests)
             {
-                if (dayCardTitleText != null) dayCardTitleText.text = string.Empty;
-                if (dayCardSubText != null) dayCardSubText.text = string.Empty;
-                if (titleCanvasGroup != null) titleCanvasGroup.alpha = 0f;
-                if (subCanvasGroup != null) subCanvasGroup.alpha = 0f;
-                if (endDemoHintObj != null) endDemoHintObj.SetActive(false);
+                overlay.ClearDayCardAndEndHintImmediate();
 
                 MainMenuUI endMenu = MainMenuUI.Instance != null ? MainMenuUI.Instance : MainMenuUI.EnsureExists();
                 if (endMenu != null)
@@ -5487,350 +3221,23 @@ namespace Canal420.Core
                 }
             }
 
-            dayCardTitleText.fontSize = 54;
-            dayCardTitleText.text = "CANAL 420";
-            dayCardSubText.text = "Fim da demonstração. Obrigado por jogar.";
-
-            float endInElapsed = 0f;
-            const float endInDuration = 1.45f;
-            while (endInElapsed < endInDuration)
-            {
-                endInElapsed += Time.deltaTime;
-                float u = Mathf.Clamp01(endInElapsed / endInDuration);
-                titleCanvasGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.82f));
-                subCanvasGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((u - 0.18f) / 0.82f));
-                yield return null;
-            }
-            titleCanvasGroup.alpha = 1f;
-            subCanvasGroup.alpha = 1f;
-
-            if (endDemoHintObj != null) endDemoHintObj.SetActive(true);
-        }
-
-        private void GetDayCardTexts(GameDay day, out string title, out string sub)
-        {
-            dayCardTitleText.fontSize = 48;
-            switch (day)
-            {
-                case GameDay.Day1:
-                    title = "DIA 1";
-                    sub = "Domingo, 29 de outubro de 1995";
-                    break;
-                case GameDay.Day2:
-                    title = "DIA 2";
-                    sub = "Segunda-feira, 30 de outubro de 1995";
-                    break;
-                case GameDay.Day3:
-                    title = "DIA 3";
-                    sub = "Terça-feira, ?? de ?? de 19??";
-                    break;
-                default:
-                    title = string.Empty;
-                    sub = string.Empty;
-                    break;
-            }
-        }
-
-        private void ShowWakeupMonologue(GameDay day)
-        {
-            if (InteractionSystem.Instance == null) return;
-
-            switch (day)
-            {
-                case GameDay.Day1:
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "Já tá escuro... preciso lavar o rosto.",
-                        6.0f
-                    );
-                    break;
-                case GameDay.Day2:
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "Que gosto ruim na boca... que horas são?",
-                        6.2f
-                    );
-                    break;
-                case GameDay.Day3:
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "Que que aconteceu?... Acabou a luz. Preciso achar a lanterna.",
-                        7.4f
-                    );
-                    break;
-                case GameDay.Day4_Prelude:
-                    InteractionSystem.Instance.ShowSubtitle(
-                        "A coberta ainda tá dobrada no pé da cama, do jeito que ela deixou.",
-                        6.4f
-                    );
-                    break;
-            }
-        }
-
-        private void BuildTransitionOverlayUI()
-        {
-            if (transitionCanvasObject != null)
-                return;
-
-            Font builtinFont = RetroUIStyle.GetLegacyFont();
-
-            transitionCanvasObject = new GameObject("HUD_TransicaoDias_Auto");
-            RetroUIStyle.ConfigureOverlayCanvas(transitionCanvasObject, sortingOrder: 100, addRaycaster: false);
-
-            GameObject panelObj = new GameObject("BlackScreen_Panel");
-            panelObj.transform.SetParent(transitionCanvasObject.transform, false);
-            Image blackImg = panelObj.AddComponent<Image>();
-            blackImg.color = Color.black;
-            blackImg.raycastTarget = false;
-
-            blackFadeGroup = panelObj.AddComponent<CanvasGroup>();
-            blackFadeGroup.alpha = showOpeningTitleOnStart ? 1f : 0f;
-            blackFadeGroup.blocksRaycasts = false;
-
-            RectTransform panelRect = blackImg.rectTransform;
-            panelRect.anchorMin = Vector2.zero;
-            panelRect.anchorMax = Vector2.one;
-            panelRect.offsetMin = Vector2.zero;
-            panelRect.offsetMax = Vector2.zero;
-
-            GameObject titleObj = new GameObject("DayTitle_Text");
-            titleObj.transform.SetParent(panelObj.transform, false);
-            titleCanvasGroup = titleObj.AddComponent<CanvasGroup>();
-            titleCanvasGroup.alpha = 0f;
-            dayCardTitleText = titleObj.AddComponent<Text>();
-            dayCardTitleText.font = builtinFont;
-            dayCardTitleText.fontSize = 52;
-            dayCardTitleText.fontStyle = FontStyle.Bold;
-            dayCardTitleText.alignment = TextAnchor.MiddleCenter;
-            dayCardTitleText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            dayCardTitleText.verticalOverflow = VerticalWrapMode.Overflow;
-            dayCardTitleText.color = RetroUIStyle.OffWhiteText;
-            dayCardTitleText.raycastTarget = false;
-
-            RectTransform titleRect = dayCardTitleText.rectTransform;
-            titleRect.anchorMin = new Vector2(0.5f, 0.5f);
-            titleRect.anchorMax = new Vector2(0.5f, 0.5f);
-            titleRect.anchoredPosition = new Vector2(0f, 34f);
-            titleRect.sizeDelta = new Vector2(1200f, 76f);
-
-            GameObject subObj = new GameObject("DaySubtitle_Text");
-            subObj.transform.SetParent(panelObj.transform, false);
-            subCanvasGroup = subObj.AddComponent<CanvasGroup>();
-            subCanvasGroup.alpha = 0f;
-            dayCardSubText = subObj.AddComponent<Text>();
-            dayCardSubText.font = builtinFont;
-            dayCardSubText.fontSize = 20;
-            dayCardSubText.fontStyle = FontStyle.Normal;
-            dayCardSubText.alignment = TextAnchor.MiddleCenter;
-            dayCardSubText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            dayCardSubText.verticalOverflow = VerticalWrapMode.Overflow;
-            dayCardSubText.color = RetroUIStyle.MutedSlateText;
-            dayCardSubText.raycastTarget = false;
-
-            RectTransform subRect = dayCardSubText.rectTransform;
-            subRect.anchorMin = new Vector2(0.5f, 0.5f);
-            subRect.anchorMax = new Vector2(0.5f, 0.5f);
-            subRect.anchoredPosition = new Vector2(0f, -30f);
-            subRect.sizeDelta = new Vector2(1100f, 64f);
-
-            GameObject ruleObj = new GameObject("DayCard_Hairline");
-            ruleObj.transform.SetParent(subObj.transform, false);
-            Image ruleImg = ruleObj.AddComponent<Image>();
-            ruleImg.color = new Color(0.820f, 0.659f, 0.416f, 0.42f);
-            ruleImg.raycastTarget = false;
-            RectTransform ruleRt = ruleImg.rectTransform;
-            ruleRt.anchorMin = new Vector2(0.5f, 1f);
-            ruleRt.anchorMax = new Vector2(0.5f, 1f);
-            ruleRt.pivot = new Vector2(0.5f, 0.5f);
-            ruleRt.anchoredPosition = new Vector2(0f, 8f);
-            ruleRt.sizeDelta = new Vector2(48f, 1f);
-
-            endDemoHintObj = new GameObject("RestartHint_Text");
-            endDemoHintObj.transform.SetParent(panelObj.transform, false);
-            Text restartText = endDemoHintObj.AddComponent<Text>();
-            restartText.font = builtinFont;
-            restartText.fontSize = RetroUIStyle.TypeCaption;
-            restartText.alignment = TextAnchor.MiddleCenter;
-            restartText.color = RetroUIStyle.MutedSlateText;
-            restartText.text = "R  Reiniciar     ESC  Sair";
-            restartText.raycastTarget = false;
-
-            RectTransform hintRect = restartText.rectTransform;
-            hintRect.anchorMin = new Vector2(0.5f, 0.10f);
-            hintRect.anchorMax = new Vector2(0.5f, 0.10f);
-            hintRect.anchoredPosition = Vector2.zero;
-            hintRect.sizeDelta = new Vector2(900f, 44f);
-            endDemoHintObj.SetActive(false);
-
-            day4GazePromptPillObj = new GameObject("Day4GazePrompt_Pill");
-            day4GazePromptPillObj.transform.SetParent(transitionCanvasObject.transform, false);
-            Image pillBg = day4GazePromptPillObj.AddComponent<Image>();
-            pillBg.color = RetroUIStyle.HudBackdrop;
-            pillBg.raycastTarget = false;
-
-            RectTransform pillRect = pillBg.rectTransform;
-            pillRect.anchorMin = new Vector2(0.5f, 0.18f);
-            pillRect.anchorMax = new Vector2(0.5f, 0.18f);
-            pillRect.anchoredPosition = Vector2.zero;
-            pillRect.sizeDelta = new Vector2(460f, 40f);
-
-            GameObject pillTextObj = new GameObject("Day4GazePrompt_Text");
-            pillTextObj.transform.SetParent(day4GazePromptPillObj.transform, false);
-            day4GazePromptPillText = pillTextObj.AddComponent<Text>();
-            day4GazePromptPillText.font = builtinFont;
-            day4GazePromptPillText.fontSize = RetroUIStyle.TypeBody;
-            day4GazePromptPillText.alignment = TextAnchor.MiddleCenter;
-            day4GazePromptPillText.color = RetroUIStyle.OffWhiteText;
-            day4GazePromptPillText.raycastTarget = false;
-
-            Shadow pillShadow = pillTextObj.AddComponent<Shadow>();
-            pillShadow.effectColor = new Color(0f, 0f, 0f, 0.72f);
-            pillShadow.effectDistance = new Vector2(0f, -1f);
-
-            RectTransform pillTextRect = day4GazePromptPillText.rectTransform;
-            pillTextRect.anchorMin = Vector2.zero;
-            pillTextRect.anchorMax = Vector2.one;
-            pillTextRect.offsetMin = new Vector2(16f, 2f);
-            pillTextRect.offsetMax = new Vector2(-16f, -2f);
-            day4GazePromptPillObj.SetActive(false);
-        }
-
-        private IEnumerator PlayStudioLogoIntroRoutine()
-        {
-            EnsureStudioLogoUIReady();
-            if (studioLogoRoot == null || studioLogoGroup == null)
-            {
-                yield return new WaitForSeconds(0.35f);
-                yield break;
-            }
-
-            studioLogoRoot.SetActive(true);
-            studioLogoGroup.alpha = 0f;
-
-            Canvas.ForceUpdateCanvases();
-            LayoutRebuilder.ForceRebuildLayoutImmediate(studioLogoRoot.GetComponent<RectTransform>());
-
-            float fadeInDur = Mathf.Max(0.15f, studioLogoFadeInDuration);
-            float holdDur = Mathf.Max(0f, studioLogoHoldDuration);
-            float fadeOutDur = Mathf.Max(0.15f, studioLogoFadeOutDuration);
-            float postPause = Mathf.Max(0f, studioLogoPostBlackPause);
-
-            if (audioManager != null)
-            {
-                audioManager.PulseSilenceDread(0.25f + fadeInDur + holdDur + fadeOutDur, 0.35f);
-            }
-
-            // Let frame-0 init settle before starting the fade-in timer.
-            yield return null;
-
-            float settle = 0f;
-            while (settle < 0.20f)
-            {
-                settle += Mathf.Min(Time.deltaTime, 0.05f);
-                yield return null;
-            }
-
-            float elapsed = 0f;
-            while (elapsed < fadeInDur)
-            {
-                elapsed += Mathf.Min(Time.deltaTime, 0.05f);
-                studioLogoGroup.alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / fadeInDur));
-                yield return null;
-            }
-            studioLogoGroup.alpha = 1f;
-
-            float holdElapsed = 0f;
-            while (holdElapsed < holdDur)
-            {
-                holdElapsed += Mathf.Min(Time.deltaTime, 0.05f);
-                yield return null;
-            }
-
-            elapsed = 0f;
-            while (elapsed < fadeOutDur)
-            {
-                elapsed += Mathf.Min(Time.deltaTime, 0.05f);
-                studioLogoGroup.alpha = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / fadeOutDur));
-                yield return null;
-            }
-            studioLogoGroup.alpha = 0f;
-            studioLogoRoot.SetActive(false);
-
-            float pauseElapsed = 0f;
-            while (pauseElapsed < postPause)
-            {
-                pauseElapsed += Mathf.Min(Time.deltaTime, 0.05f);
-                yield return null;
-            }
-        }
-
-        private void EnsureStudioLogoUIReady()
-        {
-            if (studioLogoRoot != null)
-                return;
-
-            BuildTransitionOverlayUI();
-            if (blackFadeGroup == null)
-                return;
-
-            Texture2D logoTex = studioLogoTexture != null
-                ? studioLogoTexture
-                : Resources.Load<Texture2D>("UI/KENOMA");
-
-            if (logoTex == null)
-            {
-                Debug.LogWarning("[DayManager] Texture2D da logo do estúdio não encontrada em Resources/UI/KENOMA.");
-                return;
-            }
-
-            studioLogoRoot = new GameObject("StudioLogo_Container");
-            studioLogoRoot.transform.SetParent(blackFadeGroup.transform, false);
-            RectTransform rootRect = studioLogoRoot.AddComponent<RectTransform>();
-            rootRect.anchorMin = Vector2.zero;
-            rootRect.anchorMax = Vector2.one;
-            rootRect.offsetMin = Vector2.zero;
-            rootRect.offsetMax = Vector2.zero;
-
-            studioLogoGroup = studioLogoRoot.AddComponent<CanvasGroup>();
-            studioLogoGroup.alpha = 0f;
-            studioLogoGroup.blocksRaycasts = false;
-            studioLogoGroup.interactable = false;
-
-            // 56% vertical band (80% reduced by 30%: 22% black top, 22% black bottom)
-            const float logoHeightFraction = 0.80f * 0.70f;
-            float verticalMargin = (1f - logoHeightFraction) * 0.5f;
-
-            GameObject bandObj = new GameObject("StudioLogo_VerticalBand");
-            bandObj.transform.SetParent(studioLogoRoot.transform, false);
-            RectTransform bandRect = bandObj.AddComponent<RectTransform>();
-            bandRect.anchorMin = new Vector2(0f, verticalMargin);
-            bandRect.anchorMax = new Vector2(1f, 1f - verticalMargin);
-            bandRect.pivot = new Vector2(0.5f, 0.5f);
-            bandRect.offsetMin = Vector2.zero;
-            bandRect.offsetMax = Vector2.zero;
-
-            // Centered 1:1 square inside the 56% vertical band (proportional black margins on left/right)
-            GameObject logoObj = new GameObject("StudioLogo_Image");
-            logoObj.transform.SetParent(bandObj.transform, false);
-            RawImage logoImg = logoObj.AddComponent<RawImage>();
-            logoImg.texture = logoTex;
-            logoImg.color = Color.white;
-            logoImg.raycastTarget = false;
-
-            RectTransform logoRect = logoImg.rectTransform;
-            logoRect.anchorMin = Vector2.zero;
-            logoRect.anchorMax = Vector2.one;
-            logoRect.pivot = new Vector2(0.5f, 0.5f);
-            logoRect.offsetMin = Vector2.zero;
-            logoRect.offsetMax = Vector2.zero;
-
-            AspectRatioFitter fitter = logoObj.AddComponent<AspectRatioFitter>();
-            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            fitter.aspectRatio = logoTex.height > 0 ? (float)logoTex.width / logoTex.height : 1f;
-
-            studioLogoRoot.SetActive(false);
+            yield return overlay.ShowFallbackEndDemoCardRoutine("CANAL 420", "Fim da demonstração. Obrigado por jogar.");
         }
 
         public void ConfigureStudioLogoTexture(Texture2D logoTexture)
         {
-            studioLogoTexture = logoTexture;
+            EnsureTransitionOverlay().ConfigureStudioLogoTexture(logoTexture);
+        }
+
+        public void ConfigureConditionController(Day3ConditionController controller)
+        {
+            conditionController = controller;
+            SyncLightingDependencies();
+        }
+
+        public void ConfigureTransitionOverlay(DayTransitionOverlay overlay)
+        {
+            transitionOverlay = overlay;
         }
 
         public void ConfigureManagerReferences(
@@ -5877,10 +3284,17 @@ namespace Canal420.Core
             audioManager = audioMgr;
             officeDoor = offDoor;
             corridorLockedDoor = lockedDoor;
-            houseMainLight = mainLight;
-            houseInteriorLights = roomLights;
-            day3RestoredCircuitLight = day3CircuitLight;
             margaretJumpscareObject = margaretObj;
+
+            InteriorLightingController lighting = EnsureLightingController();
+            SyncLightingDependencies();
+            lighting.ConfigureLightingReferences(
+                mainLight,
+                roomLights,
+                day3CircuitLight,
+                lighting.SecondaryMotivatedLights,
+                lighting.ArchitecturalFillLights,
+                lighting.InteriorReflectionProbes);
 
             day1RequiredTaskIds = new List<string>
             {
@@ -5898,14 +3312,26 @@ namespace Canal420.Core
             }
         }
 
+        public void ConfigureLightingController(InteriorLightingController controller)
+        {
+            lightingController = controller;
+            SyncLightingDependencies();
+        }
+
         public void ConfigureExtendedLightingReferences(
             Light[] secondaryLights,
             Light[] architecturalFills,
             ReflectionProbe[] reflectionProbes)
         {
-            secondaryMotivatedLights = secondaryLights;
-            architecturalFillLights = architecturalFills;
-            interiorReflectionProbes = reflectionProbes;
+            InteriorLightingController lighting = EnsureLightingController();
+            SyncLightingDependencies();
+            lighting.ConfigureLightingReferences(
+                lighting.HouseMainLight,
+                lighting.HouseInteriorLights,
+                lighting.Day3RestoredCircuitLight,
+                secondaryLights,
+                architecturalFills,
+                reflectionProbes);
         }
 
         public void ConfigureSofaReferences(Transform sofaRoot, Transform standUpPoint)
@@ -6134,76 +3560,8 @@ namespace Canal420.Core
             SetVhsNaoApagarVisualsVisible(true);
         }
 
-        private void SyncKitchenOvenForDay(GameDay day)
-        {
-            EnsureEnvironmentalLoreInspectables();
-            bool readMargaretNote = day == GameDay.Day3 && completedDay3Clues.Contains("bilhete_margaret_dia3_opc");
-
-            if (ovenPlateInspectable != null)
-            {
-                if (readMargaretNote)
-                {
-                    ovenPlateInspectable.ConfigureTask(
-                        id: "prato_forno_opc",
-                        prompt: "Olhar o prato guardado no forno",
-                        subtitle: "Ela realmente deixou o jantar... tá intocado desde setembro.",
-                        repeatSubtitle: "Secou no prato faz mais de um ano.",
-                        linear: false,
-                        sound: FoleySoundId.GlassInspect
-                    );
-                }
-                else if (day == GameDay.Day3)
-                {
-                    ovenPlateInspectable.ConfigureTask(
-                        id: "prato_forno_opc",
-                        prompt: "Olhar o prato no forno",
-                        subtitle: "Comida tampada no forno desligado... faz tempo que tá aqui.",
-                        repeatSubtitle: "Tá frio.",
-                        linear: false,
-                        sound: FoleySoundId.GlassInspect
-                    );
-                }
-                else
-                {
-                    ovenPlateInspectable.ConfigureTask(
-                        id: "prato_forno_opc",
-                        prompt: "Olhar o prato no forno",
-                        subtitle: "Um prato fundo tampado... nem lembro quando guardei comida aqui.",
-                        repeatSubtitle: "Tá gelado.",
-                        linear: false,
-                        sound: FoleySoundId.GlassInspect
-                    );
-                }
-                ovenPlateInspectable.SetInteractableState(day != GameDay.Day4_Prelude, resetUsedState: true);
-            }
-
-            if (stoveTopInspectable != null)
-            {
-                if (ovenPlateInspectable == null && readMargaretNote)
-                {
-                    stoveTopInspectable.ConfigureTask(
-                        id: "fogao_opc",
-                        prompt: "Olhar o prato guardado no forno",
-                        subtitle: "Ela realmente deixou o jantar... tá intocado desde setembro.",
-                        repeatSubtitle: "Secou no prato faz mais de um ano.",
-                        linear: false,
-                        sound: FoleySoundId.GlassInspect
-                    );
-                }
-                else
-                {
-                    stoveTopInspectable.ConfigureTask(
-                        id: "fogao_opc",
-                        prompt: "Olhar o fogão",
-                        subtitle: "Só tenho usado uma boca pra esquentar água do café.",
-                        repeatSubtitle: "Tá frio.",
-                        linear: false,
-                        sound: FoleySoundId.MetalInspect
-                    );
-                }
-                stoveTopInspectable.SetInteractableState(day != GameDay.Day4_Prelude, resetUsedState: readMargaretNote);
-            }
-        }
+        private void SyncKitchenOvenForDay(GameDay day) =>
+            DayEnvironmentalLoreAndSaveBridge.SyncKitchenOvenForDay(this, day);
 
         private void SyncRackVcrAndTapesForDay(GameDay day)
         {
@@ -6349,62 +3707,20 @@ namespace Canal420.Core
                 sanityEffects.TriggerHallucinationSpike(0.56f, 0.75f, allowSubliminalFlash: false);
             }
 
-            Renderer screenRenderer = null;
-            ProceduralCRTFeed crtFeed = null;
-            Light tvGlow = null;
-            Material screenMat = null;
-
-            if (tvController != null)
-            {
-                Transform telaTr = tvController.transform.Find("Tela_TV");
-                if (telaTr != null)
-                {
-                    screenRenderer = telaTr.GetComponent<Renderer>();
-                    crtFeed = telaTr.GetComponent<ProceduralCRTFeed>();
-                }
-                if (crtFeed == null) crtFeed = tvController.GetComponentInChildren<ProceduralCRTFeed>(true);
-                Transform lightTr = tvController.transform.Find("Spot_Light_TV");
-                if (lightTr != null) tvGlow = lightTr.GetComponent<Light>();
-                if (tvGlow == null) tvGlow = tvController.GetComponentInChildren<Light>(true);
-                if (screenRenderer != null) screenMat = screenRenderer.material;
-            }
-
             try
             {
-                if (crtFeed != null)
+                if (tvController != null)
                 {
-                    crtFeed.TriggerShockFrame(0.36f, residualOnly: false);
-                }
-                if (screenMat != null && (tvController == null || !tvController.IsCutsceneActive))
-                {
-                    screenMat.EnableKeyword("_EMISSION");
-                    if (screenMat.HasProperty(PropEmissionColor))
-                    {
-                        screenMat.SetColor(PropEmissionColor, new Color(0.78f, 0.84f, 0.92f));
-                    }
-                }
-                if (tvGlow != null && (tvController == null || !tvController.IsCutsceneActive))
-                {
-                    tvGlow.enabled = true;
-                    tvGlow.color = new Color(0.78f, 0.84f, 0.92f);
-                    tvGlow.intensity = 1.65f;
+                    tvController.SetVcrStaticTearVisual(true);
                 }
 
-                yield return new WaitForSeconds(0.36f);
+                yield return NarrativeTime.Wait(0.36f);
             }
             finally
             {
-                if (tvController == null || (!tvController.IsCutsceneActive && !tvController.IsDay2NewsActive))
+                if (tvController != null)
                 {
-                    if (screenMat != null && screenMat.HasProperty(PropEmissionColor))
-                    {
-                        screenMat.SetColor(PropEmissionColor, Color.black);
-                    }
-                    if (tvGlow != null)
-                    {
-                        tvGlow.intensity = 0f;
-                        tvGlow.enabled = false;
-                    }
+                    tvController.SetVcrStaticTearVisual(false);
                 }
                 vcrStaticTearCoroutine = null;
             }
@@ -6424,75 +3740,11 @@ namespace Canal420.Core
             }
         }
 
-        private void SyncFridgeNotesDocument()
-        {
-            EnsureEnvironmentalLoreInspectables();
-            if (fridgeNotesInspectable == null) return;
+        private void SyncFridgeNotesDocument() =>
+            DayEnvironmentalLoreAndSaveBridge.SyncFridgeNotesDocument(this);
 
-            fridgeNotesInspectable.ConfigureDocument(
-                id: "geladeira_bilhetes_opc",
-                prompt: "Ler os papéis na geladeira",
-                docTitle: "PAPÉIS NA PORTA DA GELADEIRA",
-                docBody:
-                    "LISTA DA SEMANA\n" +
-                    "- Leite\n" +
-                    "- Maçã\n" +
-                    "- Sabonete inf.\n" +
-                    "- Pão de forma\n" +
-                    "- Café\n\n" +
-                    "------------------------------\n" +
-                    "AVISO DE DÉBITO — CONTA LUZ / ÁGUA\n" +
-                    "SITUAÇÃO: VENCIDA\n" +
-                    "Rua das Acácias, 420 — Santos/SP",
-                afterReadThought: "Um monte de conta vencida... e a lista de mercado dela no ímã. Nunca tirei.",
-                repeatThought: "A tinta já tá quase apagando.",
-                linear: false,
-                style: DocumentStyle.HandwrittenNote,
-                extraSound: FoleySoundId.PaperRustle
-            );
-            fridgeNotesInspectable.SetInteractableState(currentDay != GameDay.Day4_Prelude, resetUsedState: true);
-        }
-
-        private void SyncMantleClockInspectable(GameDay day)
-        {
-            EnsureEnvironmentalLoreInspectables();
-            if (mantleClockInspectable == null) return;
-
-            if (day == GameDay.Day3)
-            {
-                mantleClockInspectable.ConfigureTask(
-                    id: "relogio_estante_parado_opc",
-                    prompt: "Olhar o relógio parado",
-                    subtitle: "Parado em vinte e três e quarenta... dezoito segundos. Dois minutos antes daquele plantão.",
-                    repeatSubtitle: "Onze e quarenta. Dois minutos antes das onze e quarenta e dois.",
-                    linear: false,
-                    sound: FoleySoundId.MetalInspect
-                );
-            }
-            else if (day == GameDay.Day2)
-            {
-                mantleClockInspectable.ConfigureTask(
-                    id: "relogio_estante_parado_opc",
-                    prompt: "Olhar o relógio parado",
-                    subtitle: "Parado em onze e quarenta e dezoito segundos. A pilha deve ter acabado faz tempo.",
-                    repeatSubtitle: "Os ponteiros não saem das onze e quarenta.",
-                    linear: false,
-                    sound: FoleySoundId.MetalInspect
-                );
-            }
-            else
-            {
-                mantleClockInspectable.ConfigureTask(
-                    id: "relogio_estante_parado_opc",
-                    prompt: "Olhar o relógio parado",
-                    subtitle: "Parado em vinte e três e quarenta... faz tempo que eu não dou corda nisso.",
-                    repeatSubtitle: "Os ponteiros não saem das onze e quarenta.",
-                    linear: false,
-                    sound: FoleySoundId.MetalInspect
-                );
-            }
-            mantleClockInspectable.SetInteractableState(day != GameDay.Day4_Prelude, resetUsedState: true);
-        }
+        private void SyncMantleClockInspectable(GameDay day) =>
+            DayEnvironmentalLoreAndSaveBridge.SyncMantleClockInspectable(this, day);
 
         private void EnsureDaughtersRoomInteractables()
         {
@@ -6638,8 +3890,9 @@ namespace Canal420.Core
         {
             if (sofaRootTransform == null)
             {
-                SofaTVProxy proxy = FindAnyObjectByType<SofaTVProxy>(FindObjectsInactive.Include);
-                if (proxy != null) sofaRootTransform = proxy.transform;
+                if (cachedSofaProxy == null)
+                    cachedSofaProxy = FindAnyObjectByType<SofaTVProxy>(FindObjectsInactive.Include);
+                if (cachedSofaProxy != null) sofaRootTransform = cachedSofaProxy.transform;
             }
 
             if (sofaRootTransform == null)

@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using Canal420.Core;
 
 namespace Canal420.EditorTools
 {
@@ -42,7 +43,7 @@ namespace Canal420.EditorTools
     /// </summary>
     internal static class Canal420RetroSurfaceGenerator
     {
-        public const string Folder = "Assets/Textures/RetroSurface";
+        public const string Folder = Canal420AssetPaths.RetroSurfaceTexturesFolder;
         private const int Size = 128;
 
         public static RetroSurfaceTextures GenerateAllAndLoad()
@@ -61,6 +62,19 @@ namespace Canal420.EditorTools
             Texture2D mattePaper = SaveLinearTilePng("Tex_Retro_MattePaperCarpet", BuildMattePaperCarpetField());
             Texture2D brushedMetal = SaveLinearTilePng("Tex_Retro_BrushedMetal", BuildBrushedMetalField());
             Texture2D microWear = SaveLinearTilePng("Tex_Retro_MicroWear", BuildMicroWearField());
+
+            // Ensure every RetroSurface PNG (including legacy Tex_Retro_FabricWeave) stays Uncompressed with anisoLevel=4.
+            foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { Folder }))
+            {
+                string p = AssetDatabase.GUIDToAssetPath(guid);
+                TextureImporter ti = AssetImporter.GetAtPath(p) as TextureImporter;
+                if (ti == null) continue;
+                bool d = false;
+                if (ti.sRGBTexture) { ti.sRGBTexture = false; d = true; }
+                if (ti.anisoLevel != 4) { ti.anisoLevel = 4; d = true; }
+                if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; d = true; }
+                if (d) ti.SaveAndReimport();
+            }
 
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
@@ -83,10 +97,7 @@ namespace Canal420.EditorTools
 
         private static void EnsureFolder()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Textures"))
-                AssetDatabase.CreateFolder("Assets", "Textures");
-            if (!AssetDatabase.IsValidFolder(Folder))
-                AssetDatabase.CreateFolder("Assets/Textures", "RetroSurface");
+            Canal420AssetPaths.EnsureFolderExists(Folder);
         }
 
         private static byte PackSlope(float delta) =>
@@ -172,6 +183,7 @@ namespace Canal420.EditorTools
                 if (importer.alphaIsTransparency) { importer.alphaIsTransparency = false; dirty = true; }
                 if (!importer.mipmapEnabled) { importer.mipmapEnabled = true; dirty = true; }
                 if (importer.filterMode != FilterMode.Bilinear) { importer.filterMode = FilterMode.Bilinear; dirty = true; }
+                if (importer.anisoLevel != 4) { importer.anisoLevel = 4; dirty = true; }
                 if (importer.wrapMode != TextureWrapMode.Repeat) { importer.wrapMode = TextureWrapMode.Repeat; dirty = true; }
                 if (importer.maxTextureSize != Size) { importer.maxTextureSize = Size; dirty = true; }
                 if (importer.textureCompression != TextureImporterCompression.Uncompressed) { importer.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
@@ -559,7 +571,7 @@ namespace Canal420.EditorTools
 
     public static class Canal420LightCookieGenerator
     {
-        public const string Folder = "Assets/Textures/Generated";
+        public const string Folder = Canal420AssetPaths.GeneratedTexturesFolder;
         public const string FlashlightCookiePath = Folder + "/Tex_Cookie_Flashlight.png";
         public const string CeilingPlafonCookiePath = Folder + "/Tex_Cookie_CeilingPlafon.png";
         public const string BankerHoodCookiePath = Folder + "/Tex_Cookie_BankerHood.png";
@@ -598,10 +610,7 @@ namespace Canal420.EditorTools
 
         private static void EnsureFolder()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Textures"))
-                AssetDatabase.CreateFolder("Assets", "Textures");
-            if (!AssetDatabase.IsValidFolder(Folder))
-                AssetDatabase.CreateFolder("Assets/Textures", "Generated");
+            Canal420AssetPaths.EnsureFolderExists(Folder);
         }
 
         private static Texture2D SaveSpotCookiePng(string fileName, float[] values)

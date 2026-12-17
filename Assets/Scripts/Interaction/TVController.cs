@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 using Canal420.Audio;
 using Canal420.Core;
 using Canal420.Effects;
@@ -59,9 +60,29 @@ namespace Canal420.Interaction
         private Light cachedSalaFloorLamp;
         private Color smoothedTvLightColor = new Color(0.55f, 0.65f, 0.78f);
         private float smoothedTvLightIntensity = 1.4f;
+        private Camera cachedMainCamera;
+        private static readonly WaitForSeconds WaitDay1SitOnDelay = new WaitForSeconds(0.12f);
+        private static readonly WaitForSeconds WaitDay1ChannelReadyDelay = new WaitForSeconds(0.14f);
+
+        private Camera GetMainCamera()
+        {
+            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            {
+                cachedMainCamera = Camera.main;
+            }
+            return cachedMainCamera;
+        }
 
         public bool IsTuningDay1 => currentState == TVState.Day1_SeatedSurfing;
         public bool IsWaitingToSitDay1 => currentState == TVState.Day1_OffWaitingToSit;
+        public bool IsPlayingDay2News => currentState == TVState.Day2_PlayingNewsSequence;
+
+        internal Light TvGlowLightRef { get => tvGlowLight; set => tvGlowLight = value; }
+        internal ProceduralCRTFeed CrtFeedRef => crtFeed;
+        internal float Day3ShockFlashTimerForTests { get => day3ShockFlashTimer; set => day3ShockFlashTimer = value; }
+        internal int Day3ShockFlashRemainingFramesForTests { get => day3ShockFlashRemainingFrames; set => day3ShockFlashRemainingFrames = value; }
+        internal void SetDay2PlayingNewsStateForTests() => currentState = TVState.Day2_PlayingNewsSequence;
+        internal void UpdateDay3DeadGlassResidualPulseForTests() => UpdateDay3DeadGlassResidualPulse();
         public bool IsDay2NewsActive =>
             currentState == TVState.Day2_AutonomousNewsWaiting || currentState == TVState.Day2_PlayingNewsSequence;
         public bool IsCutsceneActive =>
@@ -79,6 +100,12 @@ namespace Canal420.Interaction
                        currentState == TVState.Day2_AutonomousNewsWaiting ||
                        currentState == TVState.Day3_SilentGlass;
             }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            OnMissingRemoteBatteriesAttempted = null;
         }
 
         private void Awake()
@@ -116,7 +143,23 @@ namespace Canal420.Interaction
         private void OnDestroy()
         {
             // Renderer.material is a private, animated instance shared with the CRT feed.
-            if (runtimeScreenMat != null && Application.isPlaying) Destroy(runtimeScreenMat);
+            DestroyRuntimeScreenMaterial();
+        }
+
+        private void DestroyRuntimeScreenMaterial()
+        {
+            if (runtimeScreenMat == null)
+                return;
+
+            bool isSharedOnRenderer = screenRenderer != null && runtimeScreenMat == screenRenderer.sharedMaterial;
+            if (!isSharedOnRenderer)
+            {
+                if (Application.isPlaying)
+                    Destroy(runtimeScreenMat);
+                else
+                    DestroyImmediate(runtimeScreenMat);
+            }
+            runtimeScreenMat = null;
         }
 
         private void InitializeScreenMaterial()
@@ -224,7 +267,7 @@ namespace Canal420.Interaction
                 return;
             }
 
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null)
                 return;
 
@@ -353,7 +396,7 @@ namespace Canal420.Interaction
             if (day3ResidualTimer > 0f)
                 return;
 
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null)
             {
                 day3ResidualTimer = 10f;
@@ -387,7 +430,7 @@ namespace Canal420.Interaction
 
         private bool WasRemoteButtonPressed()
         {
-            if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
+            if (InputFacade.WasPressedThisFrame(GameVerb.Interact))
                 return true;
             if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
                 return true;
@@ -485,7 +528,7 @@ namespace Canal420.Interaction
 
             PlayerController player = interactor != null
                 ? interactor.GetComponent<PlayerController>()
-                : FindAnyObjectByType<PlayerController>();
+                : (PlayerController.Instance ?? FindAnyObjectByType<PlayerController>());
 
             if (activeSequenceCoroutine != null)
             {
@@ -521,7 +564,7 @@ namespace Canal420.Interaction
                 player.EnableRestrictedLook(38f, -18f, 20f, customEyeHeight: 1.12f);
             }
 
-            yield return new WaitForSeconds(0.12f);
+            yield return WaitDay1SitOnDelay;
 
             if (Canal420AudioManager.Instance != null)
             {
@@ -532,7 +575,7 @@ namespace Canal420.Interaction
             SetScreenVisual(new Color(0.75f, 0.84f, 0.96f), 2.4f, true);
             crtFeed?.SetMode(CRTFeedMode.BroadcastChannel04, renderImmediately: false);
             crtFeed?.TriggerChannelSwitchBurst(0.26f);
-            yield return new WaitForSeconds(0.14f);
+            yield return WaitDay1ChannelReadyDelay;
 
             frameSeated = Time.frameCount;
             lastChannelSwitchTime = Time.time;
@@ -690,7 +733,7 @@ namespace Canal420.Interaction
         {
             currentState = TVState.Day1_LockedOn420;
 
-            PlayerController player = FindAnyObjectByType<PlayerController>();
+            PlayerController player = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
 
             if (InteractionSystem.Instance != null)
             {
@@ -769,7 +812,7 @@ namespace Canal420.Interaction
             if (InteractionSystem.Instance != null)
             {
                 bool alreadyInLivingRoom = false;
-                Camera cam = Camera.main;
+                Camera cam = GetMainCamera();
                 if (cam != null)
                 {
                     Vector3 p = cam.transform.position;
@@ -802,7 +845,7 @@ namespace Canal420.Interaction
 
             PlayerController player = interactor != null
                 ? interactor.GetComponent<PlayerController>()
-                : FindAnyObjectByType<PlayerController>();
+                : (PlayerController.Instance ?? FindAnyObjectByType<PlayerController>());
 
             Vector3 tvLookTarget = screenRenderer != null ? screenRenderer.bounds.center : transform.position;
             if (player != null)
@@ -825,7 +868,7 @@ namespace Canal420.Interaction
                 );
             }
 
-            yield return new WaitForSeconds(7.4f);
+            yield return Canal420.Core.NarrativeTime.Wait(7.4f);
 
             if (InteractionSystem.Instance != null)
             {
@@ -835,7 +878,7 @@ namespace Canal420.Interaction
                 );
             }
 
-            yield return new WaitForSeconds(7.4f);
+            yield return Canal420.Core.NarrativeTime.Wait(7.4f);
 
             if (InteractionSystem.Instance != null)
             {
@@ -845,7 +888,7 @@ namespace Canal420.Interaction
                 );
             }
 
-            yield return new WaitForSeconds(7.6f);
+            yield return Canal420.Core.NarrativeTime.Wait(7.6f);
 
             day2CanResistBroadcast = false;
             day2ResistPromptShown = false;
@@ -892,6 +935,11 @@ namespace Canal420.Interaction
             Light floorLamp = FindSalaFloorLampLight();
             while (bleedElapsed < bleedTotal)
             {
+                if (Canal420.UI.ObjectiveHUD.IsGameplayInputSuppressed)
+                {
+                    yield return null;
+                    continue;
+                }
                 bleedElapsed += Time.deltaTime;
                 if (bleedElapsed >= bleedTotal - 2f && DayManager.Instance != null)
                     DayManager.Instance.SetBroadcastCeilingDip((bleedElapsed - bleedTotal + 2f) * 0.5f);
@@ -1037,9 +1085,9 @@ namespace Canal420.Interaction
 
         public void SetVisualReferences(Renderer screen, Light glowLight)
         {
+            DestroyRuntimeScreenMaterial();
             screenRenderer = screen;
             tvGlowLight = glowLight;
-            runtimeScreenMat = null;
             if (Application.isPlaying)
             {
                 InitializeScreenMaterial();
@@ -1187,6 +1235,34 @@ namespace Canal420.Interaction
             if (tvGlowLight != null)
             {
                 tvGlowLight.shadows = shadowMode;
+            }
+        }
+
+        public void SetTvLightShadowResolutionTier(int tier)
+        {
+            if (Application.isPlaying && tvGlowLight != null && tvGlowLight.TryGetComponent(out UniversalAdditionalLightData urpLightData))
+            {
+                urpLightData.additionalLightsShadowResolutionTier = Mathf.Clamp(tier, 0, 2);
+            }
+        }
+
+        public void SetVcrStaticTearVisual(bool active)
+        {
+            InitializeScreenMaterial();
+            if (IsCutsceneActive || IsDay2NewsActive)
+                return;
+
+            if (active)
+            {
+                if (crtFeed != null)
+                {
+                    crtFeed.TriggerShockFrame(0.36f, residualOnly: false);
+                }
+                SetScreenVisual(new Color(0.78f, 0.84f, 0.92f), 1.43f, enableLight: true, overrideGlowIntensity: 1.65f);
+            }
+            else
+            {
+                SetScreenVisual(Color.black, 0f, enableLight: false);
             }
         }
 

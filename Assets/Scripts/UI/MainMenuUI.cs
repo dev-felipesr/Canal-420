@@ -8,6 +8,8 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Canal420.Audio;
 using Canal420.Core;
+using Canal420.Core.Campaign;
+using Canal420.Core.Persistence;
 using Canal420.Interaction;
 using Canal420.Player;
 using Canal420.Puzzles;
@@ -16,7 +18,7 @@ namespace Canal420.UI
 {
     public class MainMenuUI : MonoBehaviour
     {
-        public static MainMenuUI Instance { get; private set; }
+        public static MainMenuUI Instance { get; internal set; }
         private static bool suppressAutoBootstrapForTests;
         public static bool SuppressAutoBootstrapForTests
         {
@@ -37,10 +39,8 @@ namespace Canal420.UI
             }
         }
 
-        private const string PrefKeySavedDay = "Canal420_SavedDay";
         private static bool pendingSkipMainMenuOnLoad = false;
         private static bool pendingSkipStudioLogoOnLoad = false;
-        private static bool sceneLoadedSubscribed = false;
         private static bool hasBootstrappedSceneHandle = false;
         private static SceneHandle lastBootstrappedSceneHandle;
 
@@ -91,10 +91,20 @@ namespace Canal420.UI
         private readonly List<MenuRowVisual> endScreenRows = new List<MenuRowVisual>();
         private MenuRowVisual continueRow;
         private MenuRowVisual playRow;
+        private MenuRowVisual optionsRow;
+        private MenuRowVisual quitRow;
+        private MenuRowVisual endPlayAgainRow;
+        private MenuRowVisual endMainMenuRow;
+        private MenuRowVisual endQuitRow;
+        private GameObject photosensitivityBannerObj;
+        private Text photosensitivityTitleText;
+        private Text photosensitivityBodyText;
+        private Text photosensitivityAckText;
         private int selectedMainIndex = 0;
         private int selectedEndIndex = 0;
         private float navStickCooldown = 0f;
 
+        private Text mainTitleText;
         private Text endTitleText;
         private Text endSubtitleText;
         private Font uiFont;
@@ -111,8 +121,12 @@ namespace Canal420.UI
         private bool isEndScreenOpen = false;
         private bool isLaunching = false;
         private bool hasEnteredGameplay = false;
-        private GameDay lastObservedCheckpointDay = GameDay.Day1;
+        private int lastObservedCheckpointDayIndex = 1;
         private Coroutine launchCoroutine;
+
+        internal GameObject CanvasRootRef => canvasRoot;
+        internal bool IsMainMenuOpenForTests { get => isMainMenuOpen; set => isMainMenuOpen = value; }
+        internal void BuildUIIfNeededForTests() => BuildUIIfNeeded();
 
         public static bool IsMainMenuOpen => Instance != null && Instance.isMainMenuOpen;
         public static bool IsAnyOpen => Instance != null && (Instance.isMainMenuOpen || Instance.isEndScreenOpen);
@@ -121,24 +135,17 @@ namespace Canal420.UI
         public bool IsLaunching => isLaunching;
         public int SelectedButtonIndex => isEndScreenOpen ? selectedEndIndex : selectedMainIndex;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AutoBootstrap()
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
         {
-            if (!sceneLoadedSubscribed)
-            {
-                sceneLoadedSubscribed = true;
-                SceneManager.sceneLoaded += OnSceneLoaded;
-            }
-
-            BootstrapForScene(SceneManager.GetActiveScene());
+            Instance = null;
+            pendingSkipMainMenuOnLoad = false;
+            pendingSkipStudioLogoOnLoad = false;
+            hasBootstrappedSceneHandle = false;
+            lastBootstrappedSceneHandle = default;
         }
 
-        private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
-        {
-            BootstrapForScene(scene);
-        }
-
-        private static void BootstrapForScene(Scene scene)
+        internal static void BootstrapForScene(Scene scene)
         {
             if (!Application.isPlaying || Application.isBatchMode || SuppressAutoBootstrapForTests)
                 return;
@@ -182,37 +189,88 @@ namespace Canal420.UI
 
         public static void SaveDayCheckpoint(GameDay day)
         {
-            int dayInt = (int)day;
-            if (dayInt < 1) dayInt = 1;
-            if (dayInt > 3) dayInt = 3;
-            PlayerPrefs.SetInt(PrefKeySavedDay, dayInt);
-            PlayerPrefs.Save();
+            SaveDayCheckpoint((int)day);
+        }
+
+        public static void SaveDayCheckpoint(int dayIndex)
+        {
+            int clamped = CampaignSkuRules.ClampDayForActiveSku(dayIndex);
+            SaveSlotData slot;
+            if (!SaveStorageService.TryLoadSlot(out slot, out _) || slot == null)
+            {
+                slot = new SaveSlotData();
+            }
+
+            slot.currentDayIndex = clamped;
+            PopulateSlotProgressFromRuntime(slot);
+            SaveStorageService.SaveSlot(slot);
+        }
+
+        public static void PersistCurrentProgressToSlot()
+        {
+            if (!SaveStorageService.TryLoadSlot(out SaveSlotData slot, out _) || slot == null)
+                return;
+
+            if (DayManager.Instance != null)
+            {
+                int activeNum = Mathf.Max((int)DayManager.Instance.CurrentDay, DayManager.Instance.ActiveCampaignDayNumber);
+                if (activeNum >= 1 && activeNum <= CampaignSkuRules.ActiveMaxDay)
+                    slot.currentDayIndex = activeNum;
+            }
+            PopulateSlotProgressFromRuntime(slot);
+            SaveStorageService.SaveSlot(slot);
+        }
+
+        private static void PopulateSlotProgressFromRuntime(SaveSlotData slot)
+        {
+            if (slot == null)
+                return;
+
+            if (DayManager.Instance != null)
+            {
+                slot.completedFlags = DayManager.Instance.ExportCompletedFlags();
+            }
+            if (DocumentJournalUI.Instance != null)
+            {
+                slot.discoveredDocumentIds = DocumentJournalUI.Instance.ExportDiscoveredDocumentIds();
+                slot.discoveredClueIds = DocumentJournalUI.Instance.ExportDiscoveredClueIds();
+                slot.journalDocuments = DocumentJournalUI.Instance.ExportDocumentRecords();
+                slot.journalClues = DocumentJournalUI.Instance.ExportClueRecords();
+            }
+            if (InventoryState.ExportOwnedItemIds() is List<string> owned && owned.Count > 0)
+            {
+                slot.carryOverItemIds = owned;
+            }
+            else if (DayManager.Instance != null)
+            {
+                slot.carryOverItemIds = new List<string>();
+            }
+        }
+
+        public static int GetSavedDayCheckpointIndex()
+        {
+            return SaveStorageService.GetSavedDayIndex(1);
         }
 
         public static GameDay GetSavedDayCheckpoint()
         {
-            int saved = PlayerPrefs.GetInt(PrefKeySavedDay, 1);
+            int saved = GetSavedDayCheckpointIndex();
             switch (saved)
             {
                 case 2: return GameDay.Day2;
                 case 3: return GameDay.Day3;
-                default: return GameDay.Day1;
+                default: return saved >= 4 ? GameDay.Day4_Prelude : GameDay.Day1;
             }
         }
 
         public static bool HasSavedDayCheckpoint()
         {
-            if (!PlayerPrefs.HasKey(PrefKeySavedDay))
-                return false;
-
-            int saved = PlayerPrefs.GetInt(PrefKeySavedDay, 0);
-            return saved >= 1 && saved <= 3;
+            return SaveStorageService.HasSaveSlot();
         }
 
         public static void ClearDayCheckpoint()
         {
-            PlayerPrefs.DeleteKey(PrefKeySavedDay);
-            PlayerPrefs.Save();
+            SaveStorageService.DeleteSlot();
         }
 
         public static void SkipMainMenuAndLogoOnNextLoad(bool skipMainMenu, bool skipStudioLogo)
@@ -248,12 +306,14 @@ namespace Canal420.UI
                 return;
             }
             Instance = this;
+            LocalizationService.OnLanguageChanged += HandleLanguageChanged;
             EnsureEventSystemExists();
             BuildUIIfNeeded();
         }
 
         private void OnDestroy()
         {
+            LocalizationService.OnLanguageChanged -= HandleLanguageChanged;
             RestoreShowcaseCameraIfNeeded();
 
             if (isMainMenuOpen || isEndScreenOpen)
@@ -261,7 +321,8 @@ namespace Canal420.UI
                 isMainMenuOpen = false;
                 isEndScreenOpen = false;
                 isLaunching = false;
-                ObjectiveHUD.IsBlockingModalOpen = false;
+                ModalCoordinator.PopModal(ModalId.MainMenu, restoreControls: false);
+                ModalCoordinator.PopModal(ModalId.EndScreen, restoreControls: false);
                 Time.timeScale = 1f;
             }
 
@@ -350,12 +411,13 @@ namespace Canal420.UI
             if (DayManager.Instance != null && !DayManager.Instance.IsTransitioning && !DayManager.Instance.IsDemoEnded)
             {
                 hasEnteredGameplay = true;
-                GameDay current = DayManager.Instance.CurrentDay;
-                if ((current == GameDay.Day1 || current == GameDay.Day2 || current == GameDay.Day3) &&
-                    current != lastObservedCheckpointDay)
+                int currentIdx = Mathf.Max((int)DayManager.Instance.CurrentDay, DayManager.Instance.ActiveCampaignDayNumber);
+                int maxAutoSaveDay = CampaignSkuRules.IsDemoSku ? 3 : Mathf.Max(3, CampaignSkuRules.ActiveMaxDay - 1);
+                if (currentIdx >= 1 && currentIdx <= maxAutoSaveDay &&
+                    currentIdx != lastObservedCheckpointDayIndex)
                 {
-                    lastObservedCheckpointDay = current;
-                    SaveDayCheckpoint(current);
+                    lastObservedCheckpointDayIndex = currentIdx;
+                    SaveDayCheckpoint(currentIdx);
                 }
             }
         }
@@ -382,9 +444,8 @@ namespace Canal420.UI
             isLaunching = false;
             isEndScreenOpen = false;
             isMainMenuOpen = true;
-            Time.timeScale = 1f;
-            AudioListener.pause = false;
-            ObjectiveHUD.IsBlockingModalOpen = true;
+            ModalCoordinator.PopModal(ModalId.EndScreen, restoreControls: false);
+            ModalCoordinator.PushModal(ModalId.MainMenu, forceTimeScaleOneWhenTop: true);
 
             if (DayManager.Instance != null)
             {
@@ -439,19 +500,21 @@ namespace Canal420.UI
 
             if (!isEndScreenOpen)
             {
-                ObjectiveHUD.IsBlockingModalOpen = false;
-                ObjectiveHUD.NotifyModalClosedThisFrame();
+                ModalCoordinator.PopModal(
+                    ModalId.MainMenu,
+                    restoreControls: false,
+                    suppressInteractionSeconds: 0.30f);
                 Time.timeScale = 1f;
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
-                if (InteractionSystem.Instance != null)
-                {
-                    InteractionSystem.Instance.SuppressInteractionBriefly(0.30f);
-                }
+            }
+            else
+            {
+                ModalCoordinator.PopModal(ModalId.MainMenu, restoreControls: false);
             }
         }
 
-        public void ShowEndScreen(string title = "CANAL 420", string subtitle = "Fim da demonstração. Obrigado por jogar.")
+        public void ShowEndScreen(string title = null, string subtitle = null)
         {
             EnsureEventSystemExists();
             BuildUIIfNeeded();
@@ -465,7 +528,8 @@ namespace Canal420.UI
             isLaunching = false;
             isMainMenuOpen = false;
             isEndScreenOpen = true;
-            ObjectiveHUD.IsBlockingModalOpen = true;
+            ModalCoordinator.PopModal(ModalId.MainMenu, restoreControls: false);
+            ModalCoordinator.PushModal(ModalId.EndScreen, forceTimeScaleOneWhenTop: true);
             RestoreShowcaseCameraIfNeeded();
 
             if (mainMenuPanel != null) mainMenuPanel.SetActive(false);
@@ -477,10 +541,10 @@ namespace Canal420.UI
             SyncBackdropVisibility();
             UpdateCrtFallbackFrame();
 
-            if (endTitleText != null) endTitleText.text = string.IsNullOrWhiteSpace(title) ? "CANAL 420" : title;
-            if (endSubtitleText != null) endSubtitleText.text = string.IsNullOrWhiteSpace(subtitle) ? "Fim da demonstração. Obrigado por jogar." : subtitle;
+            if (endTitleText != null) endTitleText.text = string.IsNullOrWhiteSpace(title) ? LocalizationService.Get("game.title", "CANAL 420") : title;
+            if (endSubtitleText != null) endSubtitleText.text = string.IsNullOrWhiteSpace(subtitle) ? LocalizationService.Get("menu.end_subtitle", "Fim da demonstração. Obrigado por jogar.") : subtitle;
 
-            PlayerController pc = FindAnyObjectByType<PlayerController>();
+            PlayerController pc = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             if (pc != null)
             {
                 pc.SetControlsEnabled(false, false, false);
@@ -494,7 +558,7 @@ namespace Canal420.UI
             Camera cam = Camera.main;
             if (cam == null)
             {
-                PlayerController pc = FindAnyObjectByType<PlayerController>();
+                PlayerController pc = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
                 if (pc != null && pc.CameraTransform != null)
                 {
                     cam = pc.CameraTransform.GetComponent<Camera>();
@@ -555,7 +619,7 @@ namespace Canal420.UI
             {
                 showcaseCamera.transform.localPosition = savedCamLocalPos;
                 showcaseCamera.transform.localRotation = savedCamLocalRot;
-                PlayerController pc = FindAnyObjectByType<PlayerController>();
+                PlayerController pc = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
                 showcaseCamera.fieldOfView = pc != null ? pc.BaseFOV : savedCamFov;
             }
             hasSavedCameraPose = false;
@@ -571,12 +635,11 @@ namespace Canal420.UI
                 if (continueRow.button != null) continueRow.button.interactable = hasSave;
                 if (hasSave)
                 {
-                    GameDay savedDay = GetSavedDayCheckpoint();
-                    int d = (int)savedDay;
-                    if (continueRow.labelText != null) continueRow.labelText.text = "Continuar";
+                    int d = GetSavedDayCheckpointIndex();
+                    if (continueRow.labelText != null) continueRow.labelText.text = LocalizationService.Get("menu.continue", "Continuar");
                     if (continueRow.badgeText != null)
                     {
-                        continueRow.badgeText.text = $"Dia {d}";
+                        continueRow.badgeText.text = LocalizationService.Format("menu.day_badge", "Dia {0}", d);
                         continueRow.badgeText.gameObject.SetActive(true);
                     }
                 }
@@ -587,7 +650,9 @@ namespace Canal420.UI
                 playRow.isPrimary = !hasSave;
                 if (playRow.labelText != null)
                 {
-                    playRow.labelText.text = hasSave ? "Novo jogo" : "Jogar";
+                    playRow.labelText.text = hasSave
+                        ? LocalizationService.Get("menu.new_game", "Novo jogo")
+                        : LocalizationService.Get("menu.play", "Jogar");
                     playRow.labelText.fontSize = hasSave ? 19 : 22;
                     playRow.labelText.fontStyle = hasSave ? FontStyle.Normal : FontStyle.Bold;
                 }
@@ -600,7 +665,7 @@ namespace Canal420.UI
             }
         }
 
-        private void OnPlayClicked()
+        internal void OnPlayClicked()
         {
             if (isLaunching) return;
             PlayMenuClick(0.38f, 0.96f);
@@ -609,6 +674,7 @@ namespace Canal420.UI
             DoorInteractable.PlayerHasSafeKey = false;
             SafeBoxPuzzle.CloseAnyOpenKeypad();
             DocumentJournalUI.Instance?.ClearRecords();
+            SaveStorageService.DeleteSlot();
             SaveDayCheckpoint(GameDay.Day1);
 
             bool needsReload = hasEnteredGameplay ||
@@ -624,10 +690,10 @@ namespace Canal420.UI
                 reloadScene: needsReload));
         }
 
-        private void OnContinueClicked()
+        internal void OnContinueClicked()
         {
             if (isLaunching) return;
-            if (!HasSavedDayCheckpoint())
+            if (!SaveStorageService.TryLoadSlot(out SaveSlotData loadedSlot, out _) || loadedSlot == null)
             {
                 OnPlayClicked();
                 return;
@@ -635,19 +701,26 @@ namespace Canal420.UI
 
             PlayMenuClick(0.38f, 1.02f);
 
-            GameDay targetDay = GetSavedDayCheckpoint();
+            int targetDayIndex = CampaignSkuRules.ClampDayForActiveSku(loadedSlot.currentDayIndex);
+            GameDay targetDay = targetDayIndex == 2 ? GameDay.Day2 : (targetDayIndex == 3 ? GameDay.Day3 : (targetDayIndex >= 4 ? GameDay.Day4_Prelude : GameDay.Day1));
             InventoryState.ClearAll();
             DoorInteractable.PlayerHasSafeKey = false;
             SafeBoxPuzzle.CloseAnyOpenKeypad();
-            DocumentJournalUI.Instance?.ClearRecords();
+
+            DocumentJournalUI journal = DocumentJournalUI.EnsureExists();
+            if (journal != null)
+            {
+                journal.HydrateFromSave(loadedSlot);
+            }
 
             launchCoroutine = StartCoroutine(LaunchFromMenuRoutine(
                 isContinue: true,
                 targetDay: targetDay,
-                reloadScene: false));
+                reloadScene: false,
+                continueSlot: loadedSlot));
         }
 
-        private IEnumerator LaunchFromMenuRoutine(bool isContinue, GameDay targetDay, bool reloadScene)
+        private IEnumerator LaunchFromMenuRoutine(bool isContinue, GameDay targetDay, bool reloadScene, SaveSlotData continueSlot = null)
         {
             isLaunching = true;
             if (mainMenuGroup != null)
@@ -672,6 +745,7 @@ namespace Canal420.UI
             if (DayManager.Instance != null) DayManager.Instance.SetBlackFadeAlphaImmediate(1f);
 
             launchCoroutine = null;
+            isLaunching = false;
 
             if (reloadScene)
             {
@@ -684,10 +758,11 @@ namespace Canal420.UI
             hasEnteredGameplay = true;
             if (isContinue)
             {
-                lastObservedCheckpointDay = targetDay;
+                lastObservedCheckpointDayIndex = continueSlot != null ? CampaignSkuRules.ClampDayForActiveSku(continueSlot.currentDayIndex) : (int)targetDay;
                 HideMainMenu();
                 if (DayManager.Instance != null)
                 {
+                    DayManager.Instance.QueueContinueSlotForNextSetup(continueSlot);
                     DayManager.Instance.TransitionToDay(targetDay, forceImmediateOverride: true, instantCut: true);
                 }
             }
@@ -714,32 +789,34 @@ namespace Canal420.UI
         private void OnPlayAgainFromEndClicked()
         {
             PlayMenuClick(0.38f, 0.96f);
-            ResetSessionForSceneReload(skipMainMenu: true, skipStudioLogo: true);
+            ResetSessionForSceneReload(skipMainMenu: true, skipStudioLogo: true, clearSaveSlot: true);
         }
 
         private void OnReturnToMainMenuFromEndClicked()
         {
             PlayMenuClick(0.34f, 0.92f);
-            ResetSessionForSceneReload(skipMainMenu: false, skipStudioLogo: true);
+            ResetSessionForSceneReload(skipMainMenu: false, skipStudioLogo: true, clearSaveSlot: false);
         }
 
-        private void ResetSessionForSceneReload(bool skipMainMenu, bool skipStudioLogo)
+        private void ResetSessionForSceneReload(bool skipMainMenu, bool skipStudioLogo, bool clearSaveSlot = false)
         {
             isEndScreenOpen = false;
             isMainMenuOpen = false;
             isLaunching = false;
             RestoreShowcaseCameraIfNeeded();
-            Time.timeScale = 1f;
-            AudioListener.pause = false;
             InventoryState.ClearAll();
             DoorInteractable.PlayerHasSafeKey = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
             SafeBoxPuzzle.CloseAnyOpenKeypad();
             DocumentJournalUI.Instance?.ClearRecords();
+            if (clearSaveSlot)
+            {
+                SaveStorageService.DeleteSlot();
+            }
             if (InteractionSystem.Instance != null)
             {
                 InteractionSystem.Instance.CloseDocument(restorePlayerControls: false);
             }
+            ModalCoordinator.ClearAllModals(restoreControls: false);
 
             SkipMainMenuAndLogoOnNextLoad(skipMainMenu, skipStudioLogo);
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
@@ -748,10 +825,8 @@ namespace Canal420.UI
         private void OnQuitClicked()
         {
             PlayMenuClick(0.32f, 0.86f);
-            PlayerPrefs.Save();
-            Time.timeScale = 1f;
-            AudioListener.pause = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
+            PreferenceStore.Save();
+            ModalCoordinator.ClearAllModals(restoreControls: false);
 
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
@@ -1098,7 +1173,7 @@ namespace Canal420.UI
                 }
             }
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -1140,17 +1215,17 @@ namespace Canal420.UI
             colRt.anchoredPosition = new Vector2(104f, 8f);
             colRt.sizeDelta = new Vector2(440f, 430f);
 
-            Text titleMain = CreateText(
+            mainTitleText = CreateText(
                 column.transform,
                 "Title_Canal420",
-                "CANAL 420",
+                LocalizationService.Get("game.title", "CANAL 420"),
                 RetroUIStyle.TypeDisplay,
                 FontStyle.Bold,
                 RetroUIStyle.OffWhiteText,
                 TextAnchor.MiddleLeft);
-            titleMain.horizontalOverflow = HorizontalWrapMode.Overflow;
-            SetTopLeftBox(titleMain.rectTransform, 0f, 0f, 440f, 84f);
-            Shadow titleShadow = titleMain.gameObject.AddComponent<Shadow>();
+            mainTitleText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            SetTopLeftBox(mainTitleText.rectTransform, 0f, 0f, 440f, 84f);
+            Shadow titleShadow = mainTitleText.gameObject.AddComponent<Shadow>();
             titleShadow.effectColor = new Color(0f, 0f, 0f, 0.65f);
             titleShadow.effectDistance = new Vector2(0f, -3f);
 
@@ -1173,10 +1248,100 @@ namespace Canal420.UI
             vlg.childForceExpandHeight = false;
 
             mainMenuRows.Clear();
-            continueRow = CreateMenuRow(btnStack.transform, "Btn_Continue", "Continuar", primary: true, centered: false, OnContinueClicked, mainMenuRows, isMainMenu: true);
-            playRow = CreateMenuRow(btnStack.transform, "Btn_Play", "Jogar", primary: true, centered: false, OnPlayClicked, mainMenuRows, isMainMenu: true);
-            CreateMenuRow(btnStack.transform, "Btn_Options", "Opções", primary: false, centered: false, OnOptionsClicked, mainMenuRows, isMainMenu: true);
-            CreateMenuRow(btnStack.transform, "Btn_Quit", "Sair", primary: false, centered: false, OnQuitClicked, mainMenuRows, isMainMenu: true);
+            continueRow = CreateMenuRow(btnStack.transform, "Btn_Continue", LocalizationService.Get("menu.continue", "Continuar"), primary: true, centered: false, OnContinueClicked, mainMenuRows, isMainMenu: true);
+            playRow = CreateMenuRow(btnStack.transform, "Btn_Play", LocalizationService.Get("menu.play", "Jogar"), primary: true, centered: false, OnPlayClicked, mainMenuRows, isMainMenu: true);
+            optionsRow = CreateMenuRow(btnStack.transform, "Btn_Options", LocalizationService.Get("menu.options", "Opções"), primary: false, centered: false, OnOptionsClicked, mainMenuRows, isMainMenu: true);
+            quitRow = CreateMenuRow(btnStack.transform, "Btn_Quit", LocalizationService.Get("menu.quit", "Sair"), primary: false, centered: false, OnQuitClicked, mainMenuRows, isMainMenu: true);
+
+            BuildPhotosensitivityBanner();
+        }
+
+        private void BuildPhotosensitivityBanner()
+        {
+            photosensitivityBannerObj = new GameObject("Photosensitivity_Notice");
+            photosensitivityBannerObj.transform.SetParent(mainMenuPanel.transform, false);
+            Image bg = RetroUIStyle.ApplyPanelSurface(photosensitivityBannerObj, RetroUIStyle.ObsidianPanel, RetroUIStyle.HairlineSlate);
+            RectTransform rt = bg.rectTransform;
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(0f, 0f);
+            rt.pivot = new Vector2(0f, 0f);
+            rt.anchoredPosition = new Vector2(104f, 36f);
+            rt.sizeDelta = new Vector2(560f, 76f);
+
+            photosensitivityTitleText = CreateText(
+                photosensitivityBannerObj.transform,
+                "Photo_Title",
+                LocalizationService.Get("menu.photosensitivity_title", "AVISO DE FOTOSSENSIBILIDADE"),
+                RetroUIStyle.TypeCaption,
+                FontStyle.Bold,
+                RetroUIStyle.AmberHighlight,
+                TextAnchor.MiddleLeft);
+            SetTopLeftBox(photosensitivityTitleText.rectTransform, 14f, -8f, 410f, 20f);
+
+            photosensitivityBodyText = CreateText(
+                photosensitivityBannerObj.transform,
+                "Photo_Body",
+                LocalizationService.Get("menu.photosensitivity_body", "Este jogo contém flashes sutis de luz, estática de TV e oscilações elétricas. Você pode ativar 'Reduzir flashes' em Opções > Vídeo."),
+                RetroUIStyle.TypeCaption,
+                FontStyle.Normal,
+                RetroUIStyle.MutedSlateText,
+                TextAnchor.UpperLeft);
+            SetTopLeftBox(photosensitivityBodyText.rectTransform, 14f, -30f, 418f, 40f);
+
+            GameObject ackObj = new GameObject("Btn_PhotoAck");
+            ackObj.transform.SetParent(photosensitivityBannerObj.transform, false);
+            Image ackBg = RetroUIStyle.ApplyPanelSurface(ackObj, RetroUIStyle.ButtonIdleBg, RetroUIStyle.HairlineSlate);
+            RectTransform ackRt = ackBg.rectTransform;
+            ackRt.anchorMin = new Vector2(1f, 0.5f);
+            ackRt.anchorMax = new Vector2(1f, 0.5f);
+            ackRt.pivot = new Vector2(1f, 0.5f);
+            ackRt.anchoredPosition = new Vector2(-14f, 0f);
+            ackRt.sizeDelta = new Vector2(104f, 34f);
+
+            Button ackBtn = ackObj.AddComponent<Button>();
+            ackBtn.navigation = new Navigation { mode = Navigation.Mode.None };
+            ackBtn.targetGraphic = ackBg;
+            RetroUIStyle.SetSelectableStateColors(ackBtn, RetroUIStyle.ButtonIdleBg, RetroUIStyle.ButtonHoverBg, RetroUIStyle.ButtonPressedBg);
+            ackBtn.onClick.AddListener(AcknowledgePhotosensitivityNotice);
+
+            photosensitivityAckText = CreateText(
+                ackObj.transform,
+                "Label",
+                LocalizationService.Get("menu.photosensitivity_ack", "Entendi"),
+                RetroUIStyle.TypeCaption,
+                FontStyle.Bold,
+                RetroUIStyle.OffWhiteText,
+                TextAnchor.MiddleCenter);
+            StretchFull(photosensitivityAckText.rectTransform);
+
+            photosensitivityBannerObj.SetActive(!SettingsStore.GetPhotosensitivityAcknowledged());
+        }
+
+        private void AcknowledgePhotosensitivityNotice()
+        {
+            SettingsStore.SetPhotosensitivityAcknowledged(true);
+            SettingsStore.Save();
+            if (photosensitivityBannerObj != null)
+            {
+                photosensitivityBannerObj.SetActive(false);
+            }
+            PlayMenuClick(0.28f, 1.02f);
+        }
+
+        private void HandleLanguageChanged(string _)
+        {
+            if (mainTitleText != null) mainTitleText.text = LocalizationService.Get("game.title", "CANAL 420");
+            RefreshContinueButtonState();
+            if (optionsRow?.labelText != null) optionsRow.labelText.text = LocalizationService.Get("menu.options", "Opções");
+            if (quitRow?.labelText != null) quitRow.labelText.text = LocalizationService.Get("menu.quit", "Sair");
+            if (endTitleText != null) endTitleText.text = LocalizationService.Get("game.title", "CANAL 420");
+            if (endSubtitleText != null) endSubtitleText.text = LocalizationService.Get("menu.end_subtitle", "Fim da demonstração. Obrigado por jogar.");
+            if (endPlayAgainRow?.labelText != null) endPlayAgainRow.labelText.text = LocalizationService.Get("menu.play_again", "Jogar novamente");
+            if (endMainMenuRow?.labelText != null) endMainMenuRow.labelText.text = LocalizationService.Get("menu.main_menu", "Menu principal");
+            if (endQuitRow?.labelText != null) endQuitRow.labelText.text = LocalizationService.Get("menu.quit", "Sair");
+            if (photosensitivityTitleText != null) photosensitivityTitleText.text = LocalizationService.Get("menu.photosensitivity_title", "AVISO DE FOTOSSENSIBILIDADE");
+            if (photosensitivityBodyText != null) photosensitivityBodyText.text = LocalizationService.Get("menu.photosensitivity_body", "Este jogo contém flashes sutis de luz, estática de TV e oscilações elétricas. Você pode ativar 'Reduzir flashes' em Opções > Vídeo.");
+            if (photosensitivityAckText != null) photosensitivityAckText.text = LocalizationService.Get("menu.photosensitivity_ack", "Entendi");
         }
 
         private void BuildEndScreenPanel()
@@ -1207,7 +1372,7 @@ namespace Canal420.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            endTitleText = CreateText(contentObj.transform, "End_Title", "CANAL 420", 52, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleCenter);
+            endTitleText = CreateText(contentObj.transform, "End_Title", LocalizationService.Get("game.title", "CANAL 420"), 52, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleCenter);
             endTitleText.gameObject.AddComponent<LayoutElement>().preferredHeight = 64f;
 
             GameObject ruleHost = new GameObject("End_RuleHost");
@@ -1224,7 +1389,7 @@ namespace Canal420.UI
             ruleRt.pivot = new Vector2(0.5f, 0.5f);
             ruleRt.sizeDelta = new Vector2(48f, 1f);
 
-            endSubtitleText = CreateText(contentObj.transform, "End_Subtitle", "Fim da demonstração. Obrigado por jogar.", RetroUIStyle.TypeLabel, FontStyle.Normal, RetroUIStyle.MutedSlateText, TextAnchor.MiddleCenter);
+            endSubtitleText = CreateText(contentObj.transform, "End_Subtitle", LocalizationService.Get("menu.end_subtitle", "Fim da demonstração. Obrigado por jogar."), RetroUIStyle.TypeLabel, FontStyle.Normal, RetroUIStyle.MutedSlateText, TextAnchor.MiddleCenter);
             endSubtitleText.gameObject.AddComponent<LayoutElement>().preferredHeight = 42f;
 
             GameObject spacer = new GameObject("End_Spacer");
@@ -1232,9 +1397,9 @@ namespace Canal420.UI
             spacer.AddComponent<LayoutElement>().preferredHeight = 24f;
 
             endScreenRows.Clear();
-            CreateMenuRow(contentObj.transform, "Btn_End_PlayAgain", "Jogar novamente", primary: true, centered: true, OnPlayAgainFromEndClicked, endScreenRows, isMainMenu: false);
-            CreateMenuRow(contentObj.transform, "Btn_End_MainMenu", "Menu principal", primary: false, centered: true, OnReturnToMainMenuFromEndClicked, endScreenRows, isMainMenu: false);
-            CreateMenuRow(contentObj.transform, "Btn_End_Quit", "Sair", primary: false, centered: true, OnQuitClicked, endScreenRows, isMainMenu: false);
+            endPlayAgainRow = CreateMenuRow(contentObj.transform, "Btn_End_PlayAgain", LocalizationService.Get("menu.play_again", "Jogar novamente"), primary: true, centered: true, OnPlayAgainFromEndClicked, endScreenRows, isMainMenu: false);
+            endMainMenuRow = CreateMenuRow(contentObj.transform, "Btn_End_MainMenu", LocalizationService.Get("menu.main_menu", "Menu principal"), primary: false, centered: true, OnReturnToMainMenuFromEndClicked, endScreenRows, isMainMenu: false);
+            endQuitRow = CreateMenuRow(contentObj.transform, "Btn_End_Quit", LocalizationService.Get("menu.quit", "Sair"), primary: false, centered: true, OnQuitClicked, endScreenRows, isMainMenu: false);
         }
 
         private MenuRowVisual CreateMenuRow(

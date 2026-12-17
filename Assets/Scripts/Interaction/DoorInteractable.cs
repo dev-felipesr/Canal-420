@@ -60,6 +60,7 @@ namespace Canal420.Interaction
         private bool yawInitialized = false;
         private bool ignoringPlayerCollision = false;
         private bool isSettledIdle = false;
+        private bool pendingSettleNotification = false;
 
         private Collider[] doorColliders;
         private PlayerController cachedPlayer;
@@ -67,6 +68,13 @@ namespace Canal420.Interaction
         private Transform handlePivotB;
         private float handlePressTimer = 0f;
         private float currentHandleAngle = 0f;
+
+        internal float OpenAngleForTests { get => openAngle; set => openAngle = value; }
+        internal float SwingSpeedForTests { get => swingSpeed; set => swingSpeed = value; }
+        internal bool IsOpenForTests { get => isOpen; set => isOpen = value; }
+        internal bool YawInitializedForTests { get => yawInitialized; set => yawInitialized = value; }
+        internal bool IgnoringPlayerCollisionRef => ignoringPlayerCollision;
+        internal void AwakeForTests() => Awake();
         private float slowLatchTimer = 0f;
         private float slowLatchDuration = 1.28f;
 
@@ -83,6 +91,11 @@ namespace Canal420.Interaction
         {
             EnsureInitialized();
             CacheDoorColliders();
+        }
+
+        private void OnDisable()
+        {
+            SetIgnorePlayerCollision(false);
         }
 
         private void EnsureInitialized()
@@ -131,6 +144,7 @@ namespace Canal420.Interaction
 
             if (delta <= 0.05f
                 && !ignoringPlayerCollision
+                && !pendingSettleNotification
                 && lockedRattleTimer <= 0f
                 && handlePressTimer <= 0f
                 && slowLatchTimer <= 0f
@@ -154,17 +168,35 @@ namespace Canal420.Interaction
 
             if (delta > 0.05f)
             {
+                pendingSettleNotification = true;
                 SetIgnorePlayerCollision(true);
                 float easeFactor = Mathf.Clamp(0.32f + delta / 34f, 0.32f, 1.18f);
                 currentYaw = Mathf.MoveTowardsAngle(currentYaw, targetYaw, swingSpeed * easeFactor * Time.deltaTime);
             }
-            else if (ignoringPlayerCollision)
+            else
             {
+                bool justSnapped = Mathf.Abs(Mathf.DeltaAngle(currentYaw, targetYaw)) > 0.0001f;
                 currentYaw = targetYaw;
-                SetIgnorePlayerCollision(false);
-                if (Application.isPlaying && DayManager.Instance != null && doorPivot != null)
+                if (justSnapped || pendingSettleNotification)
                 {
-                    DayManager.Instance.NotifyInteriorDoorSettled(doorPivot.position);
+                    Vector3 snapEuler = doorPivot.localEulerAngles;
+                    snapEuler.y = currentYaw;
+                    doorPivot.localEulerAngles = snapEuler;
+                    Physics.SyncTransforms();
+                }
+
+                if (pendingSettleNotification)
+                {
+                    pendingSettleNotification = false;
+                    if (Application.isPlaying && DayManager.Instance != null && doorPivot != null)
+                    {
+                        DayManager.Instance.NotifyInteriorDoorSettled(doorPivot.position);
+                    }
+                }
+
+                if (ignoringPlayerCollision && !IsOverlappingPlayerCapsule())
+                {
+                    SetIgnorePlayerCollision(false);
                 }
             }
 
@@ -227,7 +259,7 @@ namespace Canal420.Interaction
 
             if (cachedPlayer == null)
             {
-                cachedPlayer = FindAnyObjectByType<PlayerController>();
+                cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             }
 
             if (cachedPlayer == null || cachedPlayer.Controller == null)
@@ -256,6 +288,49 @@ namespace Canal420.Interaction
             }
 
             ignoringPlayerCollision = ignore;
+        }
+
+        private bool IsOverlappingPlayerCapsule()
+        {
+            if (cachedPlayer == null)
+            {
+                cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
+            }
+            if (cachedPlayer == null || cachedPlayer.Controller == null || !cachedPlayer.Controller.enabled)
+                return false;
+
+            if (doorColliders == null || doorColliders.Length == 0)
+                return false;
+
+            CharacterController cc = cachedPlayer.Controller;
+            float checkRadius = cc.radius + cc.skinWidth + 0.02f;
+            float checkRadiusSq = checkRadius * checkRadius;
+            float halfAxis = Mathf.Max(0f, cc.height * 0.5f - cc.radius);
+            Vector3 centerWorld = cc.transform.TransformPoint(cc.center);
+            float minY = centerWorld.y - halfAxis;
+            float maxY = centerWorld.y + halfAxis;
+
+            for (int i = 0; i < doorColliders.Length; i++)
+            {
+                Collider col = doorColliders[i];
+                if (col == null || !col.enabled || col.isTrigger)
+                    continue;
+
+                Vector3 q = centerWorld;
+                for (int iter = 0; iter < 4; iter++)
+                {
+                    Vector3 closest = col.ClosestPoint(q);
+                    if (Vector3.SqrMagnitude(closest - q) <= checkRadiusSq)
+                        return true;
+
+                    float nextY = Mathf.Clamp(closest.y, minY, maxY);
+                    if (Mathf.Abs(nextY - q.y) < 0.0005f)
+                        break;
+                    q.y = nextY;
+                }
+            }
+
+            return false;
         }
 
         public bool PlayerHasMatchingKey()
@@ -503,6 +578,7 @@ namespace Canal420.Interaction
                 currentYaw = closedYaw;
                 lockedRattleTimer = 0f;
                 slowLatchTimer = 0f;
+                pendingSettleNotification = false;
                 SetIgnorePlayerCollision(false);
                 if (doorPivot != null)
                 {
@@ -510,6 +586,7 @@ namespace Canal420.Interaction
                     euler.y = closedYaw;
                     doorPivot.localEulerAngles = euler;
                 }
+                Physics.SyncTransforms();
             }
             isSettledIdle = false;
         }

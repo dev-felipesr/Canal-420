@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 63a7d1d6ec6814b1f860bc36a7579e49, type: 3}
+  m_Name: Day_03
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.DayDefinitionSO
+  dayNumber: 3
+  gameDay: 3
+  displayTitle: DIA 3
+  displaySubtitle: 03:12
+  spawnPointName: Spawn_Dia3
+  scenePropsRootName: Props_Dia3
+  dayPropsPrefab: {fileID: 0}
+  requiresFlashlight: 1
+  startsInBlackout: 1
+  isEpilogueOrFinale: 0
+  lightingMood: {fileID: 11400000, guid: 378be72ab3ea24f7f87156867f897a18, type: 2}
+  requiredTaskIds:
+  - pegar_lanterna_dia3
+  - pegar_fusivel_dia3
+  - restaurar_energia_dia3
+  - retrato_margaret_dia3
+  - cofre_1009_dia3
+  - destrancar_porta_dia3
+  - entrar_quarto_dia3
+  dayDocuments:
+  - {fileID: 11400000, guid: 72162b73246be489f877946373cfd60a, type: 2}
+  - {fileID: 11400000, guid: 0689939e3d28a49788fede141c1f6b1a, type: 2}
+  - {fileID: 11400000, guid: e6511b18c61d146ae83f985b4d02d5ee, type: 2}
+  dayItems:
+  - {fileID: 11400000, guid: 3b01f9c724bb1422484307fab175667e, type: 2}
+  - {fileID: 11400000, guid: a8d8349fa75fe4eb8a6a39d3ca53cc27, type: 2}
+  - {fileID: 11400000, guid: fad888d9bccfe47f190ec48ba1ca6ebc, type: 2}
+  - {fileID: 11400000, guid: 3c88a7deaac9349d18e2f5e5b10617e3, type: 2}
+  - {fileID: 11400000, guid: bb05351fd8b154bd99b5598025f69455, type: 2}

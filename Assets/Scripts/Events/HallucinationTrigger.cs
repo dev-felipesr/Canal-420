@@ -22,6 +22,12 @@ namespace Canal420.Events
     {
         public static event Action<string> OnHallucinationCompleted;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            OnHallucinationCompleted = null;
+        }
+
         [Header("Identificação e Armamento")]
         [SerializeField] private string hallucinationId = "alucinacao_dia2";
         [SerializeField] private HallucinationType hallucinationType = HallucinationType.ShadowPass;
@@ -62,12 +68,21 @@ namespace Canal420.Events
         private bool hasTriggered = false;
         private bool suppressedCorridorSputter = false;
         private bool pushedHudEventHide = false;
+        private PlayerController activeScriptLockedPlayer;
+        private bool hasScriptCameraLock = false;
         private float[] activeSavedIntensities;
         private Coroutine activeSequenceCoroutine;
         private readonly List<Coroutine> activeSubCoroutines = new List<Coroutine>();
         private readonly List<GameObject> spawnedGlassDebris = new List<GameObject>();
         private Material runtimeGlassShardMaterial;
         private bool cachedSwapTransforms = false;
+
+        internal HallucinationType HallucinationTypeForTests { get => hallucinationType; set => hallucinationType = value; }
+        internal bool ScriptCameraLookForTests { get => scriptCameraLook; set => scriptCameraLook = value; }
+        internal bool NotifyObjectiveCompletionForTests { get => notifyObjectiveCompletion; set => notifyObjectiveCompletion = value; }
+        internal float[] ActiveSavedIntensitiesForTests { get => activeSavedIntensities; set => activeSavedIntensities = value; }
+        internal bool SuppressedCorridorSputterRef => suppressedCorridorSputter;
+        internal void SetOwnedCorridorSputterSuppressedForTests(bool suppressed) => SetOwnedCorridorSputterSuppressed(suppressed);
         private Vector3[] normalBaseLocalPos;
         private Quaternion[] normalBaseLocalRot;
         private Vector3[] alteredBaseLocalPos;
@@ -316,7 +331,7 @@ namespace Canal420.Events
 
             if (explicitPlayer == null)
             {
-                explicitPlayer = FindAnyObjectByType<PlayerController>();
+                explicitPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             }
 
             switch (hallucinationType)
@@ -443,99 +458,115 @@ namespace Canal420.Events
                 ? customLookWorldPoint
                 : new Vector3(1.06f, 1.54f, 3.30f);
 
-            if (player != null && scriptCameraLook)
+            try
             {
-                player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
-                yield return player.SmoothLookAtRoutine(lookFocus, 0.38f, targetFovDelta: -3.5f);
-                yield return NarrativeTime.Wait(0.08f);
-            }
+                if (player != null && scriptCameraLook)
+                {
+                    activeScriptLockedPlayer = player;
+                    hasScriptCameraLock = true;
+                    player.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: true);
+                    yield return player.SmoothLookAtRoutine(lookFocus, 0.38f, targetFovDelta: -3.5f);
+                    yield return NarrativeTime.Wait(0.08f);
+                }
 
-            SetOwnedCorridorSputterSuppressed(true);
-            SetOwnedHudEventHidden(true);
+                SetOwnedCorridorSputterSuppressed(true);
+                SetOwnedHudEventHidden(true);
 
-            float[] savedIntensities = CaptureLightIntensities();
-            activeSavedIntensities = savedIntensities;
+                float[] savedIntensities = CaptureLightIntensities();
+                activeSavedIntensities = savedIntensities;
 
-            // Baixa a luz do corredor sem apagar totalmente para o jogador VER as molduras rachando e balançando
-            SetFlickerMultiplier(0.46f, savedIntensities);
-            if (Canal420AudioManager.Instance != null)
-            {
-                Canal420AudioManager.Instance.PlayFoley3D(FoleySoundId.BulbFlickerBuzz, lookFocus + Vector3.up * 0.9f, 0.52f);
-            }
-
-            int pairCount = Mathf.Max(
-                normalObjectsToHide != null ? normalObjectsToHide.Length : 0,
-                alteredObjectsToShow != null ? alteredObjectsToShow.Length : 0);
-
-            if (pairCount <= 0)
-            {
-                SetObjectsActive(normalObjectsToHide, false);
-                SetObjectsActive(alteredObjectsToShow, true);
+                // Baixa a luz do corredor sem apagar totalmente para o jogador VER as molduras rachando e balançando
+                SetFlickerMultiplier(0.46f, savedIntensities);
                 if (Canal420AudioManager.Instance != null)
                 {
-                    Canal420AudioManager.Instance.PlayFoley3DPanned(FoleySoundId.FrameCrash, lookFocus, 0.92f, 0.9f, 14f, 1.0f);
+                    Canal420AudioManager.Instance.PlayFoley3D(FoleySoundId.BulbFlickerBuzz, lookFocus + Vector3.up * 0.9f, 0.52f);
                 }
-            }
-            else
-            {
-                for (int i = 0; i < pairCount; i++)
+
+                int pairCount = Mathf.Max(
+                    normalObjectsToHide != null ? normalObjectsToHide.Length : 0,
+                    alteredObjectsToShow != null ? alteredObjectsToShow.Length : 0);
+
+                if (pairCount <= 0)
                 {
-                    GameObject normalObj = (normalObjectsToHide != null && i < normalObjectsToHide.Length) ? normalObjectsToHide[i] : null;
-                    GameObject alteredObj = (alteredObjectsToShow != null && i < alteredObjectsToShow.Length) ? alteredObjectsToShow[i] : null;
-                    Vector3 nPos = (normalBaseLocalPos != null && i < normalBaseLocalPos.Length) ? normalBaseLocalPos[i] : (normalObj != null ? normalObj.transform.localPosition : Vector3.zero);
-                    Quaternion nRot = (normalBaseLocalRot != null && i < normalBaseLocalRot.Length) ? normalBaseLocalRot[i] : (normalObj != null ? normalObj.transform.localRotation : Quaternion.identity);
-                    Vector3 aPos = (alteredBaseLocalPos != null && i < alteredBaseLocalPos.Length) ? alteredBaseLocalPos[i] : (alteredObj != null ? alteredObj.transform.localPosition : Vector3.zero);
-                    Quaternion aRot = (alteredBaseLocalRot != null && i < alteredBaseLocalRot.Length) ? alteredBaseLocalRot[i] : (alteredObj != null ? alteredObj.transform.localRotation : Quaternion.identity);
-
-                    float staggerDelay = i * 0.17f;
-                    Coroutine c = StartCoroutine(AnimateSingleFrameBreakRoutine(
-                        i, staggerDelay, normalObj, alteredObj, nPos, nRot, aPos, aRot, player));
-                    activeSubCoroutines.Add(c);
+                    SetObjectsActive(normalObjectsToHide, false);
+                    SetObjectsActive(alteredObjectsToShow, true);
+                    if (Canal420AudioManager.Instance != null)
+                    {
+                        Canal420AudioManager.Instance.PlayFoley3DPanned(FoleySoundId.FrameCrash, lookFocus, 0.92f, 0.9f, 14f, 1.0f);
+                    }
                 }
-
-                // Tremulação elétrica sutil sincronizada com a quebra dos quadros, sempre mantendo visibilidade
-                yield return NarrativeTime.Wait(0.11f);
-                SetFlickerMultiplier(0.86f, savedIntensities);
-                yield return NarrativeTime.Wait(0.09f);
-                SetFlickerMultiplier(0.36f, savedIntensities);
-                yield return NarrativeTime.Wait(0.10f);
-                SetFlickerMultiplier(0.92f, savedIntensities);
-                yield return NarrativeTime.Wait(0.08f);
-                RestoreLightIntensities(savedIntensities);
-                activeSavedIntensities = null;
-
-                // Aguarda o balanço amortecido das molduras terminar antes de encerrar a sequência
-                yield return NarrativeTime.Wait(0.56f);
-            }
-
-            if (activeSavedIntensities != null)
-            {
-                RestoreLightIntensities(activeSavedIntensities);
-                activeSavedIntensities = null;
-            }
-            SetOwnedCorridorSputterSuppressed(false);
-            SetOwnedHudEventHidden(false);
-
-            if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(reactionSubtitle))
-            {
-                InteractionSystem.Instance.ShowSubtitle(reactionSubtitle, subtitleDuration);
-            }
-
-            yield return NarrativeTime.Wait(0.16f);
-
-            if (player != null && scriptCameraLook)
-            {
-                player.ResetPostureAndFovOffsets(snap: false);
-                if (!ObjectiveHUD.IsBlockingModalOpen)
+                else
                 {
-                    player.SetControlsEnabled(moveEnabled: true, lookEnabled: true, lockCursor: true);
+                    for (int i = 0; i < pairCount; i++)
+                    {
+                        GameObject normalObj = (normalObjectsToHide != null && i < normalObjectsToHide.Length) ? normalObjectsToHide[i] : null;
+                        GameObject alteredObj = (alteredObjectsToShow != null && i < alteredObjectsToShow.Length) ? alteredObjectsToShow[i] : null;
+                        Vector3 nPos = (normalBaseLocalPos != null && i < normalBaseLocalPos.Length) ? normalBaseLocalPos[i] : (normalObj != null ? normalObj.transform.localPosition : Vector3.zero);
+                        Quaternion nRot = (normalBaseLocalRot != null && i < normalBaseLocalRot.Length) ? normalBaseLocalRot[i] : (normalObj != null ? normalObj.transform.localRotation : Quaternion.identity);
+                        Vector3 aPos = (alteredBaseLocalPos != null && i < alteredBaseLocalPos.Length) ? alteredBaseLocalPos[i] : (alteredObj != null ? alteredObj.transform.localPosition : Vector3.zero);
+                        Quaternion aRot = (alteredBaseLocalRot != null && i < alteredBaseLocalRot.Length) ? alteredBaseLocalRot[i] : (alteredObj != null ? alteredObj.transform.localRotation : Quaternion.identity);
+
+                        float staggerDelay = i * 0.17f;
+                        Coroutine c = StartCoroutine(AnimateSingleFrameBreakRoutine(
+                            i, staggerDelay, normalObj, alteredObj, nPos, nRot, aPos, aRot, player));
+                        activeSubCoroutines.Add(c);
+                    }
+
+                    // Tremulação elétrica sutil sincronizada com a quebra dos quadros, sempre mantendo visibilidade
+                    yield return NarrativeTime.Wait(0.11f);
+                    SetFlickerMultiplier(0.86f, savedIntensities);
+                    yield return NarrativeTime.Wait(0.09f);
+                    SetFlickerMultiplier(0.36f, savedIntensities);
+                    yield return NarrativeTime.Wait(0.10f);
+                    SetFlickerMultiplier(0.92f, savedIntensities);
+                    yield return NarrativeTime.Wait(0.08f);
+                    RestoreLightIntensities(savedIntensities);
+                    activeSavedIntensities = null;
+
+                    // Aguarda o balanço amortecido das molduras terminar antes de encerrar a sequência
+                    yield return NarrativeTime.Wait(0.56f);
                 }
+
+                if (activeSavedIntensities != null)
+                {
+                    RestoreLightIntensities(activeSavedIntensities);
+                    activeSavedIntensities = null;
+                }
+                SetOwnedCorridorSputterSuppressed(false);
+                SetOwnedHudEventHidden(false);
+
+                if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(reactionSubtitle))
+                {
+                    InteractionSystem.Instance.ShowSubtitle(reactionSubtitle, subtitleDuration);
+                }
+
+                yield return NarrativeTime.Wait(0.16f);
+            }
+            finally
+            {
+                RestoreScriptedCameraLock();
+                activeSequenceCoroutine = null;
             }
 
-            activeSequenceCoroutine = null;
             if (notifyObjectiveCompletion)
             {
                 OnHallucinationCompleted?.Invoke(NormalizedId);
+            }
+        }
+
+        private void RestoreScriptedCameraLock()
+        {
+            if (!hasScriptCameraLock) return;
+
+            PlayerController p = activeScriptLockedPlayer;
+            hasScriptCameraLock = false;
+            activeScriptLockedPlayer = null;
+            if (p == null) return;
+
+            p.ResetPostureAndFovOffsets(snap: false);
+            if (!ObjectiveHUD.IsBlockingModalOpen)
+            {
+                p.SetControlsEnabled(moveEnabled: true, lookEnabled: true, lockCursor: true);
             }
         }
 
@@ -681,11 +712,8 @@ namespace Canal420.Events
             if (runtimeGlassShardMaterial != null)
                 return runtimeGlassShardMaterial;
 
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null)
-            {
-                shader = Shader.Find("Standard");
-            }
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit")
+                         ?? Shader.Find("Universal Render Pipeline/Simple Lit");
             if (shader == null)
                 return null;
             runtimeGlassShardMaterial = new Material(shader)
@@ -903,6 +931,7 @@ namespace Canal420.Events
                 StopCoroutine(activeSequenceCoroutine);
                 activeSequenceCoroutine = null;
             }
+            RestoreScriptedCameraLock();
             StopSubCoroutines();
             ClearSpawnedGlassDebris();
             RestoreInterruptedFlickerAndSputter();

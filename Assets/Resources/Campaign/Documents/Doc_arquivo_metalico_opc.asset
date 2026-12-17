@@ -1,0 +1,25 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 614bff164b4cb46b99603390dfb1ec07, type: 3}
+  m_Name: Doc_arquivo_metalico_opc
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.DocumentDefinitionSO
+  documentId: arquivo_metalico_opc
+  title: "JORNAL DA BAIXADA \u2014 11/09/1994"
+  body: "Edi\xE7\xE3o de 11/09/1994: ocorr\xEAncia em 10/09 na Rua das Ac\xE1cias,
+    420, Santos/SP."
+  style: 3
+  dayIndex: 3
+  clueId: arquivo_metalico_opc
+  clueTitle: Jornal da Baixada (11/09/1994)
+  clueDetail: "Mat\xE9ria sobre o s\xE1bado, 10 de setembro, \xE0s 22h30: quarto
+    infantil trancado pelo lado de fora."
+  isOptionalLore: 1

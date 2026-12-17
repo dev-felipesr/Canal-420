@@ -96,6 +96,7 @@ Shader "Canal420/PlanarMirror"
             Cull Back
 
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex DepthVert
             #pragma fragment DepthFrag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -117,9 +118,9 @@ Shader "Canal420/PlanarMirror"
                 return OUT;
             }
 
-            half4 DepthFrag(DepthVaryings IN) : SV_Target
+            half DepthFrag(DepthVaryings IN) : SV_TARGET
             {
-                return 0;
+                return IN.positionCS.z;
             }
             ENDHLSL
         }
@@ -132,9 +133,13 @@ Shader "Canal420/PlanarMirror"
             Cull Back
 
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex DepthNormVert
             #pragma fragment DepthNormFrag
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             struct DepthNormAttributes
             {
@@ -145,21 +150,38 @@ Shader "Canal420/PlanarMirror"
             struct DepthNormVaryings
             {
                 float4 positionCS : SV_POSITION;
-                float3 normalWS   : TEXCOORD0;
+                half3 normalWS    : TEXCOORD0;
             };
 
             DepthNormVaryings DepthNormVert(DepthNormAttributes IN)
             {
                 DepthNormVaryings OUT;
                 OUT.positionCS = TransformObjectToHClip(IN.positionOS.xyz);
-                OUT.normalWS = NormalizeNormalPerVertex(TransformObjectToWorldNormal(IN.normalOS));
+                OUT.normalWS = half3(NormalizeNormalPerVertex(TransformObjectToWorldNormal(IN.normalOS)));
                 return OUT;
             }
 
-            half4 DepthNormFrag(DepthNormVaryings IN) : SV_Target
+            void DepthNormFrag(
+                DepthNormVaryings IN
+                , out half4 outNormalWS : SV_Target0
+            #ifdef _WRITE_RENDERING_LAYERS
+                , out uint outRenderingLayers : SV_Target1
+            #endif
+            )
             {
-                float3 n = normalize(IN.normalWS);
-                return half4(PackNormalOctRectEncode(TransformWorldToViewDir(n, true)), 0.0, 0.0);
+                #if defined(_GBUFFER_NORMALS_OCT)
+                    float3 normalWS = normalize(IN.normalWS);
+                    float2 octNormalWS = PackNormalOctQuadEncode(normalWS);
+                    float2 remappedOctNormalWS = saturate(octNormalWS * 0.5 + 0.5);
+                    half3 packedNormalWS = PackFloat2To888(remappedOctNormalWS);
+                    outNormalWS = half4(packedNormalWS, 0.0);
+                #else
+                    outNormalWS = half4(NormalizeNormalPerPixel(IN.normalWS), 0.0);
+                #endif
+
+                #ifdef _WRITE_RENDERING_LAYERS
+                    outRenderingLayers = EncodeMeshRenderingLayer();
+                #endif
             }
             ENDHLSL
         }

@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 614bff164b4cb46b99603390dfb1ec07, type: 3}
+  m_Name: Doc_agenda_margaret_dia3_opc
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.DocumentDefinitionSO
+  documentId: agenda_margaret_dia3_opc
+  title: "AGENDA DE MARGARET \u2014 10/09"
+  body: "Folha de S\xE1bado, 10 de Setembro."
+  style: 0
+  dayIndex: 3
+  clueId: agenda_margaret_dia3_opc
+  clueTitle: Agenda de Margaret (10/09)
+  clueDetail: "Anota\xE7\xE3o de S\xE1bado, 10 de Setembro. A data 10/09 retorna
+    em cada canto da casa."
+  isOptionalLore: 1

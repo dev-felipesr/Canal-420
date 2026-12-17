@@ -8,8 +8,8 @@
 
 > [!IMPORTANT]
 > **Strict Architectural Separation:**
-> - **Part I (Sections 1–9)** documents **only the verified current architecture implemented in source at commit `5c74d55`**. Every class, count, invariant, and defect is verified against C# files, Unity assets, and isolated batchmode telemetry.
-> - **Part II (Section 10)** documents the **proposed Stage 2 target architecture** (modular extractions, `.asmdef` split, 12-day data-driven scaling, JSON persistence, and folder reorganization). **None of Part II is implemented yet.**
+> - **Part I (Sections 1–9)** documents **only the verified baseline architecture implemented in source at commit `5c74d55`** (with Stage 2 `B2-01` & `B2-02` implementation status explicitly annotated in Section 10). Every baseline class, count, invariant, and defect is verified against C# files, Unity assets, and isolated batchmode telemetry.
+> - **Part II (Section 10)** documents the **Stage 2 target architecture** (modular extractions, `.asmdef` split, 12-day data-driven scaling, JSON persistence, accessibility/input/localization, and folder reorganization). **Implemented through Phase 2 (`B2-01`..`B2-05`):** `InteriorLightingController` (`2,172` LOC, cached `RoomLightRole`/`SecondaryLightRole` lookup), `ModalCoordinator` (`355` LOC stack service), `Day3ConditionController` (`519` LOC), `DayTransitionOverlay` (`797` LOC, zero `UnityEngine.UI` left in `DayManager.cs`), `DayEnvironmentalLoreAndSaveBridge`, `SettingsStore` + `RuntimeBootstrap` + `PlayerController.Instance` + `SubsystemRegistration` resets, reducing `DayManager.cs` `6,659 -> 3,926` LOC; the **4-assembly `.asmdef` layout** (`Canal420.Runtime`, `Canal420.Editor`, `Canal420.Tests.EditMode`, `Canal420.Tests.PlayMode`) with `AssemblyInfo.cs`/`EditorAssemblyInfo.cs` (`BindingFlags.NonPublic` `149 -> 9`), 6-domain EditMode fixtures (**45** `[Test]`), and native `-testPlatform PlayMode` (**12** `[UnityTest]`); atomic JSON `SaveStorageService` + 5-SO 12-day campaign schema (`CampaignCatalogSO` + `CampaignSkuRules` `CANAL420_DEMO`); and **Phase 2 Accessibility/Input/Localization (`B2-05`)**: `InputFacade` (`Assets/InputSystem_Actions.inputactions` + interactive rebinding/reset), `LocalizationService` (`pt-BR`/`en-US` JSON preserving PT-BR 3D art & `roteiro_completo_canal_420.md`), `Reduced Flashing` strobe clamps, 4 grouped `AudioBus` sliders, and Hold/Toggle verbs. Physical `Assets/_Project/` folder moves remain deferred per `PDR-P08`.
 
 ---
 
@@ -263,14 +263,17 @@ Instead of splitting `DayManager` into `partial` files (which keeps coupling int
 
 ```mermaid
 flowchart LR
-    DM["DayManager\n(Lean Orchestrator < 1,800 LOC)\nDay lifecycle & event dispatch"]
-    LIGHT["InteriorLightingController\n(~1,830 LOC extracted)\nRoom lights, emissives, RoomBounds,\nshadow/brightness, probe refresh queue"]
-    MODAL["ModalCoordinator\n(Plain C# stack service)\nPush/Pop tokens, atomic control,\ncursor, timeScale & audio restore"]
-    COND["Day3ConditionController\n(~398 LOC extracted)\nChemical state, vertigo, crash"]
-    TRANS["DayTransitionOverlay\n(~450 LOC extracted)\nFade, day cards, KENOMA logo, gaze pill"]
-    RULES["DayProgressionRules\n(Pure static C# — expanded)\nDeterministic day/gate rules"]
-    DATA["CampaignCatalogSO +\nDayDefinitionSO[1..12]\n(ScriptableObjects)"]
-    SAVE["SaveSystem\n(Atomic JSON SaveSlotData)\nDay + Journal + Clues + Flags"]
+    DM["DayManager\n(3,926 LOC post-B2-04; 0 UnityEngine.UI)\nDay lifecycle & event dispatch"]
+    LIGHT["InteriorLightingController\n(2,172 LOC extracted in B2-01)\nRoom lights, emissives, RoomBounds,\ncached RoomLightRole, probe refresh queue"]
+    MODAL["ModalCoordinator\n(355 LOC stack service in B2-01)\nPush/Pop tokens, atomic control,\ncursor, timeScale & audio restore"]
+    COND["Day3ConditionController\n(519 LOC extracted in B2-02)\nChemical state, vertigo, crash"]
+    TRANS["DayTransitionOverlay\n(797 LOC extracted in B2-02)\nFade, day cards, KENOMA logo, gaze pill"]
+    BOOT["RuntimeBootstrap + SettingsStore\n(B2-02)\nDeterministic AfterSceneLoad + 16 keys"]
+    RULES["DayProgressionRules\n(Pure static C#)\nDeterministic day/gate rules"]
+    DATA["CampaignCatalogSO + 4 SOs\n(Implemented B2-04; Days 1-4 assets)\n+ CampaignSkuRules (CANAL420_DEMO)"]
+    SAVE["SaveStorageService (B2-04)\n(Atomic JSON SaveSlotData + .bak)\nDay + Journal + Clues + Flags"]
+    INPUT["InputFacade (B2-05)\n(InputSystem_Actions + Rebinds)"]
+    LOC["LocalizationService (B2-05)\n(pt-BR / en-US JSON)"]
 
     DM --> LIGHT
     DM --> MODAL
@@ -279,24 +282,31 @@ flowchart LR
     DM --> RULES
     DM --> DATA
     DM --> SAVE
+    DM --> INPUT
+    DM --> LOC
 ```
 
 - **Explicitly Rejected Candidates (Solo-Dev Pragmatism):** `GameStateManager` (redundant over `MainMenuUI` + `DayManager`), generic `CinematicController` (replace with small `CameraControlLease` token inside `PlayerController`), merging `PsychologicalHorrorDirector` into a `NarrativeDirector` God Object.
-- **Serialization Safety Rule:** Moving any of `DayManager`'s 53 `[SerializeField]` refs onto `InteriorLightingController` requires updating `Canal420GreyboxBuilder.cs` and rebuilding `SampleScene.unity` in the same commit.
+- **Serialization Safety Rule (`B2-01`, `B2-02`, `B2-04` & `B2-05` Complete):** Moving `DayManager`'s interior lighting/probe/emissive refs onto `InteriorLightingController` (`B2-01`), `Day3ConditionController` + `DayTransitionOverlay` (`studioLogoTexture`) + `InventoryInspectorUI` (`7` `serializedPreviewTargets`) (`B2-02`), `DayManager.campaignCatalog` (`CampaignCatalog_Main.asset`) (`B2-04`, alongside `DayEnvironmentalLoreAndSaveBridge` keeping `DayManager` at `3,926` LOC), and `DayManager.inputActions` (`Assets/InputSystem_Actions.inputactions`, `B2-05`) was completed alongside `Canal420GreyboxBuilder.cs` + `Canal420SceneValidator.cs` updates and isolated-rehearsal-verified `SampleScene.unity` rebuilds (`0` lost bindings, `0` duplicates). Any future serialized moves follow the same atomic rebuild rule.
+- **Persistence, 12-Day Campaign & Accessibility/Input/Localization (`B2-04`–`B2-05` Complete):**
+  - `Assets/Scripts/Core/Persistence/{SaveSlotData,SaveStorageService}.cs`: Atomic `.tmp` write + flush + `File.Replace` to `Application.persistentDataPath/saves/slot_0.json` + `.bak` corruption fallback, one-time legacy `Canal420_SavedDay` migration from `PreferenceStore`, test-root isolation (`OverrideSaveRootForTests` + `SessionState` + `SubsystemRegistration`), and full `[J]` Journal + `completedFlags` + `carryOverItemIds` hydration on `MainMenuUI.Continue` (`QA-SYS-04`).
+  - `Assets/Scripts/Core/Campaign/{CampaignCatalogSO,DayDefinitionSO,DocumentDefinitionSO,ItemDefinitionSO,LightingMoodPresetSO}.cs`: Lean 5-`ScriptableObject` schema with Days 1–4 generated under `Assets/Resources/Campaign/` via `Canal420CampaignAssetGenerator` and `CampaignSkuRules` (`CANAL420_DEMO` `4`-day cap vs `12`-day full campaign ceiling).
+  - `Assets/Scripts/Core/InputFacade.cs` + `Assets/InputSystem_Actions.inputactions`: Action-based New Input System wrapper for all 12 gameplay/UI verbs (`Move`, `Look`, `Interact`, `Crouch`, `Sprint`, `Zoom`, `Flashlight`, `FocusFlashlight`, `ObjectiveHUD`, `Journal`, `Inventory`, `Pause`) with interactive rebinding, persisted overrides via `SettingsStore`, Reset-to-Defaults, and per-verb Hold/Toggle modes.
+  - `Assets/Scripts/Core/LocalizationService.cs` + `Assets/Resources/Localization/{pt-BR,en-US}.json`: Key-based UI/prompt/document/menu localization (`pt-BR` verbatim with `roteiro_completo_canal_420.md` per `ADR-007`; 3D Santos textures untouched PT-BR per `ADR-006`) + `MainMenuUI` Photosensitivity Notice, `Reduced Flashing` strobe/flicker clamping, and 4 grouped `AudioBus` sliders.
 
-### 10.2 Recommended 4-Assembly (4 `.asmdef`) Split (Low Risk, Immediately Feasible)
-Fine-grained per-namespace `.asmdef` (8 runtime assemblies) is **blocked** by `ARCH-001` and unnecessary at solo-indie scale. Target the clean 4-file `.asmdef` layout instead:
-1. `Assets/_Project/Scripts/Runtime/Canal420.Runtime.asmdef` — References `Unity.InputSystem`, `Unity.RenderPipelines.Universal.Runtime`, `Unity.RenderPipelines.Core.Runtime`, `UnityEngine.UI`; exposes `[assembly: InternalsVisibleTo("Canal420.Tests.EditMode")]`.
-2. `Assets/_Project/Scripts/Editor/Canal420.Editor.asmdef` (`includePlatforms: ["Editor"]`) — References `Canal420.Runtime`, URP Editor/Runtime, InputSystem, UGUI.
-3. `Assets/_Project/Tests/EditMode/Canal420.Tests.EditMode.asmdef` (`Editor`, `UNITY_INCLUDE_TESTS`, `nunit.framework.dll`) — Houses `Canal420LightingTests` + pure-C# characterization unit tests (`DayProgressionRules`, `ModalCoordinator`).
-4. `Assets/_Project/Tests/PlayMode/Canal420.Tests.PlayMode.asmdef` (All platforms, `UNITY_INCLUDE_TESTS`, `nunit.framework.dll`) — Relocates `Canal420PlayModeTests` so `-testPlatform PlayMode` executes genuinely (`QA-006`).
+### 10.2 4-Assembly (4 `.asmdef`) Split (**Implemented In Place in `B2-03`**, `PDR-P08` Physical Moves Deferred)
+Fine-grained per-namespace `.asmdef` (8 runtime assemblies) is unnecessary at solo-indie scale. The 4 `.asmdef` layout is now **active in place under `Assets/Scripts/` and `Assets/Tests/`** (keeping `Assets/_Project/` folder moves deferred per `PDR-P08`):
+1. `Assets/Scripts/Canal420.Runtime.asmdef` (`Canal420.Runtime`) — References `Unity.InputSystem`, `Unity.RenderPipelines.Universal.Runtime`, `Unity.RenderPipelines.Core.Runtime`, `UnityEngine.UI`; `Assets/Scripts/Core/AssemblyInfo.cs` exposes `InternalsVisibleTo` for `Canal420.Editor`, `Canal420.Tests.EditMode`, and `Canal420.Tests.PlayMode`.
+2. `Assets/Scripts/Editor/Canal420.Editor.asmdef` (`Canal420.Editor`, `includePlatforms: ["Editor"]`) — References `Canal420.Runtime`, URP Editor/Runtime, InputSystem, UGUI; `EditorAssemblyInfo.cs` exposes `InternalsVisibleTo("Canal420.Tests.EditMode")`.
+3. `Assets/Tests/EditMode/Canal420.Tests.EditMode.asmdef` (`Canal420.Tests.EditMode`, `Editor`, `UNITY_INCLUDE_TESTS`, `nunit.framework.dll`) — Houses the 6 domain EditMode fixtures (`LightingInvariantTests`, `GeometryAnchorTests`, `ShaderBatchingTests`, `AudioInvariantTests`, `UIModalInvariantTests`, `NarrativeProgressionTests`), `Canal420TestHelpers`, and the thin `Canal420LightingTests` runner (`45` `[Test]` total).
+4. `Assets/Tests/PlayMode/Canal420.Tests.PlayMode.asmdef` (`Canal420.Tests.PlayMode`, All platforms, `UNITY_INCLUDE_TESTS`, `nunit.framework.dll`) — Houses `Canal420PlayModeTests` (`12` `[UnityTest]` cases migrated to `SceneManager.LoadSceneAsync`, executing natively under `-testPlatform PlayMode`).
 
-*(Scene serialization impact: **Zero loss** — `SampleScene.unity` contains 0 `m_TargetAssemblyTypeName` and 0 `[SerializeReference]` entries; MonoBehaviours deserialize by `.cs.meta` GUID. Requires regenerating `Canal 420.slnx` and updating `dotnet build` commands.)*
+*(Scene serialization impact: **Zero loss** — `.meta` GUIDs for relocated test files preserved via `AssetDatabase.MoveAsset` and `SampleScene.unity` was verified with `0` missing scripts across all 4 assemblies. Serialized build command: `dotnet build Canal420.Runtime.csproj && dotnet build Canal420.Editor.csproj && dotnet build Canal420.Tests.EditMode.csproj && dotnet build Canal420.Tests.PlayMode.csproj`.)*
 
 ### 10.3 Data-Driven 12-Day Campaign & Atomic JSON Save Architecture
 - **5 `ScriptableObject` Data Schemas (`Assets/_Project/Data/`):** `CampaignCatalogSO` (ordered days `1..12` + `CANAL420_DEMO` cap), `DayDefinitionSO` (spawn, psychological/chemical mood, `LightingMoodPresetSO`, audio mood, objectives, unlock rules, door/container/clock states, horror schedule, and **`GameObject dayPropsPrefab`** instantiated/destroyed per day so `SampleScene.unity` stays flat at ~5,500 GOs instead of bloating to >15,000 GOs!), `DocumentDefinitionSO` (localization keys), `ItemDefinitionSO` (direct `inspectPreviewPrefab`, eliminating `Resources.FindObjectsOfTypeAll<Transform>()`), and `LightingMoodPresetSO`.
 - **Atomic JSON `SaveSlotData` (`Application.persistentDataPath/saves/slot_0.json`):** Persists `schemaVersion`, `currentDayIndex`, `completedFlags`, `discoveredDocumentIds`, `discoveredClueIds`, and `carryOverItemIds` via `.tmp` write + atomic replace — enabling full `[J]` Journal continuity across `Continue`, 12-day scaling, and Steam Auto-Cloud compatibility.
 
 ### 10.4 Target Folder Layout & Graybox Persistence Prerequisites
-- **Batch 0 Prerequisite (`HYGIENE-006`):** Before relocating any asset into `Assets/_Project/`, centralize hardcoded path sites across all **`11` scripts** (`141` unique per-asset triples / `162` total non-comment sites across `9` Editor + `2` Runtime scripts — reconciled in [RESTRUCTURING_PLAN.md](Docs/Production/RESTRUCTURING_PLAN.md) §3.1) into a Runtime-visible **`Assets/Scripts/Core/Canal420AssetPaths.cs`** (`#if UNITY_EDITOR` around `"Assets/..."` constants so `Canal420AudioManager.cs` and `DayManager.cs` compile across `.asmdef` boundaries) and disarm `[InitializeOnLoad]` auto-rebuild (`GRAYBOX-001`). Defer folder moves (`Batches 1–7`) while any manifest discrepancy remains or while `PDR-P08` is unapproved.
+- **Batch 0 Prerequisite (`HYGIENE-006` — Implemented & Verified in `B1-02`, Batches 1–7 Deferred per `PDR-P08`):** Hardcoded path sites across all **`11` scripts** (`141` unique per-asset triples / `162` Stage 1.5 non-comment sites / `205` post-`B1-01` `"Assets/..."` sites across `9` Editor + `2` Runtime scripts — reconciled in [RESTRUCTURING_PLAN.md](Docs/Production/RESTRUCTURING_PLAN.md) §3.1) are now centralized into Runtime-visible **`Assets/Scripts/Core/Canal420AssetPaths.cs`** (`#if UNITY_EDITOR` around `"Assets/..."` constants so `Canal420AudioManager.cs` and `DayManager.cs` compile across `.asmdef` boundaries; `0` raw `"Assets/"` literals remain outside it), with `[InitializeOnLoad]` auto-rebuild disarmed (`B0-01`). Folder moves into `Assets/_Project/` (`Batches 1–7`) remain **explicitly deferred per `PDR-P08`** until explicit owner Go after room/asset passes stabilize.
 - **3-Phase Graybox Manual-Edit Persistence (`GRAYBOX-001`):** (1) Disarm automatic rebuild/auto-save + pre-rebuild diff detector & backup; (2) `stableId` + `Canal420SceneOverrides.asset` ScriptableObject override ledger + Capture Diff tool; (3) incremental Prefab/FBX graduation for hero/organic assets while retaining procedural architecture.

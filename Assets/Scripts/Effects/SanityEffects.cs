@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using Canal420.Core;
 using Canal420.Player;
 
 namespace Canal420.Effects
@@ -142,18 +143,55 @@ namespace Canal420.Effects
         private float lastSubliminalFlashTime = -10f;
         private PlayerController cachedPlayer;
 
+        internal Volume GlobalVolumeRef => globalVolume;
+        internal LensDistortion LensDistortionRef => lensDistortion;
+        internal float BurnoutShadowLiftRef => burnoutShadowLift;
+        internal float DepressantShadowLiftRef => depressantShadowLift;
+        internal float HallucinogenShadowLiftRef => hallucinogenShadowLift;
+        internal float PreludeShadowLiftRef => preludeShadowLift;
+        internal Color BurnoutColorFilterRef => burnoutColorFilter;
+        internal Color DepressantColorFilterRef => depressantColorFilter;
+        internal Color HallucinogenColorFilterRef => hallucinogenColorFilter;
+        internal Color PreludeColorFilterRef => preludeColorFilter;
+        internal float BurnoutContrastRef => burnoutContrast;
+        internal float HallucinogenContrastRef => hallucinogenContrast;
+        internal float HallucinogenExposureRef => hallucinogenExposure;
+        internal float BurnoutExposureRef => burnoutExposure;
+        internal float BurnoutFilmGrainRef => burnoutFilmGrain;
+        internal float UserBrightnessNormalizedRef => userBrightnessNormalized;
+        internal float UserExposureOffsetEVRef => userExposureOffsetEV;
+        internal bool BrightShadowsEnabledRef => brightShadowsEnabled;
+        internal float CurrentProximityDreadForTests { get => currentProximityDread; set => currentProximityDread = value; }
+        internal float SpikeWeightForTests { get => spikeWeight; set => spikeWeight = value; }
+        internal void ApplyEffectsToVolumeForTests() => ApplyEffectsToVolume();
+
         private float waveTime;
         private bool volumeDirty = true;
+        private bool staticGradingDirty = true;
+        private bool lastFrameHadStaticMod = false;
+        private bool lastSentHorrorCameraActive = false;
+        private float lastSentPanicWeight = -1f;
 
         public PsychologicalState CurrentState => currentState;
         public float CurrentProximityDread => currentProximityDread;
         public float CurrentChemicalRebound01 => chemicalRebound01;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+        }
+
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(this);
+                return;
+            }
             Instance = this;
             HorrorScreenOverlay.EnsureExists();
-            cachedPlayer = FindAnyObjectByType<PlayerController>();
+            cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
 
             if (globalVolume == null)
             {
@@ -169,8 +207,8 @@ namespace Canal420.Effects
 
             EnsureCameraPostProcessingEnabled();
             InitializeVolumeComponents();
-            SetUserBrightnessNormalized(PlayerPrefs.GetFloat("Canal420_Brightness", 0.50f), applyImmediately: false);
-            SetBrightShadowsEnabled(PlayerPrefs.GetInt("Canal420_BrightShadows", 0) == 1, applyImmediately: false);
+            SetUserBrightnessNormalized(SettingsStore.GetBrightness(), applyImmediately: false);
+            SetBrightShadowsEnabled(SettingsStore.GetBrightShadows(), applyImmediately: false);
             ApplyTargetParametersImmediate(currentState);
         }
 
@@ -428,7 +466,23 @@ namespace Canal420.Effects
                 currentTint = targetTint;
             }
 
-            ApplyEffectsToVolume();
+            bool needStaticPass = staticGradingDirty
+                || volumeDirty
+                || !transitionSettled
+                || spikeWeight > 0f
+                || currentProximityDread > 0.0005f
+                || Mathf.Abs(currentProximityDread - targetProximityDread) > 0.0005f
+                || stimulantStabilization01 > 0.0005f
+                || chemicalRebound01 > 0.0005f
+                || lastFrameHadStaticMod;
+
+            ApplyEffectsToVolume(applyStaticGrading: needStaticPass);
+            staticGradingDirty = false;
+            lastFrameHadStaticMod = spikeWeight > 0f
+                || currentProximityDread > 0.0005f
+                || Mathf.Abs(currentProximityDread - targetProximityDread) > 0.0005f
+                || stimulantStabilization01 > 0.0005f
+                || chemicalRebound01 > 0.0005f;
 
             volumeDirty = !transitionSettled
                 || spikeWeight > 0f
@@ -440,8 +494,12 @@ namespace Canal420.Effects
                 || hallucinogenBlend > 0.0005f;
         }
 
-        private void ApplyEffectsToVolume()
+        private void ApplyEffectsToVolume(bool applyStaticGrading = true)
         {
+            if (applyStaticGrading)
+            {
+                staticGradingDirty = false;
+            }
             float sinChromatic01 = (Mathf.Sin(waveTime * chromaticWaveFrequency) + 1f) * 0.5f;
             float waveChromatic = Mathf.Lerp(chromaticMinMax.x, chromaticMinMax.y, sinChromatic01);
 
@@ -494,6 +552,41 @@ namespace Canal420.Effects
                 lensDistortion.scale.Override(safeScale);
             }
 
+            if (applyStaticGrading)
+            {
+                ApplyStaticGradingOverrides(stabCalm, reb, rebPulse);
+            }
+
+            if (cachedPlayer == null && !playerLookupAttempted)
+            {
+                playerLookupAttempted = true;
+                cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
+            }
+            if (cachedPlayer != null && (spikeWeight > 0f || lastSentHorrorCameraActive))
+            {
+                // Never warp FOV or tilt camera perspective just from walking in the corridor on any day.
+                // Only subtle transient spike impacts may momentarily nudge camera roll/FOV.
+                float spikeRoll = Mathf.Sin(waveTime * 10.5f) * (spikeWeight * 0.85f);
+                float totalRoll = Mathf.Clamp(spikeRoll, -1.6f, 1.6f);
+                float spikeFov = -(spikeWeight * 2.2f);
+                cachedPlayer.SetHorrorCameraInfluence(totalRoll, spikeFov);
+                lastSentHorrorCameraActive = spikeWeight > 0f;
+            }
+
+            if (HorrorScreenOverlay.Instance != null)
+            {
+                float reboundEdge = reb * (0.30f + 0.38f * rebPulse);
+                float panicWeight = Mathf.Clamp01(currentProximityDread * 0.90f + spikeWeight * 0.52f + reboundEdge);
+                if (lastSentPanicWeight < 0f || Mathf.Abs(lastSentPanicWeight - panicWeight) > 0.001f)
+                {
+                    lastSentPanicWeight = panicWeight;
+                    HorrorScreenOverlay.Instance.SetPanicWeight(panicWeight);
+                }
+            }
+        }
+
+        private void ApplyStaticGradingOverrides(float stabCalm, float reb, float rebPulse)
+        {
             if (vignette != null)
             {
                 float brightnessVigRelief = Mathf.Max(0f, userBrightnessNormalized - 0.5f) * 0.24f;
@@ -521,20 +614,13 @@ namespace Canal420.Effects
                 float safeLift = Mathf.Clamp(currentShadowLift + brightnessLiftRelief + brightShadowLift + (spikeWeight * 0.0008f), 0.0008f, maxLift);
                 liftGammaGain.lift.Override(new Vector4(1f, 1f, 1f, safeLift));
                 liftGammaGain.gamma.Override(new Vector4(1f, 1f, 1f, -0.004f * spikeWeight));
-                liftGammaGain.gain.Override(new Vector4(1f, 1f, 1f, 0f));
             }
 
             if (shadowsMidtonesHighlights != null)
             {
-                shadowsMidtonesHighlights.shadowsStart.Override(0f);
-                shadowsMidtonesHighlights.shadowsEnd.Override(0.26f);
-                shadowsMidtonesHighlights.highlightsStart.Override(0.55f);
-                shadowsMidtonesHighlights.highlightsEnd.Override(1f);
                 shadowsMidtonesHighlights.shadows.Override(brightShadowsEnabled
                     ? new Vector4(1f, 1f, 1f, 0.30f)
                     : new Vector4(1f, 1f, 1f, 0f));
-                shadowsMidtonesHighlights.midtones.Override(new Vector4(1f, 1f, 1f, 0f));
-                shadowsMidtonesHighlights.highlights.Override(new Vector4(1f, 1f, 1f, 0f));
             }
 
             if (bloom != null)
@@ -557,9 +643,6 @@ namespace Canal420.Effects
                     currentMotionBlur + (reb * (0.20f + 0.16f * rebPulse)) + (spikeWeight * 0.18f) - (stabCalm * 0.08f),
                     0f, 0.40f);
                 motionBlur.active = finalMotionBlur > 0.005f;
-                motionBlur.mode.Override(MotionBlurMode.CameraOnly);
-                motionBlur.quality.Override(MotionBlurQuality.Medium);
-                motionBlur.clamp.Override(0.045f);
                 motionBlur.intensity.Override(finalMotionBlur);
             }
 
@@ -579,27 +662,6 @@ namespace Canal420.Effects
                 whiteBalance.active = true;
                 whiteBalance.temperature.Override(Mathf.Clamp(currentTemperature, -25f, 25f));
                 whiteBalance.tint.Override(Mathf.Clamp(currentTint + (spikeWeight * 9.0f), -20f, 20f));
-            }
-
-            if (cachedPlayer == null && !playerLookupAttempted)
-            {
-                playerLookupAttempted = true;
-                cachedPlayer = FindAnyObjectByType<PlayerController>();
-            }
-            if (cachedPlayer != null)
-            {
-                // Never warp FOV or tilt camera perspective just from walking in the corridor on any day.
-                // Only subtle transient spike impacts may momentarily nudge camera roll/FOV.
-                float spikeRoll = Mathf.Sin(waveTime * 10.5f) * (spikeWeight * 0.85f);
-                float totalRoll = Mathf.Clamp(spikeRoll, -1.6f, 1.6f);
-                float spikeFov = -(spikeWeight * 2.2f);
-                cachedPlayer.SetHorrorCameraInfluence(totalRoll, spikeFov);
-            }
-
-            if (HorrorScreenOverlay.Instance != null)
-            {
-                float reboundEdge = reb * (0.30f + 0.38f * rebPulse);
-                HorrorScreenOverlay.Instance.SetPanicWeight(Mathf.Clamp01(currentProximityDread * 0.90f + spikeWeight * 0.52f + reboundEdge));
             }
         }
 
@@ -886,6 +948,7 @@ namespace Canal420.Effects
             else
             {
                 volumeDirty = true;
+                staticGradingDirty = true;
             }
         }
 
@@ -899,6 +962,7 @@ namespace Canal420.Effects
             else
             {
                 volumeDirty = true;
+                staticGradingDirty = true;
             }
         }
 

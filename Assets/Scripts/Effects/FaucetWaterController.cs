@@ -11,6 +11,8 @@ namespace Canal420.Effects
         [SerializeField] private float basinFloorY = 0.774f;
         [SerializeField] private float streamForwardZOffset = -0.028f;
         [SerializeField] private float runDuration = 2.15f;
+        [SerializeField] private Shader particleUnlitShader;
+        [SerializeField] private Shader waterLitShader;
 
         private const float JetDropDuration = 0.11f;
         private const float TailDropDuration = 0.16f;
@@ -61,14 +63,24 @@ namespace Canal420.Effects
             Transform coldHandle,
             float sinkBasinFloorY = 0.774f,
             float forwardArcZ = -0.028f,
-            float duration = 2.15f)
+            float duration = 2.15f,
+            Shader partShader = null,
+            Shader litShader = null)
         {
             nozzleOrigin = nozzle;
             coldHandleTransform = coldHandle;
             basinFloorY = sinkBasinFloorY;
             streamForwardZOffset = forwardArcZ;
             runDuration = Mathf.Max(0.8f, duration);
+            if (partShader != null) particleUnlitShader = partShader;
+            if (litShader != null) waterLitShader = litShader;
             CacheHandleRestPose();
+        }
+
+        public void ConfigureParticleShader(Shader partShader, Shader litShader = null)
+        {
+            if (partShader != null) particleUnlitShader = partShader;
+            if (litShader != null) waterLitShader = litShader;
         }
 
         private void Awake()
@@ -370,7 +382,7 @@ namespace Canal420.Effects
             streamRenderer = streamObject.AddComponent<MeshRenderer>();
             streamRenderer.shadowCastingMode = ShadowCastingMode.Off;
             streamRenderer.receiveShadows = false;
-            streamMaterial = CreateWaterLitMaterial("M_Faucet_Stream", streamTexture, smoothness: 0.94f);
+            streamMaterial = CreateWaterLitMaterial("M_Faucet_Stream", streamTexture, smoothness: 0.94f, waterLitShader);
             streamRenderer.sharedMaterial = streamMaterial;
 
             // 2. Basin puddle disc
@@ -400,11 +412,13 @@ namespace Canal420.Effects
             mr = q.GetComponent<MeshRenderer>();
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            mat = CreateWaterLitMaterial($"M_{name}", tex, smoothness: 0.90f);
+            mat = CreateWaterLitMaterial($"M_{name}", tex, smoothness: 0.90f, waterLitShader);
             mr.sharedMaterial = mat;
             q.SetActive(false);
             return q;
         }
+
+        internal void BuildSplashParticleSystemForTests() => BuildSplashParticleSystem();
 
         private void BuildSplashParticleSystem()
         {
@@ -445,8 +459,9 @@ namespace Canal420.Effects
             psRen.shadowCastingMode = ShadowCastingMode.Off;
             psRen.receiveShadows = false;
 
-            Shader particleShader = Shader.Find("Sprites/Default")
+            Shader particleShader = particleUnlitShader
                                  ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                                 ?? Shader.Find("Sprites/Default")
                                  ?? Shader.Find("Universal Render Pipeline/Unlit");
             if (particleShader != null)
             {
@@ -456,9 +471,10 @@ namespace Canal420.Effects
             }
         }
 
-        private static Material CreateWaterLitMaterial(string matName, Texture2D tex, float smoothness)
+        private static Material CreateWaterLitMaterial(string matName, Texture2D tex, float smoothness, Shader preferredShader = null)
         {
-            Shader sh = Shader.Find("Universal Render Pipeline/Lit")
+            Shader sh = preferredShader
+                     ?? Shader.Find("Universal Render Pipeline/Lit")
                      ?? Shader.Find("Sprites/Default");
             if (sh == null)
                 return null;
@@ -611,7 +627,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -643,7 +659,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -673,7 +689,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
 
@@ -701,7 +717,7 @@ namespace Canal420.Effects
             }
 
             tex.SetPixels32(px);
-            tex.Apply(false, false);
+            tex.Apply(false, true);
             return tex;
         }
     }

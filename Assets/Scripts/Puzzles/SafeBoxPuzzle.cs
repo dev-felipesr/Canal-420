@@ -20,6 +20,14 @@ namespace Canal420.Puzzles
         public static event Action OnSafeNoPowerExamined;
         public static event Action OnSafeUnlockedGlobal;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            activeOpenSafe = null;
+            OnSafeNoPowerExamined = null;
+            OnSafeUnlockedGlobal = null;
+        }
+
         [Header("Configuração da Senha e Energia")]
         [SerializeField] private string correctCode = "1009";
         [SerializeField] private bool isRevealed = false;
@@ -67,14 +75,14 @@ namespace Canal420.Puzzles
         private float keypadOpenUnscaledTime = 0f;
 
         private PlayerController activePlayer;
-        private bool savedCanMove;
-        private bool savedCanLook;
-        private bool savedCursorLocked;
         private GameObject keypadCanvasRoot;
         private CanvasGroup keypadCanvasGroup;
         private RectTransform keypadBoxRect;
+        private Text keypadHeaderText;
         private Text displayCodeText;
         private Text statusHintText;
+        private Text clearButtonText;
+        private Text exitButtonText;
 
         private bool keypad3DCached = false;
         private readonly Transform[] keyTransforms3D = new Transform[12];
@@ -82,6 +90,15 @@ namespace Canal420.Puzzles
         private readonly float[] keyPressTimers3D = new float[12];
         private Renderer redStatusLedRenderer;
         private Renderer greenStatusLedRenderer;
+
+        internal string CorrectCodeRef => correctCode;
+        internal bool RequiresCircuitPowerRef => requiresCircuitPower;
+        internal Light DigitalVisorLightRef => digitalVisorLight;
+        internal bool IsKeypadOpenRef { get => isKeypadOpen; set => isKeypadOpen = value; }
+        internal GameObject KeypadCanvasRootRef => keypadCanvasRoot;
+        internal Button[] KeypadButtonsRef => keypadButtons;
+        internal void Refresh3DVisorGlowForTests() => Refresh3DVisorGlow();
+        internal void BuildKeypadUIIfNeededForTests() => BuildKeypadUIIfNeeded();
 
         private static SafeBoxPuzzle activeOpenSafe;
 
@@ -97,7 +114,14 @@ namespace Canal420.Puzzles
         public bool IsModalOpen => isKeypadOpen;
         public static bool IsAnyModalOpen => activeOpenSafe != null && activeOpenSafe.isKeypadOpen;
 
-        private bool HasCircuitPower => !requiresCircuitPower || InventoryState.HasItem(requiredPowerStateItemId);
+        private static readonly WaitForSeconds WaitValidateCodeDelay = new WaitForSeconds(0.28f);
+        private static readonly WaitForSeconds WaitCodeAcceptedDelay = new WaitForSeconds(0.42f);
+        private static readonly WaitForSeconds WaitCodeErrorResetDelay = new WaitForSeconds(0.75f);
+
+        private bool HasCircuitPower => !requiresCircuitPower ||
+            (requiredPowerStateItemId == InventoryState.Day3CorridorPowerItemId
+                ? InventoryState.HasDay3CorridorPower
+                : InventoryState.HasItem(requiredPowerStateItemId));
 
         public static void CloseAnyOpenKeypad()
         {
@@ -172,9 +196,14 @@ namespace Canal420.Puzzles
             if (isKeypadOpen)
             {
                 if (Application.isPlaying)
+                {
                     CloseKeypad(restoreControls: ObjectiveHUD.CanReturnToGameplay());
+                }
                 else
+                {
+                    ModalCoordinator.PopModal(ModalId.SafeKeypad, activePlayer, restoreControls: false);
                     ObjectiveHUD.IsBlockingModalOpen = false;
+                }
             }
             if (activeOpenSafe == this) activeOpenSafe = null;
             stage = SafeStage.LockedKeypad;
@@ -440,7 +469,7 @@ namespace Canal420.Puzzles
 
             activePlayer = interactor != null
                 ? interactor.GetComponent<PlayerController>()
-                : FindAnyObjectByType<PlayerController>();
+                : (PlayerController.Instance ?? FindAnyObjectByType<PlayerController>());
 
             OpenKeypad();
         }
@@ -451,18 +480,32 @@ namespace Canal420.Puzzles
             Refresh3DVisorGlow();
         }
 
-        private const string DefaultStatusHint = "0–9 Digitar  ·  Backspace Apagar  ·  ESC Voltar";
         private static readonly Color DisplayNormalColor = new Color(0.918f, 0.902f, 0.863f);
         private static readonly Color DisplayErrorColor = new Color(0.820f, 0.420f, 0.390f);
         private static readonly Color DisplayOpenColor = new Color(0.820f, 0.659f, 0.416f);
         private static readonly Color MutedHintColor = new Color(0.616f, 0.604f, 0.569f);
+
+        private static string GetDefaultStatusHint()
+        {
+            return LocalizationService.Get("safe.footer_default", "0–9 Digitar  ·  Backspace Apagar  ·  ESC Voltar");
+        }
+
+        private void RefreshLocalizedKeypadTexts()
+        {
+            if (keypadHeaderText != null)
+                keypadHeaderText.text = LocalizationService.Get("safe.header", "COFRE CR-90");
+            if (clearButtonText != null)
+                clearButtonText.text = LocalizationService.Get("safe.clear", "LIMPAR");
+            if (exitButtonText != null)
+                exitButtonText.text = LocalizationService.Get("safe.exit", "SAIR");
+        }
 
         private void ResetStatusHintToDefault()
         {
             if (statusHintText != null)
             {
                 statusHintText.color = MutedHintColor;
-                statusHintText.text = DefaultStatusHint;
+                statusHintText.text = GetDefaultStatusHint();
             }
         }
 
@@ -488,7 +531,7 @@ namespace Canal420.Puzzles
             currentInput = "";
             keypadOpenedFrame = Time.frameCount;
             keypadOpenUnscaledTime = Time.unscaledTime;
-            ObjectiveHUD.IsBlockingModalOpen = true;
+            ModalCoordinator.PushModal(ModalId.SafeKeypad, activePlayer);
             RefreshDisplayText(DisplayNormalColor);
             Refresh3DVisorGlow();
 
@@ -497,6 +540,7 @@ namespace Canal420.Puzzles
                 Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.MetalInspect, 0.70f);
             }
 
+            RefreshLocalizedKeypadTexts();
             ResetStatusHintToDefault();
 
             if (keypadCanvasRoot != null)
@@ -514,28 +558,17 @@ namespace Canal420.Puzzles
 
             if (activePlayer != null)
             {
-                savedCanMove = activePlayer.CanMove;
-                savedCanLook = activePlayer.CanLook;
-                savedCursorLocked = activePlayer.IsCursorLocked;
-                activePlayer.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: false);
                 if (framingCoroutine != null)
                 {
                     StopCoroutine(framingCoroutine);
                 }
                 framingCoroutine = StartCoroutine(activePlayer.SmoothLookAtRoutine(GetSafeLookTargetWorld(), 0.28f, targetFovDelta: -15f));
             }
-            else
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
         }
 
         public void CloseKeypad(bool restoreControls = true)
         {
             if (!isKeypadOpen) return;
-            if (restoreControls && isUnlocked && validateCoroutine != null)
-                return;
 
             if (validateCoroutine != null)
             {
@@ -556,18 +589,11 @@ namespace Canal420.Puzzles
             {
                 activeOpenSafe = null;
             }
-            ObjectiveHUD.IsBlockingModalOpen = false;
-            ObjectiveHUD.NotifyModalClosedThisFrame();
             Refresh3DVisorGlow();
 
             if (EventSystem.current != null)
             {
                 EventSystem.current.SetSelectedGameObject(null);
-            }
-
-            if (InteractionSystem.Instance != null)
-            {
-                InteractionSystem.Instance.SuppressInteractionBriefly(0.26f);
             }
 
             if (keypadCanvasRoot != null)
@@ -577,19 +603,18 @@ namespace Canal420.Puzzles
 
             if (restoreControls)
             {
-                if (activePlayer == null) activePlayer = FindAnyObjectByType<PlayerController>();
+                if (activePlayer == null) activePlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
                 if (activePlayer != null)
                 {
                     activePlayer.SetPostureAndFovOffset(0f, 0f, 0f, snapFov: false);
-                    activePlayer.SetControlsEnabled(savedCanMove && !activePlayer.IsRestrictedLook,
-                        savedCanLook, savedCursorLocked);
-                }
-                else
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    Cursor.visible = false;
                 }
             }
+
+            ModalCoordinator.PopModal(
+                ModalId.SafeKeypad,
+                activePlayer,
+                restoreControls: restoreControls,
+                suppressInteractionSeconds: 0.26f);
         }
 
         public void PressDigit(int digit)
@@ -607,7 +632,8 @@ namespace Canal420.Puzzles
 
             if (currentInput.Length == 0)
             {
-                ResetStatusHintToDefault();
+                RefreshLocalizedKeypadTexts();
+            ResetStatusHintToDefault();
             }
 
             currentInput += digit.ToString();
@@ -636,6 +662,7 @@ namespace Canal420.Puzzles
             }
 
             currentInput = "";
+            RefreshLocalizedKeypadTexts();
             ResetStatusHintToDefault();
             RefreshDisplayText(DisplayNormalColor);
         }
@@ -660,7 +687,7 @@ namespace Canal420.Puzzles
         {
             isValidating = true;
             string attempted = currentInput;
-            yield return new WaitForSeconds(0.28f);
+            yield return WaitValidateCodeDelay;
 
             if (attempted == correctCode.Trim())
             {
@@ -676,16 +703,16 @@ namespace Canal420.Puzzles
                 if (displayCodeText != null)
                 {
                     displayCodeText.color = DisplayOpenColor;
-                    displayCodeText.text = "A B E R T O";
+                    displayCodeText.text = LocalizationService.Get("safe.open_display", "A B E R T O");
                 }
 
                 if (statusHintText != null)
                 {
                     statusHintText.color = DisplayOpenColor;
-                    statusHintText.text = "Trava liberada.";
+                    statusHintText.text = LocalizationService.Get("safe.open_footer", "Trava liberada.");
                 }
 
-                yield return new WaitForSeconds(0.42f);
+                yield return WaitCodeAcceptedDelay;
 
                 validateCoroutine = null;
                 CloseKeypad(restoreControls: true);
@@ -708,7 +735,7 @@ namespace Canal420.Puzzles
                 if (displayCodeText != null)
                 {
                     displayCodeText.color = DisplayErrorColor;
-                    displayCodeText.text = "E R R O";
+                    displayCodeText.text = LocalizationService.Get("safe.error_display", "E R R O");
                 }
 
                 bool isYearAttempt = attempted == "1994" || attempted == "1995" || attempted == "1992";
@@ -726,16 +753,16 @@ namespace Canal420.Puzzles
                     if (isYearAttempt)
                     {
                         statusHintText.color = new Color(0.95f, 0.95f, 0.95f);
-                        statusHintText.text = "Não. De novo.";
+                        statusHintText.text = LocalizationService.Get("safe.year_error_footer", "Não. De novo.");
                     }
                     else
                     {
                         statusHintText.color = MutedHintColor;
-                        statusHintText.text = "Código incorreto.";
+                        statusHintText.text = LocalizationService.Get("safe.error_footer", "Código incorreto.");
                     }
                 }
 
-                yield return new WaitForSeconds(0.75f);
+                yield return WaitCodeErrorResetDelay;
 
                 errorLedFlashActive = false;
                 Refresh3DVisorGlow();
@@ -976,7 +1003,7 @@ namespace Canal420.Puzzles
             keypadBoxRect.anchoredPosition = new Vector2(-48f, 0f);
             keypadBoxRect.sizeDelta = new Vector2(432f, 576f);
 
-            CreateLabel(boxPanel.transform, font, "COFRE CR-90", RetroUIStyle.TypeLabel, FontStyle.Bold,
+            keypadHeaderText = CreateLabel(boxPanel.transform, font, LocalizationService.Get("safe.header", "COFRE CR-90"), RetroUIStyle.TypeLabel, FontStyle.Bold,
                 RetroUIStyle.MutedSlateText, new Vector2(0f, 240f), new Vector2(360f, 32f));
 
             GameObject screenObj = new GameObject("Digital_Screen");
@@ -1012,9 +1039,10 @@ namespace Canal420.Puzzles
                 keypadButtons[n - 1] = CreateKeypadButton(gridObj.transform, font, captured.ToString(), RetroUIStyle.ButtonIdleBg, () => PressDigit(captured));
             }
 
-            keypadButtons[9] = CreateKeypadButton(gridObj.transform, font, "LIMPAR", RetroUIStyle.ObsidianSubPanel, ClearDigits);
+            keypadButtons[9] = CreateKeypadButton(gridObj.transform, font, LocalizationService.Get("safe.clear", "LIMPAR"), RetroUIStyle.ObsidianSubPanel, ClearDigits);
+            clearButtonText = keypadButtons[9] != null ? keypadButtons[9].GetComponentInChildren<Text>() : null;
             keypadButtons[10] = CreateKeypadButton(gridObj.transform, font, "0", RetroUIStyle.ButtonIdleBg, () => PressDigit(0));
-            keypadButtons[11] = CreateKeypadButton(gridObj.transform, font, "SAIR", RetroUIStyle.ObsidianSubPanel, () =>
+            keypadButtons[11] = CreateKeypadButton(gridObj.transform, font, LocalizationService.Get("safe.exit", "SAIR"), RetroUIStyle.ObsidianSubPanel, () =>
             {
                 if (!isValidating)
                 {
@@ -1022,9 +1050,10 @@ namespace Canal420.Puzzles
                     CloseKeypad(true);
                 }
             });
+            exitButtonText = keypadButtons[11] != null ? keypadButtons[11].GetComponentInChildren<Text>() : null;
 
             statusHintText = CreateLabel(boxPanel.transform, font,
-                DefaultStatusHint,
+                GetDefaultStatusHint(),
                 RetroUIStyle.TypeCaption, FontStyle.Normal, MutedHintColor, new Vector2(0f, -248f), new Vector2(384f, 38f));
         }
 

@@ -27,9 +27,9 @@ namespace Canal420.EditorTools
             if (!Application.isPlaying)
             {
                 Scene cur = SceneManager.GetActiveScene();
-                if (!cur.IsValid() || !cur.isLoaded || !string.Equals(cur.path, "Assets/Scenes/SampleScene.unity", StringComparison.OrdinalIgnoreCase))
+                if (!cur.IsValid() || !cur.isLoaded || !string.Equals(cur.path, Canal420AssetPaths.SampleScenePath, StringComparison.OrdinalIgnoreCase))
                 {
-                    EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity", OpenSceneMode.Single);
+                    EditorSceneManager.OpenScene(Canal420AssetPaths.SampleScenePath, OpenSceneMode.Single);
                 }
             }
 
@@ -82,20 +82,21 @@ namespace Canal420.EditorTools
             }
             else
             {
-                if (casaBase.transform.Find("Greybox_Arquitetura_v53") == null)
+                string markerName = Canal420GreyboxBuilder.VersionMarkerName;
+                if (casaBase.transform.Find(markerName) == null)
                 {
-                    report.AppendLine("• [ERRO] Marcador 'Greybox_Arquitetura_v53' ausente sob Casa_Base!");
+                    report.AppendLine($"• [ERRO] Marcador '{markerName}' ausente sob Casa_Base!");
                     errorCount++;
                 }
                 else
                 {
-                    report.AppendLine("✓ Marcador Greybox_Arquitetura_v53 presente.");
+                    report.AppendLine($"✓ Marcador {markerName} presente.");
                 }
 
                 for (int i = 0; i < casaBase.transform.childCount; i++)
                 {
                     Transform ch = casaBase.transform.GetChild(i);
-                    if (ch != null && ch.name.StartsWith("Greybox_Arquitetura_", StringComparison.Ordinal) && ch.name != "Greybox_Arquitetura_v53")
+                    if (ch != null && ch.name.StartsWith("Greybox_Arquitetura_", StringComparison.Ordinal) && ch.name != markerName)
                     {
                         report.AppendLine($"• [ERRO] Marcador legado '{ch.name}' encontrado sob Casa_Base!");
                         errorCount++;
@@ -152,38 +153,100 @@ namespace Canal420.EditorTools
                 CheckSerializedField(dm, "spawnDia2Sofa", ref errorCount, report);
                 CheckSerializedField(dm, "spawnDia3", ref errorCount, report);
                 CheckSerializedField(dm, "spawnDia4QuartoFilhas", ref errorCount, report);
-                CheckSerializedField(dm, "day3RestoredCircuitLight", ref errorCount, report);
+                CheckSerializedField(dm, "lightingController", ref errorCount, report);
+                CheckSerializedField(dm, "conditionController", ref errorCount, report);
+                CheckSerializedField(dm, "transitionOverlay", ref errorCount, report);
                 CheckSerializedField(dm, "margaretJumpscareObject", ref errorCount, report);
-                CheckSerializedField(dm, "studioLogoTexture", ref errorCount, report);
 
-                using var dmSo = new SerializedObject(dm);
-                CheckProgressionTasks(dmSo, propsDia1, propsDia2, propsDia3, report, ref errorCount);
-                SerializedProperty mainLightProp = dmSo.FindProperty("houseMainLight");
-                if (mainLightProp != null && mainLightProp.objectReferenceValue is Light houseMain && houseMain != null)
+                Day3ConditionController condCtrl = dm.GetComponent<Day3ConditionController>();
+                if (condCtrl == null)
                 {
-                    if (houseMain.enabled || houseMain.intensity > 0.0001f)
+                    report.AppendLine("• [ERRO] GameManager sem componente Day3ConditionController.");
+                    errorCount++;
+                }
+
+                DayTransitionOverlay overlayCtrl = dm.GetComponent<DayTransitionOverlay>();
+                if (overlayCtrl == null)
+                {
+                    report.AppendLine("• [ERRO] GameManager sem componente DayTransitionOverlay.");
+                    errorCount++;
+                }
+                else
+                {
+                    CheckSerializedField(overlayCtrl, "studioLogoTexture", ref errorCount, report);
+                }
+
+                InventoryInspectorUI invUi = dm.GetComponent<InventoryInspectorUI>();
+                if (invUi == null)
+                {
+                    report.AppendLine("• [ERRO] GameManager sem componente InventoryInspectorUI.");
+                    errorCount++;
+                }
+                else
+                {
+                    using var invSo = new SerializedObject(invUi);
+                    SerializedProperty targetsProp = invSo.FindProperty("serializedPreviewTargets");
+                    if (targetsProp == null || !targetsProp.isArray || targetsProp.arraySize < 7)
                     {
-                        report.AppendLine($"• [ERRO] DayManager.houseMainLight deve permanecer desabilitada/zerada (enabled={houseMain.enabled}, intensity={houseMain.intensity:F4})!");
+                        report.AppendLine($"• [ERRO] InventoryInspectorUI.serializedPreviewTargets deve conter 7 alvos 3D (encontrado: {(targetsProp != null ? targetsProp.arraySize : 0)}).");
                         errorCount++;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < targetsProp.arraySize; i++)
+                        {
+                            SerializedProperty elem = targetsProp.GetArrayElementAtIndex(i);
+                            SerializedProperty objProp = elem.FindPropertyRelative("targetObject");
+                            SerializedProperty nameProp = elem.FindPropertyRelative("targetName");
+                            if (objProp == null || objProp.objectReferenceValue == null)
+                            {
+                                report.AppendLine($"• [ERRO] InventoryInspectorUI.serializedPreviewTargets[{i}] ('{(nameProp != null ? nameProp.stringValue : "?")}') está com targetObject nulo.");
+                                errorCount++;
+                            }
+                        }
                     }
                 }
 
-                CheckSerializedArray(dm, "houseInteriorLights", 9, ref errorCount, report);
-                CheckSerializedArray(dm, "secondaryMotivatedLights", 3, ref errorCount, report);
-                CheckSerializedArray(dm, "architecturalFillLights", 1, ref errorCount, report);
-                CheckSerializedArray(dm, "interiorReflectionProbes", 8, ref errorCount, report);
+                using var dmSo = new SerializedObject(dm);
+                CheckProgressionTasks(dmSo, propsDia1, propsDia2, propsDia3, report, ref errorCount);
 
-                SerializedProperty probesProp = dmSo.FindProperty("interiorReflectionProbes");
-                if (probesProp != null && probesProp.isArray && probesProp.arraySize == 8)
+                InteriorLightingController lightingCtrl = dm.GetComponent<InteriorLightingController>();
+                if (lightingCtrl == null)
                 {
-                    for (int i = 0; i < 8; i++)
+                    report.AppendLine("• [ERRO] GameManager sem componente InteriorLightingController.");
+                    errorCount++;
+                }
+                else
+                {
+                    CheckSerializedField(lightingCtrl, "day3RestoredCircuitLight", ref errorCount, report);
+                    using var lightSo = new SerializedObject(lightingCtrl);
+                    SerializedProperty mainLightProp = lightSo.FindProperty("houseMainLight");
+                    if (mainLightProp != null && mainLightProp.objectReferenceValue is Light houseMain && houseMain != null)
                     {
-                        if (probesProp.GetArrayElementAtIndex(i).objectReferenceValue is ReflectionProbe rp && rp != null)
+                        if (houseMain.enabled || houseMain.intensity > 0.0001f)
                         {
-                            if (!rp.boxProjection || rp.clearFlags != ReflectionProbeClearFlags.SolidColor || rp.mode != ReflectionProbeMode.Realtime)
+                            report.AppendLine($"• [ERRO] InteriorLightingController.houseMainLight deve permanecer desabilitada/zerada (enabled={houseMain.enabled}, intensity={houseMain.intensity:F4})!");
+                            errorCount++;
+                        }
+                    }
+
+                    CheckSerializedArray(lightingCtrl, "houseInteriorLights", 9, ref errorCount, report);
+                    CheckSerializedArray(lightingCtrl, "secondaryMotivatedLights", 3, ref errorCount, report);
+                    CheckSerializedArray(lightingCtrl, "architecturalFillLights", 1, ref errorCount, report);
+                    CheckSerializedArray(lightingCtrl, "interiorReflectionProbes", 8, ref errorCount, report);
+
+                    SerializedProperty probesProp = lightSo.FindProperty("interiorReflectionProbes");
+                    if (probesProp != null && probesProp.isArray && probesProp.arraySize == 8)
+                    {
+                        for (int i = 0; i < 8; i++)
+                        {
+                            if (probesProp.GetArrayElementAtIndex(i).objectReferenceValue is ReflectionProbe rp && rp != null)
                             {
-                                report.AppendLine($"  - [ERRO] ReflectionProbe '{rp.name}' inválida (boxProjection={rp.boxProjection}, clearFlags={rp.clearFlags}, mode={rp.mode}).");
-                                errorCount++;
+                                if (!rp.boxProjection || rp.clearFlags != ReflectionProbeClearFlags.SolidColor || rp.mode != ReflectionProbeMode.Realtime)
+                                {
+                                    report.AppendLine($"  - [ERRO] ReflectionProbe '{rp.name}' inválida (boxProjection={rp.boxProjection}, clearFlags={rp.clearFlags}, mode={rp.mode}).");
+                                    errorCount++;
+                                }
                             }
                         }
                     }
@@ -365,14 +428,35 @@ namespace Canal420.EditorTools
                     report.AppendLine($"✓ Canal420AudioManager com passos gravados conectados (wood={woodCount}, tile={tileCount}, heavy={heavyCount}).");
                 }
 
+                string[] requiredAmbienceFields =
+                {
+                    "customRoomTone", "customTVNormal", "customTV420", "customTVBleed",
+                    "customRainWindow", "customFridgeHum", "customBallastBuzz", "customDay4Bed"
+                };
+                for (int i = 0; i < requiredAmbienceFields.Length; i++)
+                {
+                    CheckSerializedField(audioMgr, requiredAmbienceFields[i], ref errorCount, report);
+                }
+
                 SerializedProperty foleyProp = audioSo.FindProperty("foleyOverrides");
-                if (foleyProp != null)
+                if (foleyProp == null || foleyProp.arraySize == 0)
+                {
+                    report.AppendLine("• [ERRO] Canal420AudioManager sem foleyOverrides serializados!");
+                    errorCount++;
+                }
+                else
                 {
                     for (int i = 0; i < foleyProp.arraySize; i++)
                     {
                         SerializedProperty elem = foleyProp.GetArrayElementAtIndex(i);
                         SerializedProperty idProp = elem.FindPropertyRelative("soundId");
                         SerializedProperty clipProp = elem.FindPropertyRelative("clip");
+                        if (clipProp == null || clipProp.objectReferenceValue == null)
+                        {
+                            string idLabel = idProp != null ? ((FoleySoundId)idProp.intValue).ToString() : i.ToString();
+                            report.AppendLine($"• [ERRO] Canal420AudioManager.foleyOverrides[{i}] ({idLabel}) com clip nulo!");
+                            errorCount++;
+                        }
                         if (idProp != null && idProp.intValue == (int)FoleySoundId.CassetteTapeHauntD2 &&
                             clipProp != null && clipProp.objectReferenceValue is AudioClip clip &&
                             clip.name == "answering_machine_play")
@@ -662,6 +746,8 @@ namespace Canal420.EditorTools
                 AssertHasBatchingStatic(FindDescendantExact(qTr, "Caixinha_Musica_Infantil"), "Quarto_Filhas/Caixinha_Musica_Infantil", ref errorCount, report);
             }
 
+            ValidateColliderAndLayerHygiene(scene, casaBase, report, ref errorCount);
+
             report.AppendLine($"=== FIM: {errorCount} Erro(s), {warningCount} Aviso(s) ===");
 
             if (errorCount > 0)
@@ -676,6 +762,131 @@ namespace Canal420.EditorTools
             {
                 Debug.Log($"[Canal 420 Validador] 100% ÍNTEGRO! Todas as referências da cena estão perfeitamente conectadas.\n{report}");
             }
+        }
+
+        private static void ValidateColliderAndLayerHygiene(Scene scene, GameObject casaBase, StringBuilder report, ref int errorCount)
+        {
+            CapsuleCollider[] capsules = Object.FindObjectsByType<CapsuleCollider>(FindObjectsInactive.Include);
+            for (int i = 0; i < capsules.Length; i++)
+            {
+                CapsuleCollider cap = capsules[i];
+                if (cap != null && cap.gameObject.scene == scene)
+                {
+                    report.AppendLine($"• [ERRO FÍSICA] CapsuleCollider residual encontrado em '{GetPath(cap.transform)}'.");
+                    errorCount++;
+                }
+            }
+
+            BoxCollider[] allBoxes = Object.FindObjectsByType<BoxCollider>(FindObjectsInactive.Include);
+            for (int i = 0; i < allBoxes.Length; i++)
+            {
+                BoxCollider bc = allBoxes[i];
+                if (bc == null || bc.gameObject.scene != scene || !bc.enabled || bc.isTrigger)
+                    continue;
+                if (bc.GetComponentInParent<IInteractable>() != null)
+                    continue;
+
+                Vector3 ext = ComputeBoxWorldBounds(bc).size;
+                if (Mathf.Max(ext.x, Mathf.Max(ext.y, ext.z)) < 0.08f)
+                {
+                    report.AppendLine($"• [ERRO FÍSICA] BoxCollider não-interagível subdimensionado em '{GetPath(bc.transform)}' (size={ext:F4}m).");
+                    errorCount++;
+                }
+            }
+
+            int playerLayer = LayerMask.NameToLayer("Player");
+            int proxyLayer = LayerMask.NameToLayer("InteractableProxy");
+            int occluderLayer = LayerMask.NameToLayer("AcousticOccluder");
+            int volLayer = LayerMask.NameToLayer("VolumetricFX");
+            int previewLayer = LayerMask.NameToLayer("InventoryPreview3D");
+
+            if (playerLayer < 0 || proxyLayer < 0 || occluderLayer < 0 || volLayer < 0 || previewLayer < 0)
+            {
+                report.AppendLine("• [ERRO LAYERS] TagManager deve definir Player, InteractableProxy, AcousticOccluder, VolumetricFX e InventoryPreview3D.");
+                errorCount++;
+                return;
+            }
+
+            GameObject playerGo = FindRootInScene(scene, "Player");
+            if (playerGo == null || playerGo.layer != playerLayer)
+            {
+                report.AppendLine($"• [ERRO LAYERS] 'Player' deve estar na layer '{playerLayer}' (Player).");
+                errorCount++;
+            }
+
+            if (casaBase != null)
+            {
+                string[] floorNames = { "Base1", "Piso_Frio_Cozinha", "Piso_Frio_Banheiro", "Piso_Madeira_Corredor", "Piso_Madeira_NorteLeste" };
+                for (int i = 0; i < floorNames.Length; i++)
+                {
+                    Transform fl = casaBase.transform.Find(floorNames[i]);
+                    if (fl != null && fl.gameObject.layer != occluderLayer)
+                    {
+                        report.AppendLine($"• [ERRO LAYERS] '{floorNames[i]}' deve estar na layer AcousticOccluder.");
+                        errorCount++;
+                    }
+                }
+
+                Transform arch = casaBase.transform.Find(Canal420GreyboxBuilder.VersionMarkerName);
+                if (arch != null)
+                {
+                    for (int i = 0; i < arch.childCount; i++)
+                    {
+                        Transform ch = arch.GetChild(i);
+                        if (ch == null) continue;
+                        if ((ch.name == "Teto_Residencia" || ch.name.StartsWith("Parede_", StringComparison.Ordinal)) && ch.gameObject.layer != occluderLayer)
+                        {
+                            report.AppendLine($"• [ERRO LAYERS] '{ch.name}' deve estar na layer AcousticOccluder.");
+                            errorCount++;
+                        }
+                    }
+                }
+
+                DoorInteractable[] doors = casaBase.GetComponentsInChildren<DoorInteractable>(true);
+                for (int i = 0; i < doors.Length; i++)
+                {
+                    if (doors[i] == null) continue;
+                    Collider[] cols = doors[i].GetComponentsInChildren<Collider>(true);
+                    for (int c = 0; c < cols.Length; c++)
+                    {
+                        if (cols[c] != null && !cols[c].isTrigger && cols[c].gameObject.layer != occluderLayer)
+                        {
+                            report.AppendLine($"• [ERRO LAYERS] Colisor de porta '{GetPath(cols[c].transform)}' deve estar na layer AcousticOccluder.");
+                            errorCount++;
+                        }
+                    }
+                }
+
+                string[] expectedProxies =
+                {
+                    "Mesa_Jantar_Interagir",
+                    "Geladeira_Bilhetes_Interagir",
+                    "Fogao_Interagir",
+                    "Estante_Sala_Interagir",
+                    "VHS_AnivMeninas94_Interagir"
+                };
+                for (int i = 0; i < expectedProxies.Length; i++)
+                {
+                    Transform spot = FindDescendantExact(casaBase.transform, expectedProxies[i]);
+                    if (spot == null || spot.gameObject.layer != proxyLayer)
+                    {
+                        report.AppendLine($"• [ERRO LAYERS] Proxy '{expectedProxies[i]}' deve estar na layer InteractableProxy.");
+                        errorCount++;
+                    }
+                }
+            }
+        }
+
+        private static Bounds ComputeBoxWorldBounds(BoxCollider bc)
+        {
+            Vector3 c = bc.center;
+            Vector3 h = bc.size * 0.5f;
+            Bounds wb = new Bounds(bc.transform.TransformPoint(c), Vector3.zero);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                        wb.Encapsulate(bc.transform.TransformPoint(c + new Vector3(sx * h.x, sy * h.y, sz * h.z)));
+            return wb;
         }
 
         private static void CheckSerializedArray(Object target, string fieldName, int expectedLength, ref int errorCount, StringBuilder report)
@@ -1207,32 +1418,28 @@ namespace Canal420.EditorTools
                 }
             }
 
-            // 4. Quarto_Filhas climax obstacle-free zone X:(3.08, 4.78), Y:(0.025, 1.80), Z:(2.15, 4.48)
-            if (quartoFilhas != null)
+            // 4. Full-scene climax obstacle-free zone X:(3.08, 4.78), Y:(0.025, 1.80), Z:(2.15, 4.48)
+            Scene targetScene = casaBase != null && casaBase.gameObject.scene.IsValid()
+                ? casaBase.gameObject.scene
+                : (quartoFilhas != null && quartoFilhas.gameObject.scene.IsValid()
+                    ? quartoFilhas.gameObject.scene
+                    : SceneManager.GetActiveScene());
+            int interactableProxyLayer = LayerMask.NameToLayer("InteractableProxy");
+            GameObject[] sceneRoots = targetScene.IsValid() ? targetScene.GetRootGameObjects() : Array.Empty<GameObject>();
+            for (int r = 0; r < sceneRoots.Length; r++)
             {
-                Collider[] cols = quartoFilhas.GetComponentsInChildren<Collider>(true);
+                GameObject rootObj = sceneRoots[r];
+                if (rootObj == null) continue;
+                Transform scope = rootObj.transform;
+                Collider[] cols = scope.GetComponentsInChildren<Collider>(true);
                 for (int i = 0; i < cols.Length; i++)
                 {
                     Collider col = cols[i];
                     if (col == null || !col.enabled || col.isTrigger) continue;
+                    if (interactableProxyLayer >= 0 && col.gameObject.layer == interactableProxyLayer) continue;
                     if (col.transform.name.Contains("Tapete_Infantil")) continue;
 
-                    Bounds cb;
-                    if (col is BoxCollider bc)
-                    {
-                        Vector3 c = bc.center;
-                        Vector3 h = bc.size * 0.5f;
-                        cb = new Bounds(bc.transform.TransformPoint(c), Vector3.zero);
-                        for (int sx = -1; sx <= 1; sx += 2)
-                            for (int sy = -1; sy <= 1; sy += 2)
-                                for (int sz = -1; sz <= 1; sz += 2)
-                                    cb.Encapsulate(bc.transform.TransformPoint(c + new Vector3(sx * h.x, sy * h.y, sz * h.z)));
-                    }
-                    else
-                    {
-                        cb = col.bounds;
-                    }
-
+                    Bounds cb = col is BoxCollider bc ? ComputeBoxWorldBounds(bc) : col.bounds;
                     if (cb.max.y <= 0.025f || cb.min.y >= 1.80f) continue;
 
                     if (OverlapLen(cb.min.x, cb.max.x, 3.08f, 4.78f) > 0.002f &&
@@ -1458,16 +1665,16 @@ namespace Canal420.EditorTools
 
             string[] smoothStructuralMats =
             {
-                "Assets/Materials/Greybox/M_Wall_Plaster.mat",
-                "Assets/Materials/Greybox/M_Floor_Wood.mat",
-                "Assets/Materials/Greybox/M_Floor_Tile.mat",
-                "Assets/Materials/Greybox/M_Ceiling.mat",
-                "Assets/Materials/Greybox/M_Baseboard_Wood.mat",
-                "Assets/Materials/Greybox/M_Door_Wood.mat",
-                "Assets/Materials/Greybox/M_Furniture_Wood.mat",
-                "Assets/Materials/Greybox/M_Wood_Light.mat",
-                "Assets/Materials/Greybox/M_Wood_Mahogany.mat",
-                "Assets/Materials/Greybox/M_TV_Screen.mat"
+                Canal420AssetPaths.GreyboxMaterialPath("M_Wall_Plaster.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Floor_Wood.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Floor_Tile.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Ceiling.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Baseboard_Wood.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Door_Wood.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Furniture_Wood.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Wood_Light.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Wood_Mahogany.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_TV_Screen.mat")
             };
             string[] forbiddenTexProps = { "_BaseMap", "_MainTex", "_BumpMap", "_MetallicGlossMap", "_OcclusionMap" };
             for (int i = 0; i < smoothStructuralMats.Length; i++)
@@ -1748,15 +1955,15 @@ namespace Canal420.EditorTools
 
             string[] mutedMatPaths =
             {
-                "Assets/Materials/Greybox/M_Book_SlateBlue.mat",
-                "Assets/Materials/Greybox/M_Book_Burgundy.mat",
-                "Assets/Materials/Greybox/M_Book_Mustard.mat",
-                "Assets/Materials/Greybox/M_Book_Teal.mat",
-                "Assets/Materials/Greybox/M_Book_Sage.mat",
-                "Assets/Materials/Greybox/M_Book_Taupe.mat",
-                "Assets/Materials/Greybox/M_Magnet_Coral.mat",
-                "Assets/Materials/Greybox/M_Magnet_Blue.mat",
-                "Assets/Materials/Greybox/M_Magnet_Ochre.mat"
+                Canal420AssetPaths.GreyboxMaterialPath("M_Book_SlateBlue.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Book_Burgundy.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Book_Mustard.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Book_Teal.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Book_Sage.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Book_Taupe.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Magnet_Coral.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Magnet_Blue.mat"),
+                Canal420AssetPaths.GreyboxMaterialPath("M_Magnet_Ochre.mat")
             };
             foreach (string mPath in mutedMatPaths)
             {
@@ -2063,7 +2270,7 @@ namespace Canal420.EditorTools
             {
                 if (m == null || checkedMeshes.Contains(m)) continue;
                 string assetPath = AssetDatabase.GetAssetPath(m);
-                if (string.IsNullOrEmpty(assetPath) || !assetPath.StartsWith("Assets/", StringComparison.Ordinal)) continue;
+                if (string.IsNullOrEmpty(assetPath) || !assetPath.StartsWith(Canal420AssetPaths.AssetsPrefix, StringComparison.Ordinal)) continue;
                 checkedMeshes.Add(m);
 
                 Vector3[] verts = m.vertices;
@@ -2142,9 +2349,17 @@ namespace Canal420.EditorTools
             int issues = 0;
             string[] spawnNames =
             {
-                "Spawn_Dia1", "Spawn_Sofa_Sentado", "Spawn_Dia2", "Spawn_Dia3", "Spawn_Dia4_QuartoFilhas"
+                "Spawn_Dia1", "Spawn_Sofa_Sentado", "Spawn_Sofa_Levantar", "Spawn_Dia2", "Spawn_Dia3", "Spawn_Dia4_QuartoFilhas"
             };
             Bounds houseEnvelope = new Bounds(new Vector3(-0.10f, 1.44f, 0.10f), new Vector3(13.20f, 2.88f, 12.20f));
+            Scene activeScene = SceneManager.GetActiveScene();
+            GameObject casaBaseObj = FindRootInScene(activeScene, "Casa_Base");
+            GameObject d1Obj = FindRootInScene(activeScene, "Props_Dia1");
+            GameObject d2Obj = FindRootInScene(activeScene, "Props_Dia2");
+            GameObject d3Obj = FindRootInScene(activeScene, "Props_Dia3");
+            GameObject qfObj = FindRootInScene(activeScene, "Quarto_Filhas");
+            int proxyLayer = LayerMask.NameToLayer("InteractableProxy");
+
             foreach (string spName in spawnNames)
             {
                 GameObject sp = GameObject.Find(spName);
@@ -2159,6 +2374,74 @@ namespace Canal420.EditorTools
                 {
                     report.AppendLine($"  - [ERRO SPAWN] '{spName}' fora do envelope da casa ({p:F2}).");
                     issues++;
+                }
+
+                if (spName == "Spawn_Sofa_Sentado")
+                    continue;
+
+                GameObject dayScope = spName == "Spawn_Dia2" ? d2Obj :
+                                      spName == "Spawn_Dia3" ? d3Obj :
+                                      spName == "Spawn_Dia4_QuartoFilhas" ? qfObj : d1Obj;
+                Transform[] checkRoots = { casaBaseObj != null ? casaBaseObj.transform : null, dayScope != null ? dayScope.transform : null };
+                float minSpawnClearance = ComputeCapsuleClearanceToRoots(p, checkRoots, proxyLayer, out string nearestColliderPath);
+                if (minSpawnClearance < 0.33f)
+                {
+                    report.AppendLine($"  - [ERRO SPAWN] '{spName}' sem folga mínima de 0.33m (dist={minSpawnClearance:F3}m até '{nearestColliderPath}').");
+                    issues++;
+                }
+            }
+
+            if (casaBaseObj != null)
+            {
+                List<Bounds> wallBounds = new List<Bounds>();
+                BoxCollider[] baseBoxes = casaBaseObj.GetComponentsInChildren<BoxCollider>(true);
+                for (int i = 0; i < baseBoxes.Length; i++)
+                {
+                    BoxCollider wb = baseBoxes[i];
+                    if (wb != null && wb.enabled && !wb.isTrigger && wb.name.StartsWith("Parede_", StringComparison.Ordinal))
+                    {
+                        wallBounds.Add(ComputeBoxWorldBounds(wb));
+                    }
+                }
+
+                DoorInteractable[] doors = casaBaseObj.GetComponentsInChildren<DoorInteractable>(true);
+                for (int i = 0; i < doors.Length; i++)
+                {
+                    DoorInteractable door = doors[i];
+                    if (door == null || door.DoorPivot == null) continue;
+                    if (Mathf.Abs(door.DefaultOpenAngle) > 88.01f)
+                    {
+                        report.AppendLine($"  - [ERRO PORTA] '{door.name}' com ângulo aberto excessivo ({door.DefaultOpenAngle:F1}° > 88°).");
+                        issues++;
+                    }
+
+                    Transform leafTr = door.DoorPivot.Find("Folha_Porta");
+                    if (leafTr != null)
+                    {
+                        Matrix4x4 rotOpen = Matrix4x4.Rotate(Quaternion.Euler(0f, door.DefaultOpenAngle, 0f));
+                        Matrix4x4 pivotWorld = door.DoorPivot.parent != null
+                            ? door.DoorPivot.parent.localToWorldMatrix * Matrix4x4.TRS(door.DoorPivot.localPosition, Quaternion.Euler(0f, door.ClosedYaw, 0f), door.DoorPivot.localScale)
+                            : Matrix4x4.TRS(door.DoorPivot.position, Quaternion.Euler(0f, door.ClosedYaw, 0f), door.DoorPivot.lossyScale);
+                        Matrix4x4 leafOpenMatrix = pivotWorld * rotOpen * Matrix4x4.TRS(leafTr.localPosition, leafTr.localRotation, leafTr.localScale);
+
+                        Bounds openLeafBounds = new Bounds(leafOpenMatrix.MultiplyPoint3x4(Vector3.zero), Vector3.zero);
+                        for (int sx = -1; sx <= 1; sx += 2)
+                            for (int sy = -1; sy <= 1; sy += 2)
+                                for (int sz = -1; sz <= 1; sz += 2)
+                                    openLeafBounds.Encapsulate(leafOpenMatrix.MultiplyPoint3x4(new Vector3(sx * 0.5f, sy * 0.5f, sz * 0.5f)));
+
+                        for (int w = 0; w < wallBounds.Count; w++)
+                        {
+                            Bounds wb = wallBounds[w];
+                            if (OverlapLen(openLeafBounds.min.x, openLeafBounds.max.x, wb.min.x, wb.max.x) > 0.002f &&
+                                OverlapLen(openLeafBounds.min.y, openLeafBounds.max.y, wb.min.y, wb.max.y) > 0.002f &&
+                                OverlapLen(openLeafBounds.min.z, openLeafBounds.max.z, wb.min.z, wb.max.z) > 0.002f)
+                            {
+                                report.AppendLine($"  - [ERRO PORTA] Folha aberta de '{door.name}' ({door.DefaultOpenAngle:F1}°) colide com parede (bounds={openLeafBounds.min:F3}..{openLeafBounds.max:F3} vs {wb.min:F3}..{wb.max:F3}).");
+                                issues++;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -2178,6 +2461,52 @@ namespace Canal420.EditorTools
                 }
             }
             return issues;
+        }
+
+        private static float ComputeCapsuleClearanceToRoots(Vector3 spawnPos, Transform[] roots, int proxyLayer, out string nearestPath)
+        {
+            float minDist = float.MaxValue;
+            nearestPath = string.Empty;
+            float axisMinY = spawnPos.y + 0.33f;
+            float axisMaxY = spawnPos.y + 1.47f;
+
+            for (int r = 0; r < roots.Length; r++)
+            {
+                Transform root = roots[r];
+                if (root == null) continue;
+                BoxCollider[] cols = root.GetComponentsInChildren<BoxCollider>(true);
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    BoxCollider bc = cols[i];
+                    if (bc == null || !bc.enabled || bc.isTrigger) continue;
+                    if (proxyLayer >= 0 && bc.gameObject.layer == proxyLayer) continue;
+
+                    Bounds wb = ComputeBoxWorldBounds(bc);
+                    if (wb.max.y <= spawnPos.y + 0.05f || wb.min.y >= spawnPos.y + 1.80f)
+                        continue;
+
+                    Vector3 half = bc.size * 0.5f;
+                    for (int s = 0; s < 5; s++)
+                    {
+                        float y = Mathf.Lerp(axisMinY, axisMaxY, s / 4f);
+                        Vector3 wp = new Vector3(spawnPos.x, y, spawnPos.z);
+                        Vector3 local = bc.transform.InverseTransformPoint(wp) - bc.center;
+                        Vector3 clamped = new Vector3(
+                            Mathf.Clamp(local.x, -half.x, half.x),
+                            Mathf.Clamp(local.y, -half.y, half.y),
+                            Mathf.Clamp(local.z, -half.z, half.z)
+                        );
+                        Vector3 closestWorld = bc.transform.TransformPoint(bc.center + clamped);
+                        float dist = Vector3.Distance(wp, closestWorld);
+                        if (dist < minDist)
+                        {
+                            minDist = dist;
+                            nearestPath = GetPath(bc.transform);
+                        }
+                    }
+                }
+            }
+            return minDist;
         }
 
         private static GameObject FindRootInScene(Scene scene, string exactName)

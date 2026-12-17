@@ -21,6 +21,7 @@ Shader "Canal420/RainyWindowGlass"
             "Queue" = "Transparent"
             "RenderPipeline" = "UniversalPipeline"
             "IgnoreProjector" = "True"
+            "DisableBatching" = "True"
         }
         LOD 200
 
@@ -54,7 +55,7 @@ Shader "Canal420/RainyWindowGlass"
             Cull Back
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
             #pragma vertex RainyGlassVert
             #pragma fragment RainyGlassFrag
 
@@ -70,7 +71,6 @@ Shader "Canal420/RainyWindowGlass"
             #pragma multi_compile _ _LIGHT_LAYERS
             #pragma multi_compile _ _CLUSTER_LIGHT_LOOP
             #include_with_pragmas "Packages/com.unity.render-pipelines.core/ShaderLibrary/FoveatedRenderingKeywords.hlsl"
-            #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RenderingLayers.hlsl"
             #include_with_pragmas "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Fog.hlsl"
             #pragma multi_compile_instancing
 

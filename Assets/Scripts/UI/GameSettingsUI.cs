@@ -53,6 +53,12 @@ namespace Canal420.UI
         private static Texture2D cachedBorderTex;
         private static Sprite cachedBorderSprite;
 
+        internal static void ResetStaticCache()
+        {
+            cachedBorderTex = null;
+            cachedBorderSprite = null;
+        }
+
         public static Font GetLegacyFont()
         {
             return Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -105,7 +111,7 @@ namespace Canal420.UI
             }
 
             cachedBorderTex.SetPixels32(pixels);
-            cachedBorderTex.Apply(false, false);
+            cachedBorderTex.Apply(false, true);
 
             cachedBorderSprite = Sprite.Create(
                 cachedBorderTex,
@@ -194,44 +200,49 @@ namespace Canal420.UI
     {
         public static GameSettingsUI Instance { get; private set; }
 
-        public const string PrefKeyVolume = "Canal420_MasterVolume";
-        public const string PrefKeyBrightness = "Canal420_Brightness";
-        public const string PrefKeyQuality = "Canal420_GraphicsQuality";
-        public const string PrefKeyBrightShadows = "Canal420_BrightShadows";
-        public const string PrefKeyVSync = "Canal420_VSync";
-        public const string PrefKeyResolution = "Canal420_Resolution";
-        public const string PrefKeyResWidth = "Canal420_ResWidth";
-        public const string PrefKeyResHeight = "Canal420_ResHeight";
-        public const string PrefKeyDisplayMode = "Canal420_DisplayMode";
-        public const string PrefKeyAntiAliasing = "Canal420_AntiAliasing";
-        public const string PrefKeySubtitleScale = "Canal420_SubtitleScale";
-        public const string PrefKeyInstantSubtitles = "Canal420_InstantSubtitles";
+        public const string PrefKeyVolume = SettingsStore.KeyVolume;
+        public const string PrefKeyBrightness = SettingsStore.KeyBrightness;
+        public const string PrefKeyQuality = SettingsStore.KeyQuality;
+        public const string PrefKeyBrightShadows = SettingsStore.KeyBrightShadows;
+        public const string PrefKeyVSync = SettingsStore.KeyVSync;
+        public const string PrefKeyResolution = SettingsStore.KeyResolution;
+        public const string PrefKeyResWidth = SettingsStore.KeyResWidth;
+        public const string PrefKeyResHeight = SettingsStore.KeyResHeight;
+        public const string PrefKeyDisplayMode = SettingsStore.KeyDisplayMode;
+        public const string PrefKeyAntiAliasing = SettingsStore.KeyAntiAliasing;
+        public const string PrefKeySubtitleScale = SettingsStore.KeySubtitleScale;
+        public const string PrefKeyInstantSubtitles = SettingsStore.KeyInstantSubtitles;
 
-        public const float MaxBrightness = 1.00f;
+        public const float MaxBrightness = SettingsStore.MaxBrightness;
 
-        private const float DefaultVolume = 0.85f;
-        private const float DefaultBrightness = 0.50f;
-        private const int DefaultQualityTier = 2;
-        private const bool DefaultBrightShadows = false;
-        private const bool DefaultVSyncEnabled = true;
-#if UNITY_STANDALONE_OSX || UNITY_EDITOR_OSX
-        private const int DefaultResolutionPreset = 0; // 2560x1664 (Tela interna Retina)
-#else
-        private const int DefaultResolutionPreset = 3; // Nativa
-#endif
-        private const int DefaultDisplayMode = 0; // 0 = Tela Cheia (FullScreenWindow), 1 = Janela
-        private const int DefaultAntiAliasing = 2; // 0 = Desligado, 1 = FXAA, 2 = SMAA
-        private const float DefaultSensitivity = 1.00f;
-        private const bool DefaultInvertY = false;
-        private const float DefaultFov = 60f;
-        private const float DefaultHeadbobScale = 1.00f;
-        private const float DefaultSubtitleScale = 1.00f;
-        private const bool DefaultInstantSubtitles = false;
+        private const float DefaultVolume = SettingsStore.DefaultVolume;
+        private const float DefaultBrightness = SettingsStore.DefaultBrightness;
+        private const int DefaultQualityTier = SettingsStore.DefaultQualityTier;
+        private const bool DefaultBrightShadows = SettingsStore.DefaultBrightShadows;
+        private const bool DefaultVSyncEnabled = SettingsStore.DefaultVSyncEnabled;
+        private const int DefaultResolutionPreset = SettingsStore.DefaultResolutionPreset; // Nativa (macOS & Windows)
+        private const int DefaultDisplayMode = SettingsStore.DefaultDisplayMode; // 0 = Tela Cheia (FullScreenWindow), 1 = Janela
+        private const int DefaultAntiAliasing = SettingsStore.DefaultAntiAliasing; // 0 = Desligado, 1 = FXAA, 2 = SMAA
+        private const float DefaultSensitivity = SettingsStore.DefaultSensitivity;
+        private const bool DefaultInvertY = SettingsStore.DefaultInvertY;
+        private const float DefaultFov = SettingsStore.DefaultFov;
+        private const float DefaultHeadbobScale = SettingsStore.DefaultHeadbobScale;
+        private const float DefaultSubtitleScale = SettingsStore.DefaultSubtitleScale;
+        private const bool DefaultInstantSubtitles = SettingsStore.DefaultInstantSubtitles;
+        private const float DefaultBusGain = SettingsStore.DefaultBusGain;
+        private const bool DefaultReducedFlashing = SettingsStore.DefaultReducedFlashing;
+        private const bool DefaultCrouchToggle = SettingsStore.DefaultCrouchToggle;
+        private const bool DefaultSprintToggle = SettingsStore.DefaultSprintToggle;
+        private const bool DefaultZoomToggle = SettingsStore.DefaultZoomToggle;
 
         private static readonly string[] QualityLabels = { "Baixo", "Médio", "Alto", "Ultra" };
+        private static readonly string[] QualityLocKeys = { "settings.quality.0", "settings.quality.1", "settings.quality.2", "settings.quality.3" };
         private static readonly string[] AntiAliasingLabels = { "Desligado", "FXAA", "SMAA" };
+        private static readonly string[] AntiAliasingLocKeys = { "settings.aa.0", "settings.aa.1", "settings.aa.2" };
         private static readonly string[] TabTitles = { "Vídeo", "Áudio", "Controles", "Jogo" };
         private static readonly string[] SectionHeaders = { "VÍDEO", "ÁUDIO E LEGENDAS", "CONTROLES", "JOGO" };
+        private static readonly string[] TabLocKeys = { "settings.tab.video", "settings.tab.audio", "settings.tab.controls", "settings.tab.game" };
+        private static readonly string[] SectionHeaderLocKeys = { "settings.header.video", "settings.header.audio", "settings.header.controls", "settings.header.game" };
 
         private struct ResolutionOption
         {
@@ -256,51 +267,100 @@ namespace Canal420.UI
         private int activeTabIndex = 0;
 
         // Video tab controls
+        private Text brightnessLabelText;
         private Slider brightnessSlider;
         private Text brightnessValueText;
+        private Text qualityLabelText;
         private readonly Button[] qualityButtons = new Button[4];
         private readonly Image[] qualityButtonBorders = new Image[4];
         private readonly Text[] qualityButtonTexts = new Text[4];
+        private Text aaLabelText;
         private readonly Button[] aaButtons = new Button[3];
         private readonly Image[] aaButtonBorders = new Image[3];
         private readonly Text[] aaButtonTexts = new Text[3];
+        private Text resolutionLabelText;
         private Text resolutionCurrentText;
+        private Text displayModeLabelText;
         private Button displayModeButton;
         private Image displayModeButtonBorder;
         private Text displayModeButtonText;
+        private Text brightShadowsLabelText;
+        private Text brightShadowsHintText;
         private Button brightShadowsButton;
         private Image brightShadowsButtonBorder;
         private Text brightShadowsButtonText;
+        private Text vSyncLabelText;
         private Button vSyncButton;
         private Image vSyncButtonBorder;
         private Text vSyncButtonText;
+        private Text reducedFlashingLabelText;
+        private Text reducedFlashingHintText;
+        private Button reducedFlashingButton;
+        private Image reducedFlashingButtonBorder;
+        private Text reducedFlashingButtonText;
 
         // Audio & HUD tab controls
+        private Text audioMasterLabelText;
         private Slider audioSlider;
         private Text audioValueText;
+        private Text voiceTvBusLabelText;
+        private Slider voiceTvBusSlider;
+        private Text voiceTvBusValueText;
+        private Text ambienceSfxBusLabelText;
+        private Slider ambienceSfxBusSlider;
+        private Text ambienceSfxBusValueText;
+        private Text stingersBusLabelText;
+        private Slider stingersBusSlider;
+        private Text stingersBusValueText;
+        private Text subScaleLabelText;
         private Slider subtitleScaleSlider;
         private Text subtitleScaleValueText;
+        private Text instantSubtitlesLabelText;
+        private Text instantSubtitlesHintText;
         private Button instantSubtitlesButton;
         private Image instantSubtitlesButtonBorder;
         private Text instantSubtitlesButtonText;
 
         // Controls tab controls
+        private Text sensitivityLabelText;
         private Slider sensitivitySlider;
         private Text sensitivityValueText;
+        private Text invertYLabelText;
         private Button invertYButton;
         private Image invertYButtonBorder;
         private Text invertYButtonText;
+        private Text fovLabelText;
         private Slider fovSlider;
         private Text fovValueText;
+        private Text headbobLabelText;
         private Slider headbobSlider;
         private Text headbobValueText;
+        private Button crouchModeButton;
+        private Text crouchModeButtonText;
+        private Button sprintModeButton;
+        private Text sprintModeButtonText;
+        private Button zoomModeButton;
+        private Text zoomModeButtonText;
+        private readonly Dictionary<GameVerb, Text> keybindChipTexts = new Dictionary<GameVerb, Text>();
+        private readonly Dictionary<GameVerb, Text> keybindActionTexts = new Dictionary<GameVerb, Text>();
+        private Text resetBindsButtonText;
+        private Text controlsMapHeaderText;
 
         // Game tab controls
+        private Button languageToggleButton;
+        private Image languageToggleButtonBorder;
+        private Text languageToggleButtonText;
+        private Text languageLabelText;
         private GameObject restartGameBtnObj;
         private GameObject returnToMenuBtnObj;
+        private Text restartGameBtnText;
+        private Text returnToMenuBtnText;
+        private Text quitGameBtnText;
         private RectTransform gameTabContentRect;
         private Text gameSessionHintText;
         private Text closeResumeBtnText;
+        private Text sidebarTitleText;
+        private Text resetDefaultsBtnText;
 
         private Font uiFont;
 
@@ -309,11 +369,6 @@ namespace Canal420.UI
         private int openedAtFrame = -10;
 
         private PlayerController cachedPlayer;
-        private float savedTimeScale = 1f;
-        private bool savedAudioPause;
-        private bool savedCanMove = true;
-        private bool savedCanLook = true;
-        private bool savedCursorLocked = true;
 
         private RenderPipelineAsset originalQualityPipelineAsset;
         private bool hasCapturedOriginalPipeline = false;
@@ -338,9 +393,66 @@ namespace Canal420.UI
         private float currentHeadbobScale = DefaultHeadbobScale;
         private float currentSubtitleScale = DefaultSubtitleScale;
         private bool currentInstantSubtitles = DefaultInstantSubtitles;
+        private bool currentReducedFlashing = DefaultReducedFlashing;
+        private float currentVoiceTVBusVolume = DefaultBusGain;
+        private float currentAmbienceSfxBusVolume = DefaultBusGain;
+        private float currentHorrorStingersBusVolume = DefaultBusGain;
+        private bool currentCrouchToggle = DefaultCrouchToggle;
+        private bool currentSprintToggle = DefaultSprintToggle;
+        private bool currentZoomToggle = DefaultZoomToggle;
+        private string currentLanguage = SettingsStore.DefaultLanguage;
 
         private bool pendingProbeRefreshOnBrightnessDrag = false;
         private Coroutine deferredProbeRefreshCoroutine;
+
+        internal const bool DefaultVSyncEnabledForTests = DefaultVSyncEnabled;
+        internal const int DefaultResolutionPresetForTests = DefaultResolutionPreset;
+        internal GameObject CanvasRootRef => canvasRoot;
+        internal bool IsSettingsOpenRef { get => isSettingsOpen; set => isSettingsOpen = value; }
+        internal int CurrentQualityTierForTests { get => currentQualityTier; set => currentQualityTier = value; }
+        internal int CurrentAntiAliasingForTests { get => currentAntiAliasing; set => currentAntiAliasing = value; }
+        internal float CurrentFovForTests { get => currentFov; set => currentFov = value; }
+        internal float CurrentVolumeRef => currentVolume;
+        internal void OnFovSliderChangedForTests(float val) => OnFovSliderChanged(val);
+        internal void ApplyPlayerPreferencesForTests(bool previewCameraFovWhilePaused = false) => ApplyPlayerPreferences(previewCameraFovWhilePaused);
+        internal void ApplyQualitySettingForTests() => ApplyQualitySetting();
+        internal void ApplyAntiAliasingSettingForTests() => ApplyAntiAliasingSetting();
+        internal void BuildUIIfNeededForTests() => BuildUIIfNeeded();
+        internal void ReturnToMainMenuFromSettingsForTests() => ReturnToMainMenuFromSettings();
+        internal void SetReducedFlashingForTests(bool enabled)
+        {
+            currentReducedFlashing = enabled;
+            SettingsStore.SetReducedFlashing(enabled);
+            RefreshToggleVisuals();
+        }
+        internal void SetBusGroupVolumesForTests(float voiceTv, float ambienceSfx, float stingers)
+        {
+            currentVoiceTVBusVolume = Mathf.Clamp01(voiceTv);
+            currentAmbienceSfxBusVolume = Mathf.Clamp01(ambienceSfx);
+            currentHorrorStingersBusVolume = Mathf.Clamp01(stingers);
+            SettingsStore.SetVoiceTVBusVolume(currentVoiceTVBusVolume);
+            SettingsStore.SetAmbienceSfxBusVolume(currentAmbienceSfxBusVolume);
+            SettingsStore.SetHorrorStingersBusVolume(currentHorrorStingersBusVolume);
+            ApplyAudioSetting(playTick: false);
+            SyncControlsFromCurrentValues();
+        }
+        internal void SetVerbModesForTests(bool crouchToggle, bool sprintToggle, bool zoomToggle)
+        {
+            currentCrouchToggle = crouchToggle;
+            currentSprintToggle = sprintToggle;
+            currentZoomToggle = zoomToggle;
+            SettingsStore.SetCrouchToggle(crouchToggle);
+            SettingsStore.SetSprintToggle(sprintToggle);
+            SettingsStore.SetZoomToggle(zoomToggle);
+            RefreshToggleVisuals();
+        }
+        internal void SetLanguageForTests(string langCode)
+        {
+            currentLanguage = SettingsStore.NormalizeLanguageCode(langCode);
+            LocalizationService.SetLanguage(currentLanguage, savePrefs: true);
+            RefreshLocalizedTexts();
+            SyncControlsFromCurrentValues();
+        }
 #if !UNITY_EDITOR
         private bool hasRequestedResolution = false;
         private int lastRequestedWidth = 0;
@@ -357,6 +469,13 @@ namespace Canal420.UI
         public bool IsVSyncEnabled => currentVSyncEnabled;
         public int CurrentAntiAliasingMode => currentAntiAliasing;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+            RetroUIStyle.ResetStaticCache();
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -367,7 +486,11 @@ namespace Canal420.UI
 
             Instance = this;
 
+            LocalizationService.OnLanguageChanged += HandleLanguageChanged;
+            InputFacade.OnBindingsChanged += RefreshKeybindLabels;
+
             LoadAllPrefs();
+            LocalizationService.SetLanguage(currentLanguage, savePrefs: false);
             BuildDynamicResolutionOptions();
             SyncResolutionIndexWithCurrentTarget();
             ApplyResolutionSetting();
@@ -395,6 +518,15 @@ namespace Canal420.UI
 
         private void OnDestroy()
         {
+            LocalizationService.OnLanguageChanged -= HandleLanguageChanged;
+            InputFacade.OnBindingsChanged -= RefreshKeybindLabels;
+            InputFacade.CancelActiveRebind();
+
+            if (isSettingsOpen)
+            {
+                isSettingsOpen = false;
+                ModalCoordinator.PopModal(ModalId.Settings, cachedPlayer, restoreControls: false);
+            }
             if (hasCapturedOriginalPipeline)
             {
                 QualitySettings.renderPipeline = originalQualityPipelineAsset;
@@ -422,41 +554,39 @@ namespace Canal420.UI
 
         private void LoadAllPrefs()
         {
-            currentVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefKeyVolume, DefaultVolume));
-            currentBrightness = Mathf.Clamp(PlayerPrefs.GetFloat(PrefKeyBrightness, DefaultBrightness), 0f, MaxBrightness);
-            currentQualityTier = Mathf.Clamp(PlayerPrefs.GetInt(PrefKeyQuality, DefaultQualityTier), 0, 3);
-            currentResolutionPreset = Mathf.Clamp(PlayerPrefs.GetInt(PrefKeyResolution, DefaultResolutionPreset), 0, 3);
-            currentDisplayMode = Mathf.Clamp(PlayerPrefs.GetInt(PrefKeyDisplayMode, DefaultDisplayMode), 0, 1);
-            currentBrightShadows = PlayerPrefs.GetInt(PrefKeyBrightShadows, DefaultBrightShadows ? 1 : 0) == 1;
-            currentVSyncEnabled = PlayerPrefs.GetInt(PrefKeyVSync, DefaultVSyncEnabled ? 1 : 0) == 1;
-            currentAntiAliasing = Mathf.Clamp(PlayerPrefs.GetInt(PrefKeyAntiAliasing, DefaultAntiAliasing), 0, 2);
+            currentVolume = SettingsStore.GetVolume();
+            currentBrightness = SettingsStore.GetBrightness();
+            currentQualityTier = SettingsStore.GetQualityTier();
+            currentResolutionPreset = SettingsStore.GetResolutionPreset();
+            currentDisplayMode = SettingsStore.GetDisplayMode();
+            currentBrightShadows = SettingsStore.GetBrightShadows();
+            currentVSyncEnabled = SettingsStore.GetVSyncEnabled();
+            currentAntiAliasing = SettingsStore.GetAntiAliasing();
 
-            hasCustomResolutionSelection = PlayerPrefs.HasKey(PrefKeyResWidth) && PlayerPrefs.HasKey(PrefKeyResHeight);
-            if (hasCustomResolutionSelection)
-            {
-                currentResWidth = PlayerPrefs.GetInt(PrefKeyResWidth, 0);
-                currentResHeight = PlayerPrefs.GetInt(PrefKeyResHeight, 0);
-                if (currentResWidth < 640 || currentResHeight < 480)
-                {
-                    hasCustomResolutionSelection = false;
-                }
-            }
+            hasCustomResolutionSelection = SettingsStore.TryGetCustomResolution(out currentResWidth, out currentResHeight);
 
-            currentSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(PlayerController.PrefKeySensitivity, DefaultSensitivity), 0.25f, 3.0f);
-            currentInvertY = PlayerPrefs.GetInt(PlayerController.PrefKeyInvertY, DefaultInvertY ? 1 : 0) == 1;
-            currentFov = Mathf.Clamp(PlayerPrefs.GetFloat(PlayerController.PrefKeyFov, DefaultFov), 50f, 85f);
-            currentHeadbobScale = Mathf.Clamp(PlayerPrefs.GetFloat(PlayerController.PrefKeyHeadbobScale, DefaultHeadbobScale), 0f, 1.5f);
+            currentSensitivity = SettingsStore.GetSensitivity();
+            currentInvertY = SettingsStore.GetInvertY();
+            currentFov = SettingsStore.GetFov();
+            currentHeadbobScale = SettingsStore.GetHeadbobScale();
 
-            currentSubtitleScale = Mathf.Clamp(PlayerPrefs.GetFloat(PrefKeySubtitleScale, DefaultSubtitleScale), 0.85f, 1.35f);
-            currentInstantSubtitles = PlayerPrefs.GetInt(PrefKeyInstantSubtitles, DefaultInstantSubtitles ? 1 : 0) == 1;
+            currentSubtitleScale = SettingsStore.GetSubtitleScale();
+            currentInstantSubtitles = SettingsStore.GetInstantSubtitles();
+            currentReducedFlashing = SettingsStore.GetReducedFlashing();
+            currentVoiceTVBusVolume = SettingsStore.GetVoiceTVBusVolume();
+            currentAmbienceSfxBusVolume = SettingsStore.GetAmbienceSfxBusVolume();
+            currentHorrorStingersBusVolume = SettingsStore.GetHorrorStingersBusVolume();
+            currentCrouchToggle = SettingsStore.GetCrouchToggle();
+            currentSprintToggle = SettingsStore.GetSprintToggle();
+            currentZoomToggle = SettingsStore.GetZoomToggle();
+            currentLanguage = SettingsStore.GetLanguage();
         }
 
         private void Update()
         {
             bool inDayTransitionOrEnd = DayManager.Instance != null &&
                                         (DayManager.Instance.IsTransitioning ||
-                                         DayManager.Instance.IsDemoEnded ||
-                                         DayManager.Instance.CurrentDay == GameDay.Day4_Prelude);
+                                         DayManager.Instance.IsDemoEnded);
 
             bool inMainMenu = MainMenuUI.IsAnyOpen;
 
@@ -475,6 +605,9 @@ namespace Canal420.UI
 
         private void HandleShortcuts()
         {
+            if (InputFacade.IsRebindingOrJustEnded)
+                return;
+
             Keyboard kb = Keyboard.current;
             Gamepad pad = Gamepad.current;
 
@@ -508,11 +641,8 @@ namespace Canal420.UI
                 }
             }
 
-            bool toggleKeyPressed = (kb != null && (kb.escapeKey.wasPressedThisFrame ||
-                                                    kb.oKey.wasPressedThisFrame ||
-                                                    kb.f1Key.wasPressedThisFrame)) ||
-                                    (pad != null && (pad.startButton.wasPressedThisFrame ||
-                                                     (isSettingsOpen && pad.buttonEast.wasPressedThisFrame)));
+            bool toggleKeyPressed = InputFacade.WasPressedThisFrame(GameVerb.Pause) ||
+                                    (isSettingsOpen && pad != null && pad.buttonEast.wasPressedThisFrame);
 
             if (!toggleKeyPressed)
                 return;
@@ -573,34 +703,17 @@ namespace Canal420.UI
                 return;
             }
 
-            // Options is the only view allowed to open on top of the live menu.
+            // Options is the only view allowed to open on top of the live menu, Day 2 News, or Day 4 epilogue.
             if (!isActiveAndEnabled) return;
-            if (!MainMenuUI.IsMainMenuOpen && !ObjectiveHUD.CanOpenGameplayModal(allowTvTuning: true)) return;
+            if (!MainMenuUI.IsMainMenuOpen && !ObjectiveHUD.CanOpenGameplayModal(allowTvTuning: true, allowPauseSettings: true)) return;
 
             EnsureEventSystemExists();
             BuildUIIfNeeded();
 
-            cachedPlayer = FindAnyObjectByType<PlayerController>();
-            if (cachedPlayer != null)
-            {
-                savedCanMove = cachedPlayer.CanMove;
-                savedCanLook = cachedPlayer.CanLook;
-                savedCursorLocked = cachedPlayer.IsCursorLocked;
-                cachedPlayer.SetControlsEnabled(moveEnabled: false, lookEnabled: false, lockCursor: false);
-            }
-            else
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-
-            savedTimeScale = Time.timeScale;
-            savedAudioPause = AudioListener.pause;
+            cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             isSettingsOpen = true;
             openedAtFrame = Time.frameCount;
-            ObjectiveHUD.IsBlockingModalOpen = true;
-            Time.timeScale = MainMenuUI.IsAnyOpen ? 1f : 0f;
-            AudioListener.pause = !MainMenuUI.IsAnyOpen;
+            ModalCoordinator.PushModal(ModalId.Settings, cachedPlayer, pauseWorld: !MainMenuUI.IsAnyOpen);
 
             bool fromMainMenu = MainMenuUI.IsMainMenuOpen;
             if (restartGameBtnObj != null)
@@ -614,8 +727,8 @@ namespace Canal420.UI
             if (gameSessionHintText != null)
             {
                 gameSessionHintText.text = fromMainMenu
-                    ? "Preferências salvas automaticamente."
-                    : "Reiniciar recomeça a partir do Dia 1.";
+                    ? LocalizationService.Get("settings.game.hint_menu", "Preferências salvas automaticamente.")
+                    : LocalizationService.Get("settings.game.hint_gameplay", "Reiniciar recomeça a partir do Dia 1.");
             }
             if (gameTabContentRect != null)
             {
@@ -623,7 +736,9 @@ namespace Canal420.UI
             }
             if (closeResumeBtnText != null)
             {
-                closeResumeBtnText.text = fromMainMenu ? "VOLTAR" : "RETOMAR";
+                closeResumeBtnText.text = fromMainMenu
+                    ? LocalizationService.Get("settings.back", "VOLTAR")
+                    : LocalizationService.Get("settings.resume", "RETOMAR");
             }
 
             SyncControlsFromCurrentValues();
@@ -640,10 +755,10 @@ namespace Canal420.UI
         {
             if (!isSettingsOpen) return;
 
+            InputFacade.CancelActiveRebind();
             FlushPendingBrightnessProbeRefresh();
             isSettingsOpen = false;
-            AudioListener.pause = false;
-            PlayerPrefs.Save();
+            PreferenceStore.Save();
 
             if (EventSystem.current != null)
             {
@@ -655,46 +770,15 @@ namespace Canal420.UI
                 modalOverlayObj.SetActive(false);
             }
 
-            if (MainMenuUI.IsAnyOpen)
-            {
-                Time.timeScale = 1f;
-                ObjectiveHUD.IsBlockingModalOpen = true;
-                ObjectiveHUD.NotifyModalClosedThisFrame();
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-                PlayMenuTick(0.28f, 0.88f);
-                return;
-            }
+            bool fromMainMenu = MainMenuUI.IsAnyOpen;
+            if (cachedPlayer == null) cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
+            ModalCoordinator.PopModal(
+                ModalId.Settings,
+                cachedPlayer,
+                restoreControls: restorePlayerState && !fromMainMenu,
+                suppressInteractionSeconds: fromMainMenu ? 0f : 0.20f);
 
-            Time.timeScale = restorePlayerState ? savedTimeScale : 1f;
-            AudioListener.pause = restorePlayerState && savedAudioPause;
-            ObjectiveHUD.IsBlockingModalOpen = false;
-            ObjectiveHUD.NotifyModalClosedThisFrame();
-
-            if (InteractionSystem.Instance != null)
-            {
-                InteractionSystem.Instance.SuppressInteractionBriefly(0.20f);
-            }
-
-            if (restorePlayerState)
-            {
-                if (cachedPlayer == null) cachedPlayer = FindAnyObjectByType<PlayerController>();
-                if (cachedPlayer != null)
-                {
-                    cachedPlayer.SetControlsEnabled(
-                        moveEnabled: savedCanMove,
-                        lookEnabled: savedCanLook,
-                        lockCursor: savedCursorLocked || savedCanLook
-                    );
-                }
-                else
-                {
-                    Cursor.lockState = CursorLockMode.Locked;
-                    Cursor.visible = false;
-                }
-            }
-
-            if (restorePlayerState)
+            if (fromMainMenu || restorePlayerState)
             {
                 PlayMenuTick(0.28f, 0.88f);
             }
@@ -742,7 +826,7 @@ namespace Canal420.UI
 
             if (activeSectionTitleText != null)
             {
-                activeSectionTitleText.text = SectionHeaders[activeTabIndex];
+                activeSectionTitleText.text = LocalizationService.Get(SectionHeaderLocKeys[activeTabIndex], SectionHeaders[activeTabIndex]);
             }
 
             if (playTick)
@@ -755,16 +839,132 @@ namespace Canal420.UI
         {
             if (suppressSliderCallbacks) return;
             currentVolume = Mathf.Clamp01(val);
-            PlayerPrefs.SetFloat(PrefKeyVolume, currentVolume);
+            SettingsStore.SetVolume(currentVolume);
             ApplyAudioSetting(playTick: true);
             RefreshValueLabels();
+        }
+
+        private void OnVoiceTVBusSliderChanged(float val)
+        {
+            if (suppressSliderCallbacks) return;
+            currentVoiceTVBusVolume = Mathf.Clamp01(val);
+            SettingsStore.SetVoiceTVBusVolume(currentVoiceTVBusVolume);
+            ApplyAudioSetting(playTick: true);
+            RefreshValueLabels();
+        }
+
+        private void OnAmbienceSfxBusSliderChanged(float val)
+        {
+            if (suppressSliderCallbacks) return;
+            currentAmbienceSfxBusVolume = Mathf.Clamp01(val);
+            SettingsStore.SetAmbienceSfxBusVolume(currentAmbienceSfxBusVolume);
+            ApplyAudioSetting(playTick: true);
+            RefreshValueLabels();
+        }
+
+        private void OnHorrorStingersBusSliderChanged(float val)
+        {
+            if (suppressSliderCallbacks) return;
+            currentHorrorStingersBusVolume = Mathf.Clamp01(val);
+            SettingsStore.SetHorrorStingersBusVolume(currentHorrorStingersBusVolume);
+            ApplyAudioSetting(playTick: true);
+            RefreshValueLabels();
+        }
+
+        private void ToggleReducedFlashing()
+        {
+            currentReducedFlashing = !currentReducedFlashing;
+            SettingsStore.SetReducedFlashing(currentReducedFlashing);
+            RefreshToggleVisuals();
+            PlayMenuTick(0.32f, currentReducedFlashing ? 1.08f : 0.92f);
+        }
+
+        private void ToggleCrouchMode()
+        {
+            currentCrouchToggle = !currentCrouchToggle;
+            SettingsStore.SetCrouchToggle(currentCrouchToggle);
+            RefreshToggleVisuals();
+            PlayMenuTick(0.32f, currentCrouchToggle ? 1.08f : 0.92f);
+        }
+
+        private void ToggleSprintMode()
+        {
+            currentSprintToggle = !currentSprintToggle;
+            SettingsStore.SetSprintToggle(currentSprintToggle);
+            RefreshToggleVisuals();
+            PlayMenuTick(0.32f, currentSprintToggle ? 1.08f : 0.92f);
+        }
+
+        private void ToggleZoomMode()
+        {
+            currentZoomToggle = !currentZoomToggle;
+            SettingsStore.SetZoomToggle(currentZoomToggle);
+            RefreshToggleVisuals();
+            PlayMenuTick(0.32f, currentZoomToggle ? 1.08f : 0.92f);
+        }
+
+        private void ToggleLanguage()
+        {
+            currentLanguage = string.Equals(currentLanguage, LocalizationService.EnUs, StringComparison.OrdinalIgnoreCase)
+                ? LocalizationService.PtBr
+                : LocalizationService.EnUs;
+            LocalizationService.SetLanguage(currentLanguage, savePrefs: true);
+            RefreshLocalizedTexts();
+            RefreshToggleVisuals();
+            PlayMenuTick(0.34f, 1.05f);
+        }
+
+        private void HandleLanguageChanged(string lang)
+        {
+            currentLanguage = SettingsStore.NormalizeLanguageCode(lang);
+            RefreshLocalizedTexts();
+            RefreshToggleVisuals();
+            RefreshValueLabels();
+            RefreshQualityVisuals();
+            RefreshAntiAliasingVisuals();
+            RefreshDisplayModeVisuals();
+            RefreshBrightShadowsVisuals();
+            RefreshVSyncVisuals();
+        }
+
+        private void BeginRebindForVerb(GameVerb verb)
+        {
+            if (InputFacade.IsRebinding)
+                return;
+
+            if (keybindChipTexts.TryGetValue(verb, out Text chipTxt) && chipTxt != null)
+            {
+                chipTxt.text = LocalizationService.Get("settings.controls.listening", "Pressione...");
+                chipTxt.color = RetroUIStyle.AmberHighlight;
+            }
+            PlayMenuTick(0.28f, 1.10f);
+
+            InputFacade.StartInteractiveRebind(
+                verb,
+                _ =>
+                {
+                    RefreshKeybindLabels();
+                    PlayMenuTick(0.32f, 1.06f);
+                },
+                () =>
+                {
+                    RefreshKeybindLabels();
+                    PlayMenuTick(0.24f, 0.88f);
+                });
+        }
+
+        private void OnResetBindingsClicked()
+        {
+            InputFacade.ResetAllBindingsToDefault(saveToSettings: true);
+            RefreshKeybindLabels();
+            PlayMenuTick(0.32f, 0.96f);
         }
 
         private void OnBrightnessSliderChanged(float val)
         {
             if (suppressSliderCallbacks) return;
             currentBrightness = Mathf.Clamp(val, 0f, MaxBrightness);
-            PlayerPrefs.SetFloat(PrefKeyBrightness, currentBrightness);
+            SettingsStore.SetBrightness(currentBrightness);
             ApplyBrightnessSetting(refreshReflectionProbes: false);
             pendingProbeRefreshOnBrightnessDrag = true;
             ScheduleDeferredBrightnessProbeRefresh();
@@ -775,7 +975,7 @@ namespace Canal420.UI
         {
             if (suppressSliderCallbacks) return;
             currentSubtitleScale = Mathf.Clamp(val, 0.85f, 1.35f);
-            PlayerPrefs.SetFloat(PrefKeySubtitleScale, currentSubtitleScale);
+            SettingsStore.SetSubtitleScale(currentSubtitleScale);
             ApplySubtitlePreferences();
             RefreshValueLabels();
         }
@@ -783,7 +983,7 @@ namespace Canal420.UI
         private void ToggleInstantSubtitles()
         {
             currentInstantSubtitles = !currentInstantSubtitles;
-            PlayerPrefs.SetInt(PrefKeyInstantSubtitles, currentInstantSubtitles ? 1 : 0);
+            SettingsStore.SetInstantSubtitles(currentInstantSubtitles);
             ApplySubtitlePreferences();
             RefreshToggleVisuals();
             PlayMenuTick(0.32f, currentInstantSubtitles ? 1.08f : 0.92f);
@@ -793,7 +993,7 @@ namespace Canal420.UI
         {
             if (suppressSliderCallbacks) return;
             currentSensitivity = Mathf.Clamp(val, 0.25f, 3.0f);
-            PlayerPrefs.SetFloat(PlayerController.PrefKeySensitivity, currentSensitivity);
+            SettingsStore.SetSensitivity(currentSensitivity);
             ApplyPlayerPreferences();
             RefreshValueLabels();
         }
@@ -801,7 +1001,7 @@ namespace Canal420.UI
         private void ToggleInvertY()
         {
             currentInvertY = !currentInvertY;
-            PlayerPrefs.SetInt(PlayerController.PrefKeyInvertY, currentInvertY ? 1 : 0);
+            SettingsStore.SetInvertY(currentInvertY);
             ApplyPlayerPreferences();
             RefreshToggleVisuals();
             PlayMenuTick(0.32f, currentInvertY ? 1.08f : 0.92f);
@@ -811,7 +1011,7 @@ namespace Canal420.UI
         {
             if (suppressSliderCallbacks) return;
             currentFov = Mathf.Clamp(Mathf.Round(val), 50f, 85f);
-            PlayerPrefs.SetFloat(PlayerController.PrefKeyFov, currentFov);
+            SettingsStore.SetFov(currentFov);
             ApplyPlayerPreferences(previewCameraFovWhilePaused: true);
             RefreshValueLabels();
         }
@@ -820,7 +1020,7 @@ namespace Canal420.UI
         {
             if (suppressSliderCallbacks) return;
             currentHeadbobScale = Mathf.Clamp(val, 0f, 1.5f);
-            PlayerPrefs.SetFloat(PlayerController.PrefKeyHeadbobScale, currentHeadbobScale);
+            SettingsStore.SetHeadbobScale(currentHeadbobScale);
             ApplyPlayerPreferences();
             RefreshValueLabels();
         }
@@ -828,7 +1028,7 @@ namespace Canal420.UI
         private void SelectQualityTier(int tier)
         {
             currentQualityTier = Mathf.Clamp(tier, 0, 3);
-            PlayerPrefs.SetInt(PrefKeyQuality, currentQualityTier);
+            SettingsStore.SetQualityTier(currentQualityTier);
             ApplyQualitySetting();
             RefreshQualityVisuals();
             PlayMenuTick(0.35f, 1.05f);
@@ -837,7 +1037,7 @@ namespace Canal420.UI
         private void SelectAntiAliasingMode(int mode)
         {
             currentAntiAliasing = Mathf.Clamp(mode, 0, 2);
-            PlayerPrefs.SetInt(PrefKeyAntiAliasing, currentAntiAliasing);
+            SettingsStore.SetAntiAliasing(currentAntiAliasing);
             ApplyAntiAliasingSetting();
             RefreshAntiAliasingVisuals();
             PlayMenuTick(0.35f, 1.05f);
@@ -865,8 +1065,7 @@ namespace Canal420.UI
             hasCustomResolutionSelection = true;
             currentResWidth = opt.width;
             currentResHeight = opt.height;
-            PlayerPrefs.SetInt(PrefKeyResWidth, currentResWidth);
-            PlayerPrefs.SetInt(PrefKeyResHeight, currentResHeight);
+            SettingsStore.SetCustomResolution(currentResWidth, currentResHeight);
 
             ApplyResolutionSetting(explicitUserChoice: true);
             RefreshResolutionVisuals();
@@ -876,7 +1075,7 @@ namespace Canal420.UI
         private void ToggleDisplayMode()
         {
             currentDisplayMode = currentDisplayMode == 0 ? 1 : 0;
-            PlayerPrefs.SetInt(PrefKeyDisplayMode, currentDisplayMode);
+            SettingsStore.SetDisplayMode(currentDisplayMode);
             ApplyResolutionSetting(explicitUserChoice: true);
             RefreshDisplayModeVisuals();
             PlayMenuTick(0.35f, currentDisplayMode == 0 ? 1.06f : 0.94f);
@@ -885,7 +1084,7 @@ namespace Canal420.UI
         private void ToggleBrightShadows()
         {
             currentBrightShadows = !currentBrightShadows;
-            PlayerPrefs.SetInt(PrefKeyBrightShadows, currentBrightShadows ? 1 : 0);
+            SettingsStore.SetBrightShadows(currentBrightShadows);
             ApplyBrightShadowsSetting();
             RefreshBrightShadowsVisuals();
             PlayMenuTick(0.35f, currentBrightShadows ? 1.08f : 0.92f);
@@ -894,7 +1093,7 @@ namespace Canal420.UI
         private void ToggleVSync()
         {
             currentVSyncEnabled = !currentVSyncEnabled;
-            PlayerPrefs.SetInt(PrefKeyVSync, currentVSyncEnabled ? 1 : 0);
+            SettingsStore.SetVSyncEnabled(currentVSyncEnabled);
             ApplyVSyncOrFrameRateCap();
             RefreshVSyncVisuals();
             PlayMenuTick(0.35f, currentVSyncEnabled ? 1.08f : 0.92f);
@@ -920,25 +1119,41 @@ namespace Canal420.UI
             currentHeadbobScale = DefaultHeadbobScale;
             currentSubtitleScale = DefaultSubtitleScale;
             currentInstantSubtitles = DefaultInstantSubtitles;
+            currentReducedFlashing = DefaultReducedFlashing;
+            currentVoiceTVBusVolume = DefaultBusGain;
+            currentAmbienceSfxBusVolume = DefaultBusGain;
+            currentHorrorStingersBusVolume = DefaultBusGain;
+            currentCrouchToggle = DefaultCrouchToggle;
+            currentSprintToggle = DefaultSprintToggle;
+            currentZoomToggle = DefaultZoomToggle;
+            currentLanguage = SettingsStore.DefaultLanguage;
 
-            PlayerPrefs.SetFloat(PrefKeyVolume, currentVolume);
-            PlayerPrefs.SetFloat(PrefKeyBrightness, currentBrightness);
-            PlayerPrefs.SetInt(PrefKeyQuality, currentQualityTier);
-            PlayerPrefs.SetInt(PrefKeyResolution, currentResolutionPreset);
-            PlayerPrefs.DeleteKey(PrefKeyResWidth);
-            PlayerPrefs.DeleteKey(PrefKeyResHeight);
-            PlayerPrefs.SetInt(PrefKeyDisplayMode, currentDisplayMode);
-            PlayerPrefs.SetInt(PrefKeyBrightShadows, currentBrightShadows ? 1 : 0);
-            PlayerPrefs.SetInt(PrefKeyVSync, currentVSyncEnabled ? 1 : 0);
-            PlayerPrefs.SetInt(PrefKeyAntiAliasing, currentAntiAliasing);
+            SettingsStore.SetVolume(currentVolume);
+            SettingsStore.SetBrightness(currentBrightness);
+            SettingsStore.SetQualityTier(currentQualityTier);
+            SettingsStore.SetResolutionPreset(currentResolutionPreset);
+            SettingsStore.ClearCustomResolution();
+            SettingsStore.SetDisplayMode(currentDisplayMode);
+            SettingsStore.SetBrightShadows(currentBrightShadows);
+            SettingsStore.SetVSyncEnabled(currentVSyncEnabled);
+            SettingsStore.SetAntiAliasing(currentAntiAliasing);
 
-            PlayerPrefs.SetFloat(PlayerController.PrefKeySensitivity, currentSensitivity);
-            PlayerPrefs.SetInt(PlayerController.PrefKeyInvertY, currentInvertY ? 1 : 0);
-            PlayerPrefs.SetFloat(PlayerController.PrefKeyFov, currentFov);
-            PlayerPrefs.SetFloat(PlayerController.PrefKeyHeadbobScale, currentHeadbobScale);
-            PlayerPrefs.SetFloat(PrefKeySubtitleScale, currentSubtitleScale);
-            PlayerPrefs.SetInt(PrefKeyInstantSubtitles, currentInstantSubtitles ? 1 : 0);
-            PlayerPrefs.Save();
+            SettingsStore.SetSensitivity(currentSensitivity);
+            SettingsStore.SetInvertY(currentInvertY);
+            SettingsStore.SetFov(currentFov);
+            SettingsStore.SetHeadbobScale(currentHeadbobScale);
+            SettingsStore.SetSubtitleScale(currentSubtitleScale);
+            SettingsStore.SetInstantSubtitles(currentInstantSubtitles);
+            SettingsStore.SetReducedFlashing(currentReducedFlashing);
+            SettingsStore.SetVoiceTVBusVolume(currentVoiceTVBusVolume);
+            SettingsStore.SetAmbienceSfxBusVolume(currentAmbienceSfxBusVolume);
+            SettingsStore.SetHorrorStingersBusVolume(currentHorrorStingersBusVolume);
+            SettingsStore.SetCrouchToggle(currentCrouchToggle);
+            SettingsStore.SetSprintToggle(currentSprintToggle);
+            SettingsStore.SetZoomToggle(currentZoomToggle);
+            InputFacade.ResetAllBindingsToDefault(saveToSettings: false);
+            LocalizationService.SetLanguage(currentLanguage, savePrefs: true);
+            SettingsStore.Save();
 
             SyncResolutionIndexWithCurrentTarget();
             SyncControlsFromCurrentValues();
@@ -966,21 +1181,29 @@ namespace Canal420.UI
 
             if (savePrefs)
             {
-                PlayerPrefs.SetFloat(PrefKeyVolume, currentVolume);
-                PlayerPrefs.SetFloat(PrefKeyBrightness, currentBrightness);
-                PlayerPrefs.SetInt(PrefKeyQuality, currentQualityTier);
-                PlayerPrefs.SetInt(PrefKeyResolution, currentResolutionPreset);
-                PlayerPrefs.SetInt(PrefKeyDisplayMode, currentDisplayMode);
-                PlayerPrefs.SetInt(PrefKeyBrightShadows, currentBrightShadows ? 1 : 0);
-                PlayerPrefs.SetInt(PrefKeyVSync, currentVSyncEnabled ? 1 : 0);
-                PlayerPrefs.SetInt(PrefKeyAntiAliasing, currentAntiAliasing);
-                PlayerPrefs.SetFloat(PlayerController.PrefKeySensitivity, currentSensitivity);
-                PlayerPrefs.SetInt(PlayerController.PrefKeyInvertY, currentInvertY ? 1 : 0);
-                PlayerPrefs.SetFloat(PlayerController.PrefKeyFov, currentFov);
-                PlayerPrefs.SetFloat(PlayerController.PrefKeyHeadbobScale, currentHeadbobScale);
-                PlayerPrefs.SetFloat(PrefKeySubtitleScale, currentSubtitleScale);
-                PlayerPrefs.SetInt(PrefKeyInstantSubtitles, currentInstantSubtitles ? 1 : 0);
-                PlayerPrefs.Save();
+                SettingsStore.SetVolume(currentVolume);
+                SettingsStore.SetBrightness(currentBrightness);
+                SettingsStore.SetQualityTier(currentQualityTier);
+                SettingsStore.SetResolutionPreset(currentResolutionPreset);
+                SettingsStore.SetDisplayMode(currentDisplayMode);
+                SettingsStore.SetBrightShadows(currentBrightShadows);
+                SettingsStore.SetVSyncEnabled(currentVSyncEnabled);
+                SettingsStore.SetAntiAliasing(currentAntiAliasing);
+                SettingsStore.SetSensitivity(currentSensitivity);
+                SettingsStore.SetInvertY(currentInvertY);
+                SettingsStore.SetFov(currentFov);
+                SettingsStore.SetHeadbobScale(currentHeadbobScale);
+                SettingsStore.SetSubtitleScale(currentSubtitleScale);
+                SettingsStore.SetInstantSubtitles(currentInstantSubtitles);
+                SettingsStore.SetReducedFlashing(currentReducedFlashing);
+                SettingsStore.SetVoiceTVBusVolume(currentVoiceTVBusVolume);
+                SettingsStore.SetAmbienceSfxBusVolume(currentAmbienceSfxBusVolume);
+                SettingsStore.SetHorrorStingersBusVolume(currentHorrorStingersBusVolume);
+                SettingsStore.SetCrouchToggle(currentCrouchToggle);
+                SettingsStore.SetSprintToggle(currentSprintToggle);
+                SettingsStore.SetZoomToggle(currentZoomToggle);
+                SettingsStore.SetLanguage(currentLanguage);
+                SettingsStore.Save();
             }
         }
 
@@ -988,7 +1211,7 @@ namespace Canal420.UI
         {
             if (cachedPlayer == null)
             {
-                cachedPlayer = FindAnyObjectByType<PlayerController>();
+                cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             }
             if (cachedPlayer != null)
             {
@@ -997,7 +1220,7 @@ namespace Canal420.UI
 
             if (previewCameraFovWhilePaused && isSettingsOpen && !MainMenuUI.IsMainMenuOpen)
             {
-                Camera mainCam = Camera.main;
+                Camera mainCam = GetMainCamera();
                 if (mainCam != null)
                 {
                     mainCam.fieldOfView = currentFov;
@@ -1018,6 +1241,10 @@ namespace Canal420.UI
             AudioListener.volume = currentVolume;
             if (Canal420AudioManager.Instance != null)
             {
+                Canal420AudioManager.Instance.ApplyGroupedBusVolumes(
+                    currentVoiceTVBusVolume,
+                    currentAmbienceSfxBusVolume,
+                    currentHorrorStingersBusVolume);
                 Canal420AudioManager.Instance.SetUserMasterVolume(currentVolume, playFeedbackTick: playTick);
             }
         }
@@ -1052,9 +1279,21 @@ namespace Canal420.UI
             deferredProbeRefreshCoroutine = StartCoroutine(DeferredBrightnessProbeRefreshCoroutine());
         }
 
+        private static readonly WaitForSecondsRealtime DeferredProbeRefreshWait = new WaitForSecondsRealtime(0.16f);
+        private Camera cachedMainCamera;
+
+        private Camera GetMainCamera()
+        {
+            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            {
+                cachedMainCamera = Camera.main;
+            }
+            return cachedMainCamera;
+        }
+
         private System.Collections.IEnumerator DeferredBrightnessProbeRefreshCoroutine()
         {
-            yield return new WaitForSecondsRealtime(0.16f);
+            yield return DeferredProbeRefreshWait;
             deferredProbeRefreshCoroutine = null;
             FlushPendingBrightnessProbeRefresh();
         }
@@ -1100,7 +1339,7 @@ namespace Canal420.UI
         private void ApplyQualitySetting()
         {
             UniversalRenderPipelineAsset urp = EnsureRuntimeUrpPipelineClone();
-            Camera mainCam = Camera.main;
+            Camera mainCam = GetMainCamera();
             UniversalAdditionalCameraData camData = mainCam != null ? mainCam.GetComponent<UniversalAdditionalCameraData>() : null;
 
             switch (currentQualityTier)
@@ -1110,7 +1349,7 @@ namespace Canal420.UI
                     {
                         urp.renderScale = 0.80f;
                         urp.msaaSampleCount = 1;
-                        urp.shadowDistance = 16f;
+                        urp.shadowDistance = 12f;
                         urp.additionalLightsShadowmapResolution = 2048;
                     }
                     ApplyVSyncOrFrameRateCap();
@@ -1119,17 +1358,18 @@ namespace Canal420.UI
                     if (camData != null)
                     {
                         camData.dithering = true;
+                        camData.SetRenderer(Canal420AssetPaths.RendererIndexNoSsao);
                     }
                     if (SanityEffects.Instance != null) SanityEffects.Instance.SetFilmGrainQualityScale(0f);
-                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: false);
+                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: false, qualityTier: 0);
                     break;
 
                 case 1:
                     if (urp != null)
                     {
                         urp.renderScale = 0.92f;
-                        urp.msaaSampleCount = 2;
-                        urp.shadowDistance = 20f;
+                        urp.msaaSampleCount = 1;
+                        urp.shadowDistance = 14f;
                         urp.additionalLightsShadowmapResolution = 2048;
                     }
                     ApplyVSyncOrFrameRateCap();
@@ -1138,17 +1378,18 @@ namespace Canal420.UI
                     if (camData != null)
                     {
                         camData.dithering = true;
+                        camData.SetRenderer(Canal420AssetPaths.RendererIndexHalfSsao);
                     }
                     if (SanityEffects.Instance != null) SanityEffects.Instance.SetFilmGrainQualityScale(0.75f);
-                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: true);
+                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: true, qualityTier: 1);
                     break;
 
                 case 2:
                     if (urp != null)
                     {
                         urp.renderScale = 1.00f;
-                        urp.msaaSampleCount = 2;
-                        urp.shadowDistance = 22f;
+                        urp.msaaSampleCount = 1;
+                        urp.shadowDistance = 16f;
                         urp.additionalLightsShadowmapResolution = 4096;
                     }
                     ApplyVSyncOrFrameRateCap();
@@ -1157,17 +1398,18 @@ namespace Canal420.UI
                     if (camData != null)
                     {
                         camData.dithering = true;
+                        camData.SetRenderer(Canal420AssetPaths.RendererIndexDefault);
                     }
                     if (SanityEffects.Instance != null) SanityEffects.Instance.SetFilmGrainQualityScale(1f);
-                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: true);
+                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: true, qualityTier: 2);
                     break;
 
                 case 3:
                     if (urp != null)
                     {
                         urp.renderScale = 1.00f;
-                        urp.msaaSampleCount = 4;
-                        urp.shadowDistance = 26f;
+                        urp.msaaSampleCount = 1;
+                        urp.shadowDistance = 18f;
                         urp.additionalLightsShadowmapResolution = 4096;
                     }
                     ApplyVSyncOrFrameRateCap();
@@ -1176,9 +1418,10 @@ namespace Canal420.UI
                     if (camData != null)
                     {
                         camData.dithering = true;
+                        camData.SetRenderer(Canal420AssetPaths.RendererIndexDefault);
                     }
                     if (SanityEffects.Instance != null) SanityEffects.Instance.SetFilmGrainQualityScale(1f);
-                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: true);
+                    if (DayManager.Instance != null) DayManager.Instance.ApplyShadowQualityToInteriorLights(enableSoftShadows: true, qualityTier: 3);
                     break;
             }
 
@@ -1187,7 +1430,14 @@ namespace Canal420.UI
 
         private void ApplyAntiAliasingSetting()
         {
-            Camera mainCam = Camera.main;
+            UniversalRenderPipelineAsset urp = EnsureRuntimeUrpPipelineClone();
+            if (urp != null)
+            {
+                // Keep MSAA disabled when post-process AA (FXAA/SMAA) is active or when AA is Desligado (truly AA-free).
+                urp.msaaSampleCount = 1;
+            }
+
+            Camera mainCam = GetMainCamera();
             UniversalAdditionalCameraData camData = mainCam != null ? mainCam.GetComponent<UniversalAdditionalCameraData>() : null;
             if (camData == null)
                 return;
@@ -1537,6 +1787,9 @@ namespace Canal420.UI
         {
             suppressSliderCallbacks = true;
             if (audioSlider != null) audioSlider.value = currentVolume;
+            if (voiceTvBusSlider != null) voiceTvBusSlider.value = currentVoiceTVBusVolume;
+            if (ambienceSfxBusSlider != null) ambienceSfxBusSlider.value = currentAmbienceSfxBusVolume;
+            if (stingersBusSlider != null) stingersBusSlider.value = currentHorrorStingersBusVolume;
             if (brightnessSlider != null) brightnessSlider.value = currentBrightness;
             if (subtitleScaleSlider != null) subtitleScaleSlider.value = currentSubtitleScale;
             if (sensitivitySlider != null) sensitivitySlider.value = currentSensitivity;
@@ -1552,12 +1805,23 @@ namespace Canal420.UI
             RefreshBrightShadowsVisuals();
             RefreshVSyncVisuals();
             RefreshToggleVisuals();
+            RefreshKeybindLabels();
+            RefreshLocalizedTexts();
         }
 
         private void RefreshValueLabels()
         {
             if (audioValueText != null)
                 audioValueText.text = $"{Mathf.RoundToInt(currentVolume * 100f)}%";
+
+            if (voiceTvBusValueText != null)
+                voiceTvBusValueText.text = $"{Mathf.RoundToInt(currentVoiceTVBusVolume * 100f)}%";
+
+            if (ambienceSfxBusValueText != null)
+                ambienceSfxBusValueText.text = $"{Mathf.RoundToInt(currentAmbienceSfxBusVolume * 100f)}%";
+
+            if (stingersBusValueText != null)
+                stingersBusValueText.text = $"{Mathf.RoundToInt(currentHorrorStingersBusVolume * 100f)}%";
 
             if (brightnessValueText != null)
                 brightnessValueText.text = $"{Mathf.RoundToInt(currentBrightness * 100f)}%";
@@ -1572,7 +1836,7 @@ namespace Canal420.UI
                 fovValueText.text = $"{Mathf.RoundToInt(currentFov)}°";
 
             if (headbobValueText != null)
-                headbobValueText.text = currentHeadbobScale <= 0.02f ? "Desligado" : $"{Mathf.RoundToInt(currentHeadbobScale * 100f)}%";
+                headbobValueText.text = currentHeadbobScale <= 0.02f ? LocalizationService.Get("common.off", "Desligado") : $"{Mathf.RoundToInt(currentHeadbobScale * 100f)}%";
         }
 
         private void RefreshQualityVisuals()
@@ -1650,23 +1914,191 @@ namespace Canal420.UI
         private void RefreshDisplayModeVisuals()
         {
             bool isFullscreen = currentDisplayMode == 0;
-            ApplyToggleButtonStyle(displayModeButton, displayModeButtonBorder, displayModeButtonText, isFullscreen, isFullscreen ? "Tela cheia" : "Janela");
+            string label = isFullscreen
+                ? LocalizationService.Get("settings.display.fullscreen", "Tela cheia")
+                : LocalizationService.Get("settings.display.windowed", "Janela");
+            ApplyToggleButtonStyle(displayModeButton, displayModeButtonBorder, displayModeButtonText, isFullscreen, label);
         }
 
         private void RefreshBrightShadowsVisuals()
         {
-            ApplyToggleButtonStyle(brightShadowsButton, brightShadowsButtonBorder, brightShadowsButtonText, currentBrightShadows, currentBrightShadows ? "Ligado" : "Desligado");
+            string onLabel = LocalizationService.Get("common.on", "Ligado");
+            string offLabel = LocalizationService.Get("common.off", "Desligado");
+            ApplyToggleButtonStyle(brightShadowsButton, brightShadowsButtonBorder, brightShadowsButtonText, currentBrightShadows, currentBrightShadows ? onLabel : offLabel);
         }
 
         private void RefreshVSyncVisuals()
         {
-            ApplyToggleButtonStyle(vSyncButton, vSyncButtonBorder, vSyncButtonText, currentVSyncEnabled, currentVSyncEnabled ? "Ligado" : "Desligado");
+            string onLabel = LocalizationService.Get("common.on", "Ligado");
+            string offLabel = LocalizationService.Get("common.off", "Desligado");
+            ApplyToggleButtonStyle(vSyncButton, vSyncButtonBorder, vSyncButtonText, currentVSyncEnabled, currentVSyncEnabled ? onLabel : offLabel);
         }
 
         private void RefreshToggleVisuals()
         {
-            ApplyToggleButtonStyle(instantSubtitlesButton, instantSubtitlesButtonBorder, instantSubtitlesButtonText, currentInstantSubtitles, currentInstantSubtitles ? "Ligado" : "Desligado");
-            ApplyToggleButtonStyle(invertYButton, invertYButtonBorder, invertYButtonText, currentInvertY, currentInvertY ? "Ligado" : "Desligado");
+            string onLabel = LocalizationService.Get("common.on", "Ligado");
+            string offLabel = LocalizationService.Get("common.off", "Desligado");
+            string toggleLabel = LocalizationService.Get("settings.controls.mode_toggle", "Alternar");
+            string holdLabel = LocalizationService.Get("settings.controls.mode_hold", "Segurar");
+
+            ApplyToggleButtonStyle(instantSubtitlesButton, instantSubtitlesButtonBorder, instantSubtitlesButtonText, currentInstantSubtitles, currentInstantSubtitles ? onLabel : offLabel);
+            ApplyToggleButtonStyle(invertYButton, invertYButtonBorder, invertYButtonText, currentInvertY, currentInvertY ? onLabel : offLabel);
+            ApplyToggleButtonStyle(reducedFlashingButton, reducedFlashingButtonBorder, reducedFlashingButtonText, currentReducedFlashing, currentReducedFlashing ? onLabel : offLabel);
+
+            if (crouchModeButtonText != null)
+            {
+                crouchModeButtonText.text = (LocalizationService.Get("settings.controls.crouch_mode", "Agachar (Modo)") + ": " + (currentCrouchToggle ? toggleLabel : holdLabel));
+            }
+            if (sprintModeButtonText != null)
+            {
+                sprintModeButtonText.text = (LocalizationService.Get("settings.controls.sprint_mode", "Correr (Modo)") + ": " + (currentSprintToggle ? toggleLabel : holdLabel));
+            }
+            if (zoomModeButtonText != null)
+            {
+                zoomModeButtonText.text = (LocalizationService.Get("settings.controls.zoom_mode", "Aproximar olhar (Modo)") + ": " + (currentZoomToggle ? toggleLabel : holdLabel));
+            }
+
+            if (languageToggleButton != null)
+            {
+                bool isEn = string.Equals(currentLanguage, LocalizationService.EnUs, StringComparison.OrdinalIgnoreCase);
+                string langLabel = isEn
+                    ? LocalizationService.Get("settings.game.lang_enus", "English (US)")
+                    : LocalizationService.Get("settings.game.lang_ptbr", "Português (BR)");
+                ApplyToggleButtonStyle(languageToggleButton, languageToggleButtonBorder, languageToggleButtonText, isEn, langLabel);
+            }
+        }
+
+        private void RefreshKeybindLabels()
+        {
+            for (int i = 0; i < InputFacade.RebindableVerbs.Length; i++)
+            {
+                GameVerb v = InputFacade.RebindableVerbs[i];
+                if (keybindChipTexts.TryGetValue(v, out Text chipTxt) && chipTxt != null)
+                {
+                    chipTxt.text = InputFacade.GetBindingDisplayString(v);
+                    chipTxt.color = InputFacade.HasCustomOverride(v) ? RetroUIStyle.AmberHighlight : RetroUIStyle.OffWhiteText;
+                }
+            }
+        }
+
+        private void RefreshLocalizedTexts()
+        {
+            if (sidebarTitleText != null)
+                sidebarTitleText.text = LocalizationService.Get("settings.title", "OPÇÕES");
+            if (resetDefaultsBtnText != null)
+                resetDefaultsBtnText.text = LocalizationService.Get("settings.reset_defaults", "Restaurar padrão");
+            if (closeResumeBtnText != null)
+                closeResumeBtnText.text = MainMenuUI.IsAnyOpen
+                    ? LocalizationService.Get("settings.back", "VOLTAR")
+                    : LocalizationService.Get("settings.resume", "RETOMAR");
+
+            for (int i = 0; i < tabButtonTexts.Length; i++)
+            {
+                if (tabButtonTexts[i] != null)
+                    tabButtonTexts[i].text = LocalizationService.Get(TabLocKeys[i], TabTitles[i]);
+            }
+            if (activeSectionTitleText != null)
+            {
+                activeSectionTitleText.text = LocalizationService.Get(SectionHeaderLocKeys[activeTabIndex], SectionHeaders[activeTabIndex]);
+            }
+            for (int i = 0; i < qualityButtonTexts.Length; i++)
+            {
+                if (qualityButtonTexts[i] != null)
+                    qualityButtonTexts[i].text = LocalizationService.Get(QualityLocKeys[i], QualityLabels[i]);
+            }
+            for (int i = 0; i < aaButtonTexts.Length; i++)
+            {
+                if (aaButtonTexts[i] != null)
+                    aaButtonTexts[i].text = LocalizationService.Get(AntiAliasingLocKeys[i], AntiAliasingLabels[i]);
+            }
+            if (brightnessLabelText != null)
+                brightnessLabelText.text = LocalizationService.Get("settings.video.brightness", "Brilho");
+            if (qualityLabelText != null)
+                qualityLabelText.text = LocalizationService.Get("settings.video.quality", "Qualidade gráfica");
+            if (aaLabelText != null)
+                aaLabelText.text = LocalizationService.Get("settings.video.aa", "Anti-aliasing");
+            if (resolutionLabelText != null)
+                resolutionLabelText.text = LocalizationService.Get("settings.video.resolution", "Resolução");
+            if (displayModeLabelText != null)
+                displayModeLabelText.text = LocalizationService.Get("settings.video.display_mode", "Modo de tela");
+            if (vSyncLabelText != null)
+                vSyncLabelText.text = LocalizationService.Get("settings.video.vsync", "VSync");
+            if (brightShadowsLabelText != null)
+                brightShadowsLabelText.text = LocalizationService.Get("settings.video.bright_shadows", "Sombras claras");
+            if (brightShadowsHintText != null)
+                brightShadowsHintText.text = LocalizationService.Get("settings.video.bright_shadows_hint", "Clareia áreas escuras sem alterar a iluminação.");
+            if (reducedFlashingLabelText != null)
+                reducedFlashingLabelText.text = LocalizationService.Get("settings.video.reduced_flashing", "Reduzir flashes");
+            if (reducedFlashingHintText != null)
+                reducedFlashingHintText.text = LocalizationService.Get("settings.video.reduced_flashing_hint", "Suaviza flashes subliminares, estática CRT e oscilações de luz.");
+
+            if (audioMasterLabelText != null)
+                audioMasterLabelText.text = LocalizationService.Get("settings.audio.master", "Volume geral (Master)");
+            if (voiceTvBusLabelText != null)
+                voiceTvBusLabelText.text = LocalizationService.Get("settings.audio.voice_tv", "Voz / TV");
+            if (ambienceSfxBusLabelText != null)
+                ambienceSfxBusLabelText.text = LocalizationService.Get("settings.audio.ambience_sfx", "Ambiente / Efeitos");
+            if (stingersBusLabelText != null)
+                stingersBusLabelText.text = LocalizationService.Get("settings.audio.stingers", "Tensão / Stingers");
+            if (subScaleLabelText != null)
+                subScaleLabelText.text = LocalizationService.Get("settings.audio.sub_scale", "Tamanho da legenda");
+            if (instantSubtitlesLabelText != null)
+                instantSubtitlesLabelText.text = LocalizationService.Get("settings.audio.instant_subs", "Legendas instantâneas");
+            if (instantSubtitlesHintText != null)
+                instantSubtitlesHintText.text = LocalizationService.Get("settings.audio.instant_subs_hint", "Exibe o texto completo sem animação de digitação.");
+
+            if (sensitivityLabelText != null)
+                sensitivityLabelText.text = LocalizationService.Get("settings.controls.sensitivity", "Sensibilidade");
+            if (fovLabelText != null)
+                fovLabelText.text = LocalizationService.Get("settings.controls.fov", "Campo de visão");
+            if (headbobLabelText != null)
+                headbobLabelText.text = LocalizationService.Get("settings.controls.headbob", "Balanço de câmera");
+            if (invertYLabelText != null)
+                invertYLabelText.text = LocalizationService.Get("settings.controls.invert_y", "Inverter eixo Y");
+
+            if (controlsMapHeaderText != null)
+                controlsMapHeaderText.text = LocalizationService.Get("settings.controls.shortcuts_header", "ATALHOS (CLIQUE PARA REDEFINIR)");
+            if (resetBindsButtonText != null)
+                resetBindsButtonText.text = LocalizationService.Get("settings.controls.reset_binds", "Redefinir atalhos");
+            if (languageLabelText != null)
+                languageLabelText.text = LocalizationService.Get("settings.game.language", "Idioma");
+            if (restartGameBtnText != null)
+                restartGameBtnText.text = LocalizationService.Get("settings.game.restart", "Reiniciar do Dia 1");
+            if (returnToMenuBtnText != null)
+                returnToMenuBtnText.text = LocalizationService.Get("settings.game.return_menu", "Voltar ao menu principal");
+            if (quitGameBtnText != null)
+                quitGameBtnText.text = LocalizationService.Get("settings.game.quit", "Sair do jogo");
+            if (gameSessionHintText != null)
+            {
+                gameSessionHintText.text = MainMenuUI.IsMainMenuOpen
+                    ? LocalizationService.Get("settings.game.hint_menu", "Preferências salvas automaticamente.")
+                    : LocalizationService.Get("settings.game.hint_gameplay", "Reiniciar recomeça a partir do Dia 1.");
+            }
+
+            foreach (var kv in keybindActionTexts)
+            {
+                if (kv.Value != null)
+                    kv.Value.text = GetLocalizedVerbLabel(kv.Key);
+            }
+        }
+
+        private static string GetLocalizedVerbLabel(GameVerb verb)
+        {
+            switch (verb)
+            {
+                case GameVerb.Move: return LocalizationService.Get("verb.move", "Mover");
+                case GameVerb.Interact: return LocalizationService.Get("verb.interact", "Interagir");
+                case GameVerb.Crouch: return LocalizationService.Get("verb.crouch", "Agachar");
+                case GameVerb.Sprint: return LocalizationService.Get("verb.sprint", "Correr");
+                case GameVerb.Zoom: return LocalizationService.Get("verb.zoom", "Aproximar olhar");
+                case GameVerb.Flashlight: return LocalizationService.Get("verb.flashlight", "Lanterna");
+                case GameVerb.FocusFlashlight: return LocalizationService.Get("verb.focus_flashlight", "Foco da lanterna");
+                case GameVerb.ObjectiveHUD: return LocalizationService.Get("verb.objective", "Objetivo");
+                case GameVerb.Journal: return LocalizationService.Get("verb.journal", "Anotações");
+                case GameVerb.Inventory: return LocalizationService.Get("verb.inventory", "Itens");
+                case GameVerb.Pause: return LocalizationService.Get("verb.pause", "Pausa e opções");
+                default: return verb.ToString();
+            }
         }
 
         private static void ApplyToggleButtonStyle(Button btn, Image border, Text txt, bool isOn, string label)
@@ -1740,7 +2172,7 @@ namespace Canal420.UI
             modalCanvasGroup = modalOverlayObj.AddComponent<CanvasGroup>();
 
             const float cardW = 1040f;
-            const float cardH = 688f;
+            const float cardH = 740f;
             const float sidebarW = 248f;
             const float contentPad = 40f;
             float contentW = cardW - sidebarW - (contentPad * 2f);
@@ -1775,16 +2207,16 @@ namespace Canal420.UI
             railDivImg.raycastTarget = false;
             PositionTopBox(railDivImg.rectTransform, sidebarW, -1f, 1f, cardH - 2f);
 
-            Text titleTxt = CreateLabel(
+            sidebarTitleText = CreateLabel(
                 sidebarObj.transform,
                 "Header_Title",
-                "OPÇÕES",
+                LocalizationService.Get("settings.title", "OPÇÕES"),
                 RetroUIStyle.TypeHeading,
                 FontStyle.Bold,
                 RetroUIStyle.OffWhiteText,
                 TextAnchor.MiddleLeft
             );
-            PositionTopBox(titleTxt.rectTransform, 32f, -34f, sidebarW - 64f, 34f);
+            PositionTopBox(sidebarTitleText.rectTransform, 32f, -34f, sidebarW - 64f, 34f);
 
             // Sidebar Category Tabs
             for (int i = 0; i < 4; i++)
@@ -1830,10 +2262,10 @@ namespace Canal420.UI
             }
 
             // Sidebar Footer Actions
-            CreateActionButton(
+            Button resetDefBtn = CreateActionButton(
                 sidebarObj.transform,
                 "Btn_ResetDefaults",
-                "Restaurar padrão",
+                LocalizationService.Get("settings.reset_defaults", "Restaurar padrão"),
                 new Vector2(32f, -(cardH - 126f)),
                 new Vector2(sidebarW - 64f, 38f),
                 RetroUIStyle.ButtonIdleBg,
@@ -1843,6 +2275,7 @@ namespace Canal420.UI
                 FontStyle.Normal,
                 ResetToDefaults
             );
+            resetDefaultsBtnText = resetDefBtn.GetComponentInChildren<Text>();
 
             Button closeResumeBtn = CreateActionButton(
                 sidebarObj.transform,
@@ -1913,7 +2346,7 @@ namespace Canal420.UI
         private void BuildVideoTab(Transform parent, float w)
         {
             // Brightness
-            CreateRowHeader(parent, "Brightness_Label", "Brilho", out brightnessValueText, "50%", 0f, w);
+            brightnessLabelText = CreateRowHeader(parent, "Brightness_Label", LocalizationService.Get("settings.video.brightness", "Brilho"), out brightnessValueText, "50%", 0f, w);
             brightnessSlider = CreateStyledSlider(
                 parent,
                 "Brightness_Slider",
@@ -1927,8 +2360,8 @@ namespace Canal420.UI
             );
 
             // Quality
-            Text qualTitle = CreateLabel(parent, "Quality_Label", "Qualidade gráfica", RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
-            PositionTopBox(qualTitle.rectTransform, 0f, -84f, w, 24f);
+            qualityLabelText = CreateLabel(parent, "Quality_Label", LocalizationService.Get("settings.video.quality", "Qualidade gráfica"), RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
+            PositionTopBox(qualityLabelText.rectTransform, 0f, -84f, w, 24f);
 
             float qBtnW = (w - 30f) / 4f;
             for (int i = 0; i < 4; i++)
@@ -1937,7 +2370,7 @@ namespace Canal420.UI
                 Button qBtn = CreateActionButton(
                     parent,
                     $"Btn_Quality_{QualityLabels[i]}",
-                    QualityLabels[i],
+                    LocalizationService.Get(QualityLocKeys[i], QualityLabels[i]),
                     new Vector2(i * (qBtnW + 10f), -114f),
                     new Vector2(qBtnW, 38f),
                     RetroUIStyle.ButtonIdleBg,
@@ -1954,8 +2387,8 @@ namespace Canal420.UI
             }
 
             // Anti-Aliasing
-            Text aaTitle = CreateLabel(parent, "AA_Label", "Anti-aliasing", RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
-            PositionTopBox(aaTitle.rectTransform, 0f, -176f, w, 24f);
+            aaLabelText = CreateLabel(parent, "AA_Label", LocalizationService.Get("settings.video.aa", "Anti-aliasing"), RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
+            PositionTopBox(aaLabelText.rectTransform, 0f, -176f, w, 24f);
 
             float aaBtnW = (w - 20f) / 3f;
             for (int i = 0; i < 3; i++)
@@ -1964,7 +2397,7 @@ namespace Canal420.UI
                 Button aaBtn = CreateActionButton(
                     parent,
                     $"Btn_AA_{i}",
-                    AntiAliasingLabels[i],
+                    LocalizationService.Get(AntiAliasingLocKeys[i], AntiAliasingLabels[i]),
                     new Vector2(i * (aaBtnW + 10f), -206f),
                     new Vector2(aaBtnW, 38f),
                     RetroUIStyle.ButtonIdleBg,
@@ -1983,8 +2416,8 @@ namespace Canal420.UI
             CreateDivider(parent, 0f, -268f, w);
 
             // Resolution (Dynamic)
-            Text resTitle = CreateLabel(parent, "Resolution_Label", "Resolução", RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
-            PositionTopBox(resTitle.rectTransform, 0f, -296f, 240f, 38f);
+            resolutionLabelText = CreateLabel(parent, "Resolution_Label", LocalizationService.Get("settings.video.resolution", "Resolução"), RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
+            PositionTopBox(resolutionLabelText.rectTransform, 0f, -296f, 240f, 38f);
 
             CreateActionButton(parent, "Btn_Res_Prev", "‹", new Vector2(w - 252f, -296f), new Vector2(38f, 38f), RetroUIStyle.ButtonIdleBg, RetroUIStyle.HairlineSlate, RetroUIStyle.OffWhiteText, 20, FontStyle.Bold, () => CycleResolution(-1));
             GameObject resBox = new GameObject("Res_Value_Box");
@@ -1997,23 +2430,39 @@ namespace Canal420.UI
             CreateActionButton(parent, "Btn_Res_Next", "›", new Vector2(w - 38f, -296f), new Vector2(38f, 38f), RetroUIStyle.ButtonIdleBg, RetroUIStyle.HairlineSlate, RetroUIStyle.OffWhiteText, 20, FontStyle.Bold, () => CycleResolution(1));
 
             // Display Mode
-            CreateToggleRow(parent, "DisplayMode", "Modo de tela", null, -354f, w, ToggleDisplayMode, out displayModeButton, out displayModeButtonBorder, out displayModeButtonText);
+            CreateToggleRow(parent, "DisplayMode", LocalizationService.Get("settings.video.display_mode", "Modo de tela"), null, -354f, w, ToggleDisplayMode, out displayModeButton, out displayModeButtonBorder, out displayModeButtonText, out displayModeLabelText, out _);
 
             // VSync
-            CreateToggleRow(parent, "VSync", "VSync", null, -412f, w, ToggleVSync, out vSyncButton, out vSyncButtonBorder, out vSyncButtonText);
+            CreateToggleRow(parent, "VSync", LocalizationService.Get("settings.video.vsync", "VSync"), null, -412f, w, ToggleVSync, out vSyncButton, out vSyncButtonBorder, out vSyncButtonText, out vSyncLabelText, out _);
 
             // Bright Shadows
-            CreateToggleRow(parent, "BrightShadows", "Sombras claras", "Clareia áreas escuras sem alterar a iluminação.", -472f, w, ToggleBrightShadows, out brightShadowsButton, out brightShadowsButtonBorder, out brightShadowsButtonText);
+            CreateToggleRow(parent, "BrightShadows", LocalizationService.Get("settings.video.bright_shadows", "Sombras claras"), LocalizationService.Get("settings.video.bright_shadows_hint", "Clareia áreas escuras sem alterar a iluminação."), -464f, w, ToggleBrightShadows, out brightShadowsButton, out brightShadowsButtonBorder, out brightShadowsButtonText, out brightShadowsLabelText, out brightShadowsHintText);
+
+            // Reduced Flashing (Photosensitivity)
+            CreateToggleRow(
+                parent,
+                "ReducedFlashing",
+                LocalizationService.Get("settings.video.reduced_flashing", "Reduzir flashes"),
+                LocalizationService.Get("settings.video.reduced_flashing_hint", "Suaviza flashes subliminares, estática CRT e oscilações de luz."),
+                -528f,
+                w,
+                ToggleReducedFlashing,
+                out reducedFlashingButton,
+                out reducedFlashingButtonBorder,
+                out reducedFlashingButtonText,
+                out reducedFlashingLabelText,
+                out reducedFlashingHintText
+            );
         }
 
         private void BuildAudioHudTab(Transform parent, float w)
         {
-            CreateRowHeader(parent, "Audio_Label", "Volume geral", out audioValueText, "85%", 0f, w);
+            audioMasterLabelText = CreateRowHeader(parent, "Audio_Label", LocalizationService.Get("settings.audio.master", "Volume geral (Master)"), out audioValueText, "85%", 0f, w);
             audioSlider = CreateStyledSlider(
                 parent,
                 "Audio_Slider",
                 0f,
-                -30f,
+                -28f,
                 w,
                 0f,
                 1f,
@@ -2021,14 +2470,53 @@ namespace Canal420.UI
                 OnAudioSliderChanged
             );
 
-            CreateDivider(parent, 0f, -86f, w);
+            voiceTvBusLabelText = CreateRowHeader(parent, "VoiceTVBus_Label", LocalizationService.Get("settings.audio.voice_tv", "Voz / TV"), out voiceTvBusValueText, "100%", -66f, w);
+            voiceTvBusSlider = CreateStyledSlider(
+                parent,
+                "VoiceTVBus_Slider",
+                0f,
+                -94f,
+                w,
+                0f,
+                1f,
+                RetroUIStyle.AmberHighlight,
+                OnVoiceTVBusSliderChanged
+            );
 
-            CreateRowHeader(parent, "SubScale_Label", "Tamanho da legenda", out subtitleScaleValueText, "100%", -112f, w);
+            ambienceSfxBusLabelText = CreateRowHeader(parent, "AmbienceSfxBus_Label", LocalizationService.Get("settings.audio.ambience_sfx", "Ambiente / Efeitos"), out ambienceSfxBusValueText, "100%", -132f, w);
+            ambienceSfxBusSlider = CreateStyledSlider(
+                parent,
+                "AmbienceSfxBus_Slider",
+                0f,
+                -160f,
+                w,
+                0f,
+                1f,
+                RetroUIStyle.AmberHighlight,
+                OnAmbienceSfxBusSliderChanged
+            );
+
+            stingersBusLabelText = CreateRowHeader(parent, "StingersBus_Label", LocalizationService.Get("settings.audio.stingers", "Tensão / Stingers"), out stingersBusValueText, "100%", -198f, w);
+            stingersBusSlider = CreateStyledSlider(
+                parent,
+                "StingersBus_Slider",
+                0f,
+                -226f,
+                w,
+                0f,
+                1f,
+                RetroUIStyle.AmberHighlight,
+                OnHorrorStingersBusSliderChanged
+            );
+
+            CreateDivider(parent, 0f, -276f, w);
+
+            subScaleLabelText = CreateRowHeader(parent, "SubScale_Label", LocalizationService.Get("settings.audio.sub_scale", "Tamanho da legenda"), out subtitleScaleValueText, "100%", -298f, w);
             subtitleScaleSlider = CreateStyledSlider(
                 parent,
                 "SubScale_Slider",
                 0f,
-                -142f,
+                -326f,
                 w,
                 0.85f,
                 1.35f,
@@ -2039,25 +2527,27 @@ namespace Canal420.UI
             CreateToggleRow(
                 parent,
                 "InstantSubtitles",
-                "Legendas instantâneas",
-                "Exibe o texto completo sem animação de digitação.",
-                -204f,
+                LocalizationService.Get("settings.audio.instant_subs", "Legendas instantâneas"),
+                LocalizationService.Get("settings.audio.instant_subs_hint", "Exibe o texto completo sem animação de digitação."),
+                -382f,
                 w,
                 ToggleInstantSubtitles,
                 out instantSubtitlesButton,
                 out instantSubtitlesButtonBorder,
-                out instantSubtitlesButtonText
+                out instantSubtitlesButtonText,
+                out instantSubtitlesLabelText,
+                out instantSubtitlesHintText
             );
         }
 
         private void BuildControlsTab(Transform parent, float w)
         {
-            CreateRowHeader(parent, "Sensitivity_Label", "Sensibilidade", out sensitivityValueText, "1.00x", 0f, w);
+            sensitivityLabelText = CreateRowHeader(parent, "Sensitivity_Label", LocalizationService.Get("settings.controls.sensitivity", "Sensibilidade"), out sensitivityValueText, "1.00x", 0f, w);
             sensitivitySlider = CreateStyledSlider(
                 parent,
                 "Sensitivity_Slider",
                 0f,
-                -28f,
+                -26f,
                 w,
                 0.25f,
                 3.00f,
@@ -2065,12 +2555,12 @@ namespace Canal420.UI
                 OnSensitivitySliderChanged
             );
 
-            CreateRowHeader(parent, "Fov_Label", "Campo de visão", out fovValueText, "60°", -68f, w);
+            fovLabelText = CreateRowHeader(parent, "Fov_Label", LocalizationService.Get("settings.controls.fov", "Campo de visão"), out fovValueText, "60°", -64f, w);
             fovSlider = CreateStyledSlider(
                 parent,
                 "Fov_Slider",
                 0f,
-                -96f,
+                -90f,
                 w,
                 50f,
                 85f,
@@ -2078,12 +2568,12 @@ namespace Canal420.UI
                 OnFovSliderChanged
             );
 
-            CreateRowHeader(parent, "Headbob_Label", "Balanço de câmera", out headbobValueText, "100%", -136f, w);
+            headbobLabelText = CreateRowHeader(parent, "Headbob_Label", LocalizationService.Get("settings.controls.headbob", "Balanço de câmera"), out headbobValueText, "100%", -128f, w);
             headbobSlider = CreateStyledSlider(
                 parent,
                 "Headbob_Slider",
                 0f,
-                -164f,
+                -154f,
                 w,
                 0f,
                 1.5f,
@@ -2094,64 +2584,133 @@ namespace Canal420.UI
             CreateToggleRow(
                 parent,
                 "InvertY",
-                "Inverter eixo Y",
+                LocalizationService.Get("settings.controls.invert_y", "Inverter eixo Y"),
                 null,
-                -212f,
+                -196f,
                 w,
                 ToggleInvertY,
                 out invertYButton,
                 out invertYButtonBorder,
-                out invertYButtonText
+                out invertYButtonText,
+                out invertYLabelText,
+                out _
             );
 
-            CreateDivider(parent, 0f, -270f, w);
+            float modeBtnW = (w - 16f) / 3f;
+            crouchModeButton = CreateActionButton(
+                parent,
+                "Btn_CrouchMode",
+                "Agachar: Alternar",
+                new Vector2(0f, -246f),
+                new Vector2(modeBtnW, 32f),
+                RetroUIStyle.ButtonIdleBg,
+                RetroUIStyle.HairlineSlate,
+                RetroUIStyle.OffWhiteText,
+                RetroUIStyle.TypeCaption,
+                FontStyle.Normal,
+                ToggleCrouchMode
+            );
+            crouchModeButtonText = crouchModeButton.GetComponentInChildren<Text>();
 
-            Text mapHeader = CreateLabel(parent, "ControlsMap_Header", "ATALHOS", RetroUIStyle.TypeCaption, FontStyle.Bold, RetroUIStyle.DimCaptionText, TextAnchor.MiddleLeft);
-            PositionTopBox(mapHeader.rectTransform, 0f, -290f, w, 22f);
+            sprintModeButton = CreateActionButton(
+                parent,
+                "Btn_SprintMode",
+                "Correr: Segurar",
+                new Vector2(modeBtnW + 8f, -246f),
+                new Vector2(modeBtnW, 32f),
+                RetroUIStyle.ButtonIdleBg,
+                RetroUIStyle.HairlineSlate,
+                RetroUIStyle.OffWhiteText,
+                RetroUIStyle.TypeCaption,
+                FontStyle.Normal,
+                ToggleSprintMode
+            );
+            sprintModeButtonText = sprintModeButton.GetComponentInChildren<Text>();
 
-            (string key, string action)[] leftBindings =
-            {
-                ("WASD", "Mover"),
-                ("Shift", "Correr"),
-                ("Ctrl / C", "Agachar"),
-                ("Botão Dir.", "Aproximar olhar"),
-                ("E / Clique", "Interagir"),
-                ("F", "Lanterna")
-            };
+            zoomModeButton = CreateActionButton(
+                parent,
+                "Btn_ZoomMode",
+                "Zoom: Segurar",
+                new Vector2((modeBtnW + 8f) * 2f, -246f),
+                new Vector2(modeBtnW, 32f),
+                RetroUIStyle.ButtonIdleBg,
+                RetroUIStyle.HairlineSlate,
+                RetroUIStyle.OffWhiteText,
+                RetroUIStyle.TypeCaption,
+                FontStyle.Normal,
+                ToggleZoomMode
+            );
+            zoomModeButtonText = zoomModeButton.GetComponentInChildren<Text>();
 
-            (string key, string action)[] rightBindings =
-            {
-                ("V", "Foco da lanterna"),
-                ("I", "Itens"),
-                ("J", "Anotações"),
-                ("Tab", "Objetivo"),
-                ("Esc", "Pausa e opções"),
-                ("A / D / Scroll", "Sintonizar TV")
-            };
+            CreateDivider(parent, 0f, -292f, w);
 
-            float colGap = 28f;
+            controlsMapHeaderText = CreateLabel(
+                parent,
+                "ControlsMap_Header",
+                LocalizationService.Get("settings.controls.shortcuts_header", "ATALHOS (CLIQUE PARA REDEFINIR)"),
+                RetroUIStyle.TypeCaption,
+                FontStyle.Bold,
+                RetroUIStyle.DimCaptionText,
+                TextAnchor.MiddleLeft
+            );
+            PositionTopBox(controlsMapHeaderText.rectTransform, 0f, -306f, w - 180f, 24f);
+
+            Button resetBindsBtn = CreateActionButton(
+                parent,
+                "Btn_ResetKeybinds",
+                LocalizationService.Get("settings.controls.reset_binds", "Redefinir atalhos"),
+                new Vector2(w - 170f, -304f),
+                new Vector2(170f, 28f),
+                RetroUIStyle.ButtonIdleBg,
+                RetroUIStyle.HairlineSlate,
+                RetroUIStyle.MutedSlateText,
+                RetroUIStyle.TypeCaption,
+                FontStyle.Normal,
+                OnResetBindingsClicked
+            );
+            resetBindsButtonText = resetBindsBtn.GetComponentInChildren<Text>();
+
+            keybindChipTexts.Clear();
+            keybindActionTexts.Clear();
+            float colGap = 24f;
             float colW = (w - colGap) * 0.5f;
-            for (int r = 0; r < leftBindings.Length; r++)
+            int half = (InputFacade.RebindableVerbs.Length + 1) / 2;
+            for (int i = 0; i < InputFacade.RebindableVerbs.Length; i++)
             {
-                float rowY = -324f - r * 38f;
-                CreateKeybindRow(parent, 0f, rowY, colW, leftBindings[r].key, leftBindings[r].action);
-                CreateKeybindRow(parent, colW + colGap, rowY, colW, rightBindings[r].key, rightBindings[r].action);
+                GameVerb verb = InputFacade.RebindableVerbs[i];
+                int col = i < half ? 0 : 1;
+                int row = i < half ? i : (i - half);
+                float x = col * (colW + colGap);
+                float rowY = -342f - row * 40f;
+                CreateInteractiveKeybindRow(parent, x, rowY, colW, verb);
             }
         }
 
-        private void CreateKeybindRow(Transform parent, float x, float topY, float colW, string keyLabel, string actionLabel)
+        private void CreateInteractiveKeybindRow(Transform parent, float x, float topY, float colW, GameVerb verb)
         {
-            GameObject keyChip = new GameObject($"Key_{keyLabel}");
-            keyChip.transform.SetParent(parent, false);
-            Image chipBg = RetroUIStyle.ApplyPanelSurface(keyChip, RetroUIStyle.ObsidianSubPanel, RetroUIStyle.HairlineSlate);
-            chipBg.raycastTarget = false;
-            PositionTopBox(chipBg.rectTransform, x, topY, 128f, 30f);
+            Button chipBtn = CreateActionButton(
+                parent,
+                $"Key_{verb}",
+                InputFacade.GetBindingDisplayString(verb),
+                new Vector2(x, topY),
+                new Vector2(126f, 32f),
+                RetroUIStyle.ObsidianSubPanel,
+                RetroUIStyle.HairlineSlate,
+                RetroUIStyle.OffWhiteText,
+                RetroUIStyle.TypeCaption,
+                FontStyle.Bold,
+                () => BeginRebindForVerb(verb)
+            );
+            Text keyTxt = chipBtn.GetComponentInChildren<Text>();
+            if (keyTxt != null)
+            {
+                keyTxt.alignment = TextAnchor.MiddleCenter;
+                keybindChipTexts[verb] = keyTxt;
+            }
 
-            Text keyTxt = CreateLabel(keyChip.transform, "KeyLabel", keyLabel, RetroUIStyle.TypeCaption, FontStyle.Bold, RetroUIStyle.OffWhiteText, TextAnchor.MiddleCenter);
-            StretchFull(keyTxt.rectTransform, 6f, 6f, 0f, 0f);
-
-            Text actTxt = CreateLabel(parent, $"Act_{actionLabel}", actionLabel, RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.MutedSlateText, TextAnchor.MiddleLeft);
-            PositionTopBox(actTxt.rectTransform, x + 142f, topY, colW - 142f, 30f);
+            Text actTxt = CreateLabel(parent, $"Act_{verb}", GetLocalizedVerbLabel(verb), RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.MutedSlateText, TextAnchor.MiddleLeft);
+            PositionTopBox(actTxt.rectTransform, x + 138f, topY, colW - 138f, 32f);
+            keybindActionTexts[verb] = actTxt;
         }
 
         private void BuildGameTab(Transform parent, float w)
@@ -2159,7 +2718,7 @@ namespace Canal420.UI
             GameObject stackObj = new GameObject("GameSession_Stack");
             stackObj.transform.SetParent(parent, false);
             gameTabContentRect = stackObj.AddComponent<RectTransform>();
-            PositionTopBox(gameTabContentRect, 0f, 0f, w, 340f);
+            PositionTopBox(gameTabContentRect, 0f, 0f, w, 420f);
 
             VerticalLayoutGroup vlg = stackObj.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 14f;
@@ -2168,10 +2727,41 @@ namespace Canal420.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
+            GameObject langRowObj = new GameObject("Language_Row");
+            langRowObj.transform.SetParent(stackObj.transform, false);
+            langRowObj.AddComponent<LayoutElement>().preferredHeight = 44f;
+
+            languageLabelText = CreateLabel(
+                langRowObj.transform,
+                "Language_Label",
+                LocalizationService.Get("settings.game.language", "Idioma"),
+                RetroUIStyle.TypeBody,
+                FontStyle.Normal,
+                RetroUIStyle.OffWhiteText,
+                TextAnchor.MiddleLeft
+            );
+            PositionTopBox(languageLabelText.rectTransform, 0f, -3f, w - 210f, 38f);
+
+            languageToggleButton = CreateActionButton(
+                langRowObj.transform,
+                "Btn_Language_Toggle",
+                "Português (BR)",
+                new Vector2(w - 200f, -3f),
+                new Vector2(200f, 38f),
+                RetroUIStyle.ButtonIdleBg,
+                RetroUIStyle.HairlineSlate,
+                RetroUIStyle.OffWhiteText,
+                RetroUIStyle.TypeBody,
+                FontStyle.Normal,
+                ToggleLanguage,
+                out languageToggleButtonBorder
+            );
+            languageToggleButtonText = languageToggleButton.GetComponentInChildren<Text>();
+
             Button restartBtn = CreateLayoutActionButton(
                 stackObj.transform,
                 "Btn_RestartGame",
-                "Reiniciar do Dia 1",
+                LocalizationService.Get("settings.game.restart", "Reiniciar do Dia 1"),
                 48f,
                 RetroUIStyle.ButtonIdleBg,
                 RetroUIStyle.HairlineSlate,
@@ -2179,11 +2769,12 @@ namespace Canal420.UI
                 RestartGameFromMenu
             );
             restartGameBtnObj = restartBtn.gameObject;
+            restartGameBtnText = restartBtn.GetComponentInChildren<Text>();
 
             Button menuBtn = CreateLayoutActionButton(
                 stackObj.transform,
                 "Btn_ReturnToMainMenu",
-                "Voltar ao menu principal",
+                LocalizationService.Get("settings.game.return_menu", "Voltar ao menu principal"),
                 48f,
                 RetroUIStyle.ButtonIdleBg,
                 RetroUIStyle.HairlineSlate,
@@ -2191,22 +2782,24 @@ namespace Canal420.UI
                 ReturnToMainMenuFromSettings
             );
             returnToMenuBtnObj = menuBtn.gameObject;
+            returnToMenuBtnText = menuBtn.GetComponentInChildren<Text>();
 
-            CreateLayoutActionButton(
+            Button quitBtn = CreateLayoutActionButton(
                 stackObj.transform,
                 "Btn_QuitGame",
-                "Sair do jogo",
+                LocalizationService.Get("settings.game.quit", "Sair do jogo"),
                 48f,
                 RetroUIStyle.DangerBg,
                 new Color(0.820f, 0.420f, 0.390f, 0.34f),
                 RetroUIStyle.OxideCrimson,
                 QuitGameFromMenu
             );
+            quitGameBtnText = quitBtn.GetComponentInChildren<Text>();
 
             gameSessionHintText = CreateLabel(
                 stackObj.transform,
                 "GameSession_Hint",
-                "Reiniciar recomeça a partir do Dia 1.",
+                LocalizationService.Get("settings.game.hint_gameplay", "Reiniciar recomeça a partir do Dia 1."),
                 RetroUIStyle.TypeCaption,
                 FontStyle.Normal,
                 RetroUIStyle.DimCaptionText,
@@ -2259,13 +2852,14 @@ namespace Canal420.UI
             return btn;
         }
 
-        private void CreateRowHeader(Transform parent, string name, string title, out Text valueText, string initialVal, float topY, float w)
+        private Text CreateRowHeader(Transform parent, string name, string title, out Text valueText, string initialVal, float topY, float w)
         {
             Text lbl = CreateLabel(parent, name, title, RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
             PositionTopBox(lbl.rectTransform, 0f, topY, w * 0.72f, 24f);
 
             valueText = CreateLabel(parent, name + "_Value", initialVal, RetroUIStyle.TypeCaption, FontStyle.Bold, RetroUIStyle.MutedSlateText, TextAnchor.MiddleRight);
             PositionTopBox(valueText.rectTransform, w * 0.72f, topY, w * 0.28f, 24f);
+            return lbl;
         }
 
         private void CreateToggleRow(
@@ -2278,16 +2872,19 @@ namespace Canal420.UI
             UnityEngine.Events.UnityAction onClick,
             out Button toggleBtn,
             out Image btnBorder,
-            out Text btnText)
+            out Text btnText,
+            out Text labelText,
+            out Text hintText)
         {
             bool hasHint = !string.IsNullOrEmpty(hint);
-            Text t = CreateLabel(parent, keyName + "_Label", title, RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
-            PositionTopBox(t.rectTransform, 0f, topY, w - 180f, hasHint ? 24f : 38f);
+            labelText = CreateLabel(parent, keyName + "_Label", title, RetroUIStyle.TypeBody, FontStyle.Normal, RetroUIStyle.OffWhiteText, TextAnchor.MiddleLeft);
+            PositionTopBox(labelText.rectTransform, 0f, topY, w - 180f, hasHint ? 24f : 38f);
 
+            hintText = null;
             if (hasHint)
             {
-                Text h = CreateLabel(parent, keyName + "_Hint", hint, RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleLeft);
-                PositionTopBox(h.rectTransform, 0f, topY - 25f, w - 180f, 20f);
+                hintText = CreateLabel(parent, keyName + "_Hint", hint, RetroUIStyle.TypeCaption, FontStyle.Normal, RetroUIStyle.DimCaptionText, TextAnchor.MiddleLeft);
+                PositionTopBox(hintText.rectTransform, 0f, topY - 25f, w - 180f, 20f);
             }
 
             toggleBtn = CreateActionButton(
@@ -2310,11 +2907,9 @@ namespace Canal420.UI
         private void ReturnToMainMenuFromSettings()
         {
             CancelPendingBrightnessProbeRefresh();
-            PlayerPrefs.Save();
+            PreferenceStore.Save();
 
             isSettingsOpen = false;
-            AudioListener.pause = false;
-            Time.timeScale = 1f;
             if (modalOverlayObj != null)
             {
                 modalOverlayObj.SetActive(false);
@@ -2329,6 +2924,7 @@ namespace Canal420.UI
                 InteractionSystem.Instance.ClearOverridePrompt();
                 InteractionSystem.Instance.ClearSubtitleImmediate();
             }
+            ModalCoordinator.ClearAllModals(restoreControls: false);
 
             MainMenuUI menu = MainMenuUI.EnsureExists();
             if (menu != null)
@@ -2340,20 +2936,18 @@ namespace Canal420.UI
         private void RestartGameFromMenu()
         {
             CancelPendingBrightnessProbeRefresh();
-            PlayerPrefs.Save();
+            PreferenceStore.Save();
 
             isSettingsOpen = false;
-            Time.timeScale = 1f;
-            AudioListener.pause = false;
             InventoryState.ClearAll();
             DoorInteractable.PlayerHasSafeKey = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
             SafeBoxPuzzle.CloseAnyOpenKeypad();
             DocumentJournalUI.Instance?.ClearRecords();
             if (InteractionSystem.Instance != null)
             {
                 InteractionSystem.Instance.CloseDocument(restorePlayerControls: false);
             }
+            ModalCoordinator.ClearAllModals(restoreControls: false);
 
             MainMenuUI.SkipMainMenuAndLogoOnNextLoad(skipMainMenu: true, skipStudioLogo: true);
 
@@ -2368,12 +2962,10 @@ namespace Canal420.UI
         private void QuitGameFromMenu()
         {
             CancelPendingBrightnessProbeRefresh();
-            PlayerPrefs.Save();
+            PreferenceStore.Save();
 
             isSettingsOpen = false;
-            Time.timeScale = 1f;
-            AudioListener.pause = false;
-            ObjectiveHUD.IsBlockingModalOpen = false;
+            ModalCoordinator.ClearAllModals(restoreControls: false);
 
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;

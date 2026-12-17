@@ -1,0 +1,20 @@
+<linker>
+  <!-- Preserve Canal 420 runtime JSON DTOs, Localization, Campaign SOs, Persistence & Platform boundary under IL2CPP stripEngineCode=1 -->
+  <assembly fullname="Canal420.Runtime">
+    <namespace fullname="Canal420.Core.Persistence" preserve="all"/>
+    <namespace fullname="Canal420.Core.Platform" preserve="all"/>
+    <namespace fullname="Canal420.Core.Campaign" preserve="all"/>
+    <type fullname="Canal420.Core.LocalizationEntry" preserve="all"/>
+    <type fullname="Canal420.Core.LocalizationTable" preserve="all"/>
+    <type fullname="Canal420.Core.LocalizationService" preserve="all"/>
+    <type fullname="Canal420.Core.PreferenceStore" preserve="all"/>
+    <type fullname="Canal420.Core.SettingsStore" preserve="all"/>
+    <type fullname="Canal420.Core.RuntimeBootstrap" preserve="all"/>
+  </assembly>
+
+  <!-- Input System 1.19 runtime reflection / action binding types -->
+  <assembly fullname="Unity.InputSystem" preserve="all"/>
+
+  <!-- Optional Steamworks.NET assembly (ignored cleanly when offline / STEAMWORKS undefined) -->
+  <assembly fullname="com.rlabrecque.steamworks.net" preserve="all" ignoreIfMissing="1"/>
+</linker>

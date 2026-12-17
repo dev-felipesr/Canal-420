@@ -92,7 +92,7 @@ Shader "Canal420/LowPolyDirtyLit"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex DirtyLitPassVertex
             #pragma fragment DirtyLitPassFragment
@@ -231,6 +231,9 @@ Shader "Canal420/LowPolyDirtyLit"
             // Default (bit 0) stays clear on returns. Bits 1..3 select a room.
             // Bit 4 identifies returns, bit 5 a direct source, bit 6 tile.
             float4 _CanalRoomBounds[8];
+            float4 _CanalPortalBounds[4];
+            float4 _CanalPortalMeta[4];
+            float _CanalPortalCount;
 
             float RoomSignedInside(float4 room, float2 xz)
             {
@@ -259,18 +262,15 @@ Shader "Canal420/LowPolyDirtyLit"
                     d = max(d, RoomSignedInside(_CanalRoomBounds[4], positionWS.xz));
                 }
 
-                // Bridge the 16cm reveal of the three doorless archways without leaking through solid walls.
-                if (cell == 0u || cell == 1u)
+                // Bridge the 16cm reveal of the doorless archways via uploaded portal rects without leaking through solid walls.
+                uint portalCount = (uint)min(_CanalPortalCount, 4.0);
+                [loop] for (uint pi = 0u; pi < portalCount; pi++)
                 {
-                    d = max(d, PortalSignedInside(float4(-2.94, -3.70, -2.78, -1.62), 2.26, positionWS));
-                }
-                if (cell == 1u || cell == 4u)
-                {
-                    d = max(d, PortalSignedInside(float4(-1.48, 0.38, 0.20, 0.54), 2.26, positionWS));
-                }
-                if (cell == 0u || cell == 4u)
-                {
-                    d = max(d, PortalSignedInside(float4(-5.40, 0.38, -4.40, 0.54), 2.14, positionWS));
+                    float4 meta = _CanalPortalMeta[pi];
+                    if (cell == (uint)meta.x || cell == (uint)meta.y)
+                    {
+                        d = max(d, PortalSignedInside(_CanalPortalBounds[pi], meta.z, positionWS));
+                    }
                 }
 
                 // Smooth fade across bevels (-0.5cm..-5.5cm); neighboring room faces sit 16cm away (zero leak).
@@ -683,18 +683,20 @@ Shader "Canal420/LowPolyDirtyLit"
                         #if defined(_LIGHT_LAYERS)
                         // Reject the unlit side before sampling the shadow atlas and cookie.
                         bool floorReturn = (local.layerMask & 32u) != 0 && inputData.positionWS.y < 0.78;
-                        if (!floorReturn && dot(inputData.normalWS, local.direction) <= 0) continue;
-                        #endif
-                        Light light = GetAdditionalLight(lightIndex, inputData, shadowMask, aoFactor);
-                        lightingData.additionalLightsColor += ShadeDirtyLitLight(
-                            brdfData, light, inputData.normalWS, inputData.viewDirectionWS, bayer01, specularHighlightsOff);
-                        #if defined(_LIGHT_LAYERS)
+                        bool directLit = dot(inputData.normalWS, local.direction) > 0;
+                        if (!floorReturn && !directLit) continue;
+                        [branch] if (directLit)
+                        {
+                            Light light = GetAdditionalLight(lightIndex, inputData, shadowMask, aoFactor);
+                            lightingData.additionalLightsColor += ShadeDirtyLitLight(
+                                brdfData, light, inputData.normalWS, inputData.viewDirectionWS, bayer01, specularHighlightsOff);
+                        }
                         // Approximate the first floor bounce with a mirrored direction and floor-level
                         // shadow visibility (offset slightly outward along horizontal normal) so shaded
                         // undersides/skirts near lit floor receive authentic bounce without cross-wall leaks.
                         if (floorReturn)
                         {
-                            half3 reflected = light.direction * half3(1,-1,1);
+                            half3 reflected = local.direction * half3(1,-1,1);
                             half facing = saturate(dot(inputData.normalWS, reflected));
                             [branch] if (facing > 0.001h)
                             {
@@ -706,11 +708,15 @@ Shader "Canal420/LowPolyDirtyLit"
                                 half fade = saturate(1.0h - (half)inputData.positionWS.y * (1.0h / 0.78h));
                                 half energy = (half)floorLight.distanceAttenuation * floorLight.shadowAttenuation *
                                               aoFactor.indirectAmbientOcclusion * facing * fade * fade;
-                                half3 reflectance = (light.layerMask & 64u) != 0
+                                half3 reflectance = (local.layerMask & 64u) != 0
                                     ? half3(0.15h, 0.155h, 0.16h) : half3(0.17h, 0.125h, 0.086h);
                                 lightingData.additionalLightsColor += brdfData.diffuse * floorLight.color * reflectance * energy;
                             }
                         }
+                        #else
+                        Light light = GetAdditionalLight(lightIndex, inputData, shadowMask, aoFactor);
+                        lightingData.additionalLightsColor += ShadeDirtyLitLight(
+                            brdfData, light, inputData.normalWS, inputData.viewDirectionWS, bayer01, specularHighlightsOff);
                         #endif
                     }
                 LIGHT_LOOP_END
@@ -756,7 +762,7 @@ Shader "Canal420/LowPolyDirtyLit"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex ShadowPassVertex
             #pragma fragment ShadowPassFragment
@@ -834,7 +840,7 @@ Shader "Canal420/LowPolyDirtyLit"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex DepthOnlyVertex
             #pragma fragment DepthOnlyFragment
@@ -897,7 +903,7 @@ Shader "Canal420/LowPolyDirtyLit"
             Cull[_Cull]
 
             HLSLPROGRAM
-            #pragma target 2.0
+            #pragma target 3.5
 
             #pragma vertex DepthNormalsVertex
             #pragma fragment DepthNormalsFragment

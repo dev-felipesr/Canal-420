@@ -13,6 +13,8 @@ namespace Canal420.Player
     [RequireComponent(typeof(CharacterController))]
     public class PlayerController : MonoBehaviour
     {
+        public static PlayerController Instance { get; private set; }
+
         [Header("Referências")]
         [SerializeField] private Transform cameraTransform;
 
@@ -115,10 +117,10 @@ namespace Canal420.Player
         private float chemicalFovOffset = 0f;
         private Coroutine quickGlanceCoroutine;
 
-        public const string PrefKeySensitivity = "Canal420_Sensitivity";
-        public const string PrefKeyInvertY = "Canal420_InvertY";
-        public const string PrefKeyFov = "Canal420_FOV";
-        public const string PrefKeyHeadbobScale = "Canal420_HeadbobScale";
+        public const string PrefKeySensitivity = SettingsStore.KeySensitivity;
+        public const string PrefKeyInvertY = SettingsStore.KeyInvertY;
+        public const string PrefKeyFov = SettingsStore.KeyFov;
+        public const string PrefKeyHeadbobScale = SettingsStore.KeyHeadbobScale;
 
         private float userSensitivityScale = 1.0f;
         private bool invertLookY = false;
@@ -131,12 +133,32 @@ namespace Canal420.Player
         private bool isCrouching = false;
         private float crouchBlend01 = 0f;
         private readonly RaycastHit[] crouchCheckHits = new RaycastHit[8];
+        private float lastAppliedControllerHeight = -1f;
+        private Vector3 lastAppliedCameraLocalPos = new Vector3(float.NaN, float.NaN, float.NaN);
+        private float lastAppliedFov = -1f;
 
         private bool isZooming = false;
+        private bool wantsZoomToggle = false;
         private float zoomBlend01 = 0f;
         private float zoomFovOffset = 0f;
 
+        internal static bool BypassCursorLockForTests = false;
+        internal float AmbientRollOffsetForTests { get => ambientRollOffset; set => ambientRollOffset = value; }
+        internal float AmbientFovOffsetForTests { get => ambientFovOffset; set => ambientFovOffset = value; }
+        internal bool IsCrouchingForTests { get => isCrouching; set => isCrouching = value; }
+        internal float CrouchBlend01ForTests { get => crouchBlend01; set => crouchBlend01 = value; }
+        internal bool WantsCrouchForTests { get => wantsCrouch; set => wantsCrouch = value; }
+        internal void SetLookAnglesImmediateForTests(float yaw, float pitch)
+        {
+            targetYaw = yaw;
+            currentYaw = yaw;
+            targetPitch = pitch;
+            currentPitch = pitch;
+        }
+        internal float GetCurrentTargetMoveSpeedForTests() => GetCurrentTargetMoveSpeed();
+
         private bool isSprinting = false;
+        private bool wantsSprintToggle = false;
         private float sprintBlend01 = 0f;
         private float sprintExertionTimer = 0f;
         private float exertionAudioCooldown = 0f;
@@ -174,8 +196,22 @@ namespace Canal420.Player
         public Transform CameraTransform => cameraTransform;
         public CharacterController Controller => characterController;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+            BypassCursorLockForTests = false;
+        }
+
         private void Awake()
         {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(this);
+                return;
+            }
+            Instance = this;
+
             characterController = GetComponent<CharacterController>();
             if (characterController != null)
             {
@@ -238,12 +274,20 @@ namespace Canal420.Player
             stimulantSpeedBlend = isActivatingDrugActive ? 1f : 0f;
         }
 
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
         private void Start()
         {
-            float savedSens = PlayerPrefs.GetFloat(PrefKeySensitivity, 1.0f);
-            bool savedInvert = PlayerPrefs.GetInt(PrefKeyInvertY, 0) == 1;
-            float savedFov = PlayerPrefs.GetFloat(PrefKeyFov, baseFieldOfView);
-            float savedBob = PlayerPrefs.GetFloat(PrefKeyHeadbobScale, 1.0f);
+            float savedSens = SettingsStore.GetSensitivity();
+            bool savedInvert = SettingsStore.GetInvertY();
+            float savedFov = SettingsStore.GetFov(baseFieldOfView);
+            float savedBob = SettingsStore.GetHeadbobScale();
             SetRuntimePreferences(savedSens, savedInvert, savedFov, savedBob);
             if (MainMenuUI.IsAnyOpen || ObjectiveHUD.IsBlockingModalOpen)
             {
@@ -280,20 +324,26 @@ namespace Canal420.Player
 
             bool modalBlocked = ObjectiveHUD.IsGameplayInputSuppressed
                 || (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded));
-            bool canUseVerbs = !modalBlocked && Cursor.lockState == CursorLockMode.Locked;
+            bool canUseVerbs = !modalBlocked && (Cursor.lockState == CursorLockMode.Locked || BypassCursorLockForTests);
 
-            Keyboard kb = Keyboard.current;
-            Mouse mouse = Mouse.current;
-            Gamepad pad = Gamepad.current;
-
+            bool crouchToggleMode = SettingsStore.GetCrouchToggle();
             if (canUseVerbs && canMove && !isRestrictedLook)
             {
-                bool crouchPressed = (kb != null && (kb.leftCtrlKey.wasPressedThisFrame || kb.rightCtrlKey.wasPressedThisFrame || kb.cKey.wasPressedThisFrame))
-                    || (pad != null && pad.buttonEast.wasPressedThisFrame);
-                if (crouchPressed)
+                if (crouchToggleMode)
                 {
-                    wantsCrouch = !wantsCrouch;
+                    if (InputFacade.WasPressedThisFrame(GameVerb.Crouch))
+                    {
+                        wantsCrouch = !wantsCrouch;
+                    }
                 }
+                else
+                {
+                    wantsCrouch = InputFacade.IsPressed(GameVerb.Crouch);
+                }
+            }
+            else if (!crouchToggleMode)
+            {
+                wantsCrouch = false;
             }
 
             if (isRestrictedLook)
@@ -315,28 +365,63 @@ namespace Canal420.Player
             {
                 float targetCapHeight = isCrouching ? crouchHeight : standingControllerHeight;
                 currentCapsuleHeight = Mathf.MoveTowards(currentCapsuleHeight, targetCapHeight, Time.deltaTime * crouchTransitionSpeed * 0.72f);
-                characterController.height = currentCapsuleHeight;
-                characterController.center = new Vector3(
-                    standingControllerCenter.x,
-                    currentCapsuleHeight * 0.5f,
-                    standingControllerCenter.z
-                );
+                if (lastAppliedControllerHeight < 0f || Mathf.Abs(lastAppliedControllerHeight - currentCapsuleHeight) > 0.0001f)
+                {
+                    lastAppliedControllerHeight = currentCapsuleHeight;
+                    characterController.height = currentCapsuleHeight;
+                    characterController.center = new Vector3(
+                        standingControllerCenter.x,
+                        currentCapsuleHeight * 0.5f,
+                        standingControllerCenter.z
+                    );
+                }
             }
 
-            bool zoomPressed = canUseVerbs && canLook && (
-                (mouse != null && mouse.rightButton.isPressed) ||
-                (kb != null && kb.zKey.isPressed) ||
-                (pad != null && pad.leftTrigger.ReadValue() > 0.45f)
-            );
-            isZooming = zoomPressed;
+            bool zoomToggleMode = SettingsStore.GetZoomToggle();
+            if (!canUseVerbs || !canLook)
+            {
+                wantsZoomToggle = false;
+                isZooming = false;
+            }
+            else if (zoomToggleMode)
+            {
+                if (InputFacade.WasPressedThisFrame(GameVerb.Zoom))
+                {
+                    wantsZoomToggle = !wantsZoomToggle;
+                }
+                isZooming = wantsZoomToggle;
+            }
+            else
+            {
+                wantsZoomToggle = false;
+                isZooming = InputFacade.IsPressed(GameVerb.Zoom);
+            }
             zoomBlend01 = Mathf.MoveTowards(zoomBlend01, isZooming ? 1f : 0f, Time.deltaTime * zoomTransitionSpeed);
             zoomFovOffset = zoomFovDelta * zoomBlend01;
 
             Vector2 rawMove = (canMove && !isRestrictedLook) ? ReadMoveInput() : Vector2.zero;
-            bool sprintHeld = canUseVerbs && canMove && !isRestrictedLook && !isDepressantActive && !isCrouching && !isZooming
-                && rawMove.y > 0.25f
-                && ((kb != null && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed))
-                    || (pad != null && pad.leftStickButton.isPressed));
+            bool canPotentiallySprint = canUseVerbs && canMove && !isRestrictedLook && !isDepressantActive && !isCrouching && !isZooming
+                && rawMove.y > 0.25f;
+            bool sprintToggleMode = SettingsStore.GetSprintToggle();
+            bool sprintHeld;
+            if (!canPotentiallySprint)
+            {
+                wantsSprintToggle = false;
+                sprintHeld = false;
+            }
+            else if (sprintToggleMode)
+            {
+                if (InputFacade.WasPressedThisFrame(GameVerb.Sprint))
+                {
+                    wantsSprintToggle = !wantsSprintToggle;
+                }
+                sprintHeld = wantsSprintToggle;
+            }
+            else
+            {
+                wantsSprintToggle = false;
+                sprintHeld = InputFacade.IsPressed(GameVerb.Sprint);
+            }
 
             bool wasSprinting = isSprinting;
             float prevExertionTimer = sprintExertionTimer;
@@ -616,16 +701,16 @@ namespace Canal420.Player
                     float rollTarget = Mathf.Cos(stepCyclePhase * 0.5f) * (isDepressantActive ? 1.05f : 0.42f) * userHeadbobScale * bobWeight;
                     currentStepRoll = Mathf.Lerp(currentStepRoll, rollTarget, Time.deltaTime * 14f);
 
-                    cameraTransform.localPosition = new Vector3(
+                    ApplyCameraLocalPositionIfChanged(new Vector3(
                         standingCameraLocalPos.x + bobOffsetX,
                         smoothedBaseEyeHeight + bobOffsetY,
                         standingCameraLocalPos.z
-                    );
+                    ));
                 }
                 else
                 {
                     currentStepRoll = Mathf.Lerp(currentStepRoll, 0f, Time.deltaTime * 10f);
-                    cameraTransform.localPosition = new Vector3(standingCameraLocalPos.x, smoothedBaseEyeHeight, standingCameraLocalPos.z);
+                    ApplyCameraLocalPositionIfChanged(new Vector3(standingCameraLocalPos.x, smoothedBaseEyeHeight, standingCameraLocalPos.z));
                 }
             }
             else
@@ -645,11 +730,20 @@ namespace Canal420.Player
                     ? Mathf.Sin(stepCyclePhase) * (isDepressantActive ? depressantBobAmplitude : normalBobAmplitude) * userHeadbobScale * bobWeight
                     : 0f;
 
-                cameraTransform.localPosition = new Vector3(
+                ApplyCameraLocalPositionIfChanged(new Vector3(
                     standingCameraLocalPos.x,
                     smoothedBaseEyeHeight + breathOffsetY + residualBobY,
                     standingCameraLocalPos.z
-                );
+                ));
+            }
+        }
+
+        private void ApplyCameraLocalPositionIfChanged(Vector3 nextLocalPos)
+        {
+            if (float.IsNaN(lastAppliedCameraLocalPos.x) || (lastAppliedCameraLocalPos - nextLocalPos).sqrMagnitude > 1e-8f)
+            {
+                lastAppliedCameraLocalPos = nextLocalPos;
+                cameraTransform.localPosition = nextLocalPos;
             }
         }
 
@@ -686,7 +780,17 @@ namespace Canal420.Player
                     30f,
                     92f
                 );
-                playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, desiredFov, Time.deltaTime * 12f);
+                float curFov = playerCamera.fieldOfView;
+                float nextFov = Mathf.Abs(curFov - desiredFov) <= 0.002f
+                    ? desiredFov
+                    : Mathf.Lerp(curFov, desiredFov, Time.deltaTime * 12f);
+                if (Mathf.Abs(nextFov - desiredFov) <= 0.002f)
+                    nextFov = desiredFov;
+                if (lastAppliedFov < 0f || Mathf.Abs(lastAppliedFov - nextFov) > 0.0005f || Mathf.Abs(curFov - nextFov) > 0.0005f)
+                {
+                    lastAppliedFov = nextFov;
+                    playerCamera.fieldOfView = nextFov;
+                }
             }
         }
 
@@ -822,21 +926,7 @@ namespace Canal420.Player
 
         private Vector2 ReadMoveInput()
         {
-            Vector2 input = Vector2.zero;
-
-            if (Keyboard.current != null)
-            {
-                if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed) input.y += 1f;
-                if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed) input.y -= 1f;
-                if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed) input.x += 1f;
-                if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed) input.x -= 1f;
-            }
-
-            if (Gamepad.current != null && input.sqrMagnitude < 0.01f)
-            {
-                input = Gamepad.current.leftStick.ReadValue();
-            }
-
+            Vector2 input = InputFacade.GetMoveVector();
             return Vector2.ClampMagnitude(input, 1f);
         }
 

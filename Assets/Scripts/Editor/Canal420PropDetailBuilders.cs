@@ -4,6 +4,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Canal420.Audio;
+using Canal420.Core;
 using Canal420.Effects;
 using Canal420.Interaction;
 
@@ -11,7 +12,7 @@ namespace Canal420.EditorTools
 {
     public static partial class Canal420GreyboxBuilder
     {
-        private const string MeshesFolder = "Assets/Meshes/Greybox";
+        private const string MeshesFolder = Canal420AssetPaths.GreyboxMeshesFolder;
 
         private static Bounds ComputeRendererWorldBounds(Renderer r)
         {
@@ -132,10 +133,7 @@ namespace Canal420.EditorTools
 
         private static void EnsureMeshFolder()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Meshes"))
-                AssetDatabase.CreateFolder("Assets", "Meshes");
-            if (!AssetDatabase.IsValidFolder(MeshesFolder))
-                AssetDatabase.CreateFolder("Assets/Meshes", "Greybox");
+            Canal420AssetPaths.EnsureFolderExists(MeshesFolder);
         }
 
         private static Mesh cachedLowPolyCylinder8Mesh;
@@ -3317,6 +3315,10 @@ namespace Canal420.EditorTools
                 pearl.transform.localRotation = rotation;
                 // A circular post is symmetric across X. Keep the visible size with a positive scale.
                 GameObject pin = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                if (pin.TryGetComponent<Collider>(out Collider pinCol))
+                {
+                    Object.DestroyImmediate(pinCol);
+                }
                 pin.transform.SetParent(pearl.transform, false);
                 pin.transform.localPosition = new Vector3(-0.15f, 0f, -0.56f);
                 pin.transform.localRotation = Quaternion.Euler(0f, 105f, -90f);
@@ -4230,6 +4232,7 @@ namespace Canal420.EditorTools
                 GameObject hook = CreateContainer(rackTransform, $"Gancho_{hk}");
                 hook.transform.localPosition = new Vector3(0f, 1.56f, 0f);
                 hook.transform.localRotation = Quaternion.Euler(0f, ang, 0f);
+                hook.AddComponent<PropSelectionOptOut>();
                 CreateDetailCylinder(hook.transform, "Roseta_Gancho", new Vector3(0f, 0f, 0.026f), new Vector3(0.020f, 0.004f, 0.020f), pal.metalBrass, new Vector3(90f, 0f, 0f));
                 CreateMeshObject(hook.transform, "Haste_Gancho_S", rackHookMesh, pal.metalBrass, Vector3.zero, castShadows: true);
             }
@@ -5715,8 +5718,9 @@ namespace Canal420.EditorTools
             CreateDetailBox(bin.transform, "Pedal_Lixeira_Cozinha", new Vector3(0.142f, 0.015f, 0f), new Vector3(0.052f, 0.011f, 0.068f), pal.stainlessSteel, new Vector3(0f, 0f, -12f));
             CreateDetailBox(bin.transform, "Haste_Pedal_Cozinha", new Vector3(-0.132f, 0.195f, 0f), new Vector3(0.009f, 0.365f, 0.011f), pal.stainlessSteel);
             GameObject body = CreateDetailCylinder(bin.transform, "Corpo_Lixeira_Cozinha", new Vector3(0f, 0.196f, 0f), new Vector3(0.252f, 0.182f, 0.252f), pal.formicaCream, castShadows: true);
-            BoxCollider binCol = body.AddComponent<BoxCollider>();
-            binCol.size = new Vector3(0.255f, 0.380f, 0.255f);
+            BoxCollider binCol = bin.AddComponent<BoxCollider>();
+            binCol.center = new Vector3(0f, 0.20f, 0f);
+            binCol.size = new Vector3(0.26f, 0.40f, 0.26f);
             CreateDetailCylinder(bin.transform, "Aro_Lixeira_Cozinha", new Vector3(0f, 0.381f, 0f), new Vector3(0.262f, 0.007f, 0.262f), pal.metalDark);
             CreateDetailCylinder(bin.transform, "Tampa_Lixeira_Cozinha", new Vector3(0f, 0.396f, 0f), new Vector3(0.266f, 0.010f, 0.266f), pal.stainlessSteel, castShadows: true);
             CreateDetailCylinder(bin.transform, "Dobradica_Lixeira_Cozinha", new Vector3(-0.130f, 0.390f, 0f), new Vector3(0.016f, 0.012f, 0.052f), pal.stainlessSteel);
@@ -6139,7 +6143,8 @@ namespace Canal420.EditorTools
             BuildOpenFrameTrimBarsZ(parent, $"Porta_Etiqueta_{tag}", new Vector3(frontX - 0.0025f, baseY + 0.08f, 0f), 0.17f, 0.052f, 0.008f, 0.007f, pal.stainlessSteel);
             CreateDetailBox(parent, $"Espelho_Puxador_Arq_{tag}", new Vector3(frontX - 0.002f, baseY - 0.04f, 0f), new Vector3(0.006f, 0.032f, 0.18f), pal.stainlessSteel);
 
-            Mesh pullMesh = CreateFacetedCShapeHandleMesh($"Mesh_Puxador_Arq_{tag}", new[]
+            string pullMeshAssetName = tag == "Media" ? "Mesh_Puxador_Arq_Alta" : $"Mesh_Puxador_Arq_{tag}";
+            Mesh pullMesh = CreateFacetedCShapeHandleMesh(pullMeshAssetName, new[]
             {
                 new Vector3(frontX - 0.004f, baseY - 0.04f, -0.068f),
                 new Vector3(frontX - 0.028f, baseY - 0.04f, -0.058f),

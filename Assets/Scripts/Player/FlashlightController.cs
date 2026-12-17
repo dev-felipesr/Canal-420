@@ -1,6 +1,7 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using Canal420.Audio;
@@ -55,6 +56,12 @@ namespace Canal420.Player
         private readonly RaycastHit[] bounceHits = new RaycastHit[8];
         private static readonly int PropBaseColor = Shader.PropertyToID("_BaseColor");
         private static readonly int PropColor = Shader.PropertyToID("_Color");
+        private static readonly WaitForSeconds WaitFlicker065 = new WaitForSeconds(0.065f);
+        private static readonly WaitForSeconds WaitFlicker075 = new WaitForSeconds(0.075f);
+        private static readonly WaitForSeconds WaitFlicker135 = new WaitForSeconds(0.135f);
+        private static readonly WaitForSeconds WaitFlicker055 = new WaitForSeconds(0.055f);
+        private static readonly WaitForSeconds WaitFlicker060 = new WaitForSeconds(0.060f);
+        private static readonly WaitForSeconds WaitFlicker050 = new WaitForSeconds(0.050f);
 
         private bool hasFlashlight = false;
         private bool isLightOn = false;
@@ -62,6 +69,7 @@ namespace Canal420.Player
         private bool inClimaxOverride = false;
         private bool softShadows = true;
         private float currentFlickerMult = 1f;
+        private int preferredShadowResolutionTier = 2;
         private Quaternion smoothedWorldRot = Quaternion.identity;
         private bool hasInitializedRotation = false;
         private Coroutine flickerCoroutine;
@@ -83,9 +91,15 @@ namespace Canal420.Player
         private Transform cachedLockedCorridorDoor;
         private DoorInteractable cachedCorridorDoorScript;
 
+        internal float BeamRangeRef => beamRange;
+        internal float SpotAngleRef => spotAngle;
+        internal float ExternalAnomaly01Ref => externalAnomaly01;
+        internal float AnomalyIntensityMultRef => anomalyIntensityMult;
+
         // First-pickup instruction pill positioned right in front of the flashlight side ("[F] Ligar/Desligar")
         private GameObject hintCanvasObj;
         private CanvasGroup hintCanvasGroup;
+        private Text hintText;
         private bool hasShownFirstPickupHint = false;
         private float hintRemainingTimer = 0f;
         private float hintCurrentAlpha = 0f;
@@ -103,6 +117,8 @@ namespace Canal420.Player
             player = GetComponent<PlayerController>();
             ResolveCameraAndEnsureRig();
             ApplyLightStateImmediate();
+            InputFacade.OnBindingsChanged += RefreshHintText;
+            LocalizationService.OnLanguageChanged += RefreshHintText;
         }
 
         private void OnDisable()
@@ -126,6 +142,8 @@ namespace Canal420.Player
 
         private void OnDestroy()
         {
+            InputFacade.OnBindingsChanged -= RefreshHintText;
+            LocalizationService.OnLanguageChanged -= RefreshHintText;
             if (bounceLight != null)
             {
                 if (Application.isPlaying) Destroy(bounceLight.gameObject);
@@ -191,8 +209,15 @@ namespace Canal420.Player
             spotLight.innerSpotAngle = innerSpotAngle;
             spotLight.shadows = softShadows ? LightShadows.Soft : LightShadows.Hard;
             spotLight.shadowNearPlane = 0.06f;
-            spotLight.shadowBias = 0.015f;
-            spotLight.shadowNormalBias = 0.14f;
+            spotLight.shadowBias = 0.04f;
+            spotLight.shadowNormalBias = 0.12f;
+            UniversalAdditionalLightData urpLightData = spotLight.GetComponent<UniversalAdditionalLightData>();
+            if (urpLightData == null) urpLightData = spotLight.gameObject.AddComponent<UniversalAdditionalLightData>();
+            urpLightData.usePipelineSettings = false;
+            if (Application.isPlaying)
+            {
+                urpLightData.additionalLightsShadowResolutionTier = preferredShadowResolutionTier;
+            }
             spotLight.intensity = 0f;
             spotLight.enabled = false;
             smoothedLocalHandPos = handLocalOffset;
@@ -273,6 +298,15 @@ namespace Canal420.Player
             if (spotLight != null)
             {
                 spotLight.shadows = softShadows ? LightShadows.Soft : LightShadows.Hard;
+            }
+        }
+
+        public void SetShadowResolutionTier(int tier)
+        {
+            preferredShadowResolutionTier = Mathf.Clamp(tier, 0, 2);
+            if (Application.isPlaying && spotLight != null && spotLight.TryGetComponent(out UniversalAdditionalLightData urpLightData))
+            {
+                urpLightData.additionalLightsShadowResolutionTier = preferredShadowResolutionTier;
             }
         }
 
@@ -373,15 +407,15 @@ namespace Canal420.Player
             {
                 Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.BulbFlickerBuzz, 0.36f, 1.18f);
             }
-            yield return new WaitForSeconds(0.065f);
+            yield return WaitFlicker065;
 
             currentFlickerMult = 0f;
             ApplyLightStateImmediate();
-            yield return new WaitForSeconds(0.075f);
+            yield return WaitFlicker075;
 
             currentFlickerMult = 0.84f;
             ApplyLightStateImmediate();
-            yield return new WaitForSeconds(0.135f);
+            yield return WaitFlicker135;
 
             // Flicker 2: double sputter -> total cut
             currentFlickerMult = 0.22f;
@@ -390,15 +424,15 @@ namespace Canal420.Player
             {
                 Canal420AudioManager.Instance.PlayFoley2D(FoleySoundId.FlashlightClick, 0.42f, 0.82f);
             }
-            yield return new WaitForSeconds(0.055f);
+            yield return WaitFlicker055;
 
             currentFlickerMult = 0f;
             ApplyLightStateImmediate();
-            yield return new WaitForSeconds(0.060f);
+            yield return WaitFlicker060;
 
             currentFlickerMult = 0.48f;
             ApplyLightStateImmediate();
-            yield return new WaitForSeconds(0.050f);
+            yield return WaitFlicker050;
 
             // Total flashlight blackout for blackoutDuration (0.80s)
             currentFlickerMult = 0f;
@@ -458,9 +492,11 @@ namespace Canal420.Player
             while (inClimaxOverride && hasFlashlight && !forceBlackedOut)
             {
                 t += Time.deltaTime;
-                float n = Mathf.PerlinNoise(t * 17.5f, 4.21f);
-                float dip = Mathf.PerlinNoise(t * 29.0f, 9.73f) < 0.14f ? 0.12f : 1.0f;
-                currentFlickerMult = Mathf.Lerp(lo, hi, n) * dip;
+                bool reducedFlashing = SettingsStore.GetReducedFlashing();
+                float effectiveLo = reducedFlashing ? Mathf.Max(lo, 0.65f) : lo;
+                float n = Mathf.PerlinNoise(t * (reducedFlashing ? 6.0f : 17.5f), 4.21f);
+                float dip = (!reducedFlashing && Mathf.PerlinNoise(t * 29.0f, 9.73f) < 0.14f) ? 0.12f : 1.0f;
+                currentFlickerMult = Mathf.Lerp(effectiveLo, hi, n) * dip;
                 ApplyLightStateImmediate();
                 yield return null;
             }
@@ -519,7 +555,7 @@ namespace Canal420.Player
         private void HandleToggleInput()
         {
             if (forceBlackedOut || inClimaxOverride || ObjectiveHUD.IsGameplayInputSuppressed ||
-                Cursor.lockState != CursorLockMode.Locked)
+                (Cursor.lockState != CursorLockMode.Locked && !PlayerController.BypassCursorLockForTests))
                 return;
 
             if (DayManager.Instance != null && (DayManager.Instance.IsTransitioning || DayManager.Instance.IsDemoEnded))
@@ -528,15 +564,13 @@ namespace Canal420.Player
             if (player != null && !player.CanLook)
                 return;
 
-            Keyboard kb = Keyboard.current;
-            bool keyPressed = kb != null && kb.fKey.wasPressedThisFrame;
-            bool padPressed = Gamepad.current != null && Gamepad.current.buttonNorth.wasPressedThisFrame;
-            if (keyPressed || padPressed)
+            bool togglePressed = InputFacade.WasPressedThisFrame(GameVerb.Flashlight);
+            if (togglePressed)
             {
                 SetLightOn(!isLightOn, playSound: true);
             }
 
-            if (kb != null && kb.vKey.wasPressedThisFrame)
+            if (InputFacade.WasPressedThisFrame(GameVerb.FocusFlashlight))
             {
                 isFocusBeamToggleOn = !isFocusBeamToggleOn;
                 if (IsLightOn && Canal420AudioManager.Instance != null)
@@ -576,11 +610,14 @@ namespace Canal420.Player
             if (currentAnomaly01 > 0.04f && IsLightOn && flickerCoroutine == null)
             {
                 float t = Time.time;
-                float n = Mathf.PerlinNoise(t * Mathf.Lerp(9f, 22f, currentAnomaly01), 3.71f);
-                float microDrop = Mathf.PerlinNoise(t * 27f, 8.19f) < Mathf.Lerp(0.04f, 0.24f, currentAnomaly01)
+                bool reducedFlashing = SettingsStore.GetReducedFlashing();
+                float n = Mathf.PerlinNoise(t * Mathf.Lerp(reducedFlashing ? 4f : 9f, reducedFlashing ? 9f : 22f, currentAnomaly01), 3.71f);
+                float microDrop = (!reducedFlashing && Mathf.PerlinNoise(t * 27f, 8.19f) < Mathf.Lerp(0.04f, 0.24f, currentAnomaly01))
                     ? Mathf.Lerp(0.65f, 0.14f, currentAnomaly01)
                     : 1f;
-                float minGain = Mathf.Lerp(0.85f, 0.16f, currentAnomaly01);
+                float minGain = reducedFlashing
+                    ? Mathf.Lerp(0.92f, 0.72f, currentAnomaly01)
+                    : Mathf.Lerp(0.85f, 0.16f, currentAnomaly01);
                 anomalyIntensityMult = Mathf.Lerp(minGain, 1.02f, n) * microDrop;
 
                 if (anomalyBuzzCooldown <= 0f && !ObjectiveHUD.IsBlockingModalOpen && Canal420AudioManager.Instance != null)
@@ -1045,11 +1082,12 @@ namespace Canal420.Player
             textRect.offsetMax = new Vector2(-12f, -4f);
 
             Text txt = textObj.AddComponent<Text>();
+            hintText = txt;
             txt.font = font;
             txt.fontSize = 18;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = new Color(0.95f, 0.93f, 0.86f, 0.96f);
-            txt.text = "[F] Ligar/Desligar";
+            RefreshHintText();
             txt.raycastTarget = false;
 
             Outline outline = textObj.AddComponent<Outline>();
@@ -1057,6 +1095,19 @@ namespace Canal420.Player
             outline.effectDistance = new Vector2(1f, -1f);
 
             hintCanvasObj.SetActive(false);
+        }
+
+        private void RefreshHintText(string _) => RefreshHintText();
+
+        private void RefreshHintText()
+        {
+            if (hintText != null)
+            {
+                hintText.text = LocalizationService.Format(
+                    "hud.flashlight_hint",
+                    "[{0}] Ligar/Desligar",
+                    InputFacade.GetBindingDisplayString(GameVerb.Flashlight));
+            }
         }
     }
 }

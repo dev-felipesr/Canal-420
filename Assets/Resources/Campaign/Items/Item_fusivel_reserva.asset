@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5c2a323a364574ff486e2e8558e48bb2, type: 3}
+  m_Name: Item_fusivel_reserva
+  m_EditorClassIdentifier: Canal420.Runtime::Canal420.Core.Campaign.ItemDefinitionSO
+  itemId: fusivel_reserva
+  displayName: "Fus\xEDvel de Lou\xE7a"
+  subtitleHint: "Fus\xEDvel cer\xE2mico intacto de 20A."
+  inspectTargetName: Fusivel_Ceramico_D3
+  description: "Fus\xEDvel reserva de porcelana encontrado na caixa de ferramentas
+    do banheiro. Compat\xEDvel com o quadro de for\xE7a da cozinha."
+  isKeyItem: 1
+  dayAcquired: 3
+  inspectPreviewPrefab: {fileID: 0}

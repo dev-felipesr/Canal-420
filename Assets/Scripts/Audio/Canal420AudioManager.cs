@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Canal420.Core;
 using Canal420.Interaction;
 using Canal420.Player;
 
@@ -101,27 +102,88 @@ namespace Canal420.Audio
     /// </summary>
     public class Canal420MasterLimiter : MonoBehaviour
     {
+        private const double ReferenceSampleRate = 48000.0;
+        private const double ReferenceAttackCoeff = 0.03;
+        private const double ReferenceReleaseCoeff = 0.0004;
+        private static readonly double AttackTimeConstant = -1.0 / (ReferenceSampleRate * System.Math.Log(1.0 - ReferenceAttackCoeff));
+        private static readonly double ReleaseTimeConstant = -1.0 / (ReferenceSampleRate * System.Math.Log(1.0 - ReferenceReleaseCoeff));
+
         private float limiterEnvelope = 0f;
         private volatile float lastPeakInput = 0f;
         private volatile float currentGainReductionDb = 0f;
+        private volatile float attackCoeff = (float)ReferenceAttackCoeff;
+        private volatile float releaseCoeff = (float)ReferenceReleaseCoeff;
 
         public float LastPeakInput => lastPeakInput;
         public float CurrentGainReductionDb => currentGainReductionDb;
+        internal float AttackCoeffForTests => attackCoeff;
+        internal float ReleaseCoeffForTests => releaseCoeff;
+
+        private void Awake()
+        {
+            RefreshSampleRateCoefficients();
+        }
+
+        private void OnEnable()
+        {
+            RefreshSampleRateCoefficients();
+            AudioSettings.OnAudioConfigurationChanged += HandleAudioConfigurationChanged;
+        }
+
+        private void OnDisable()
+        {
+            AudioSettings.OnAudioConfigurationChanged -= HandleAudioConfigurationChanged;
+        }
+
+        private void HandleAudioConfigurationChanged(bool deviceWasChanged)
+        {
+            RefreshSampleRateCoefficients();
+        }
+
+        public void RefreshSampleRateCoefficients()
+        {
+            ComputeCoefficientsForSampleRate(AudioSettings.outputSampleRate, out float atk, out float rel);
+            attackCoeff = atk;
+            releaseCoeff = rel;
+        }
+
+        internal static void ComputeCoefficientsForSampleRate(int sampleRate, out float atkCoeff, out float relCoeff)
+        {
+            if (sampleRate == 48000)
+            {
+                atkCoeff = (float)ReferenceAttackCoeff;
+                relCoeff = (float)ReferenceReleaseCoeff;
+                return;
+            }
+
+            double sr = sampleRate >= 8000 ? sampleRate : ReferenceSampleRate;
+            atkCoeff = Mathf.Clamp((float)(1.0 - System.Math.Exp(-1.0 / (AttackTimeConstant * sr))), 0.0001f, 0.99f);
+            relCoeff = Mathf.Clamp((float)(1.0 - System.Math.Exp(-1.0 / (ReleaseTimeConstant * sr))), 0.00001f, 0.99f);
+        }
 
         private void OnAudioFilterRead(float[] data, int channels)
         {
-            ProcessBuffer(data, channels);
+            ProcessBufferWithCoefficients(data, channels, attackCoeff, releaseCoeff);
         }
 
         public void ProcessBuffer(float[] data, int channels)
+        {
+            ProcessBufferWithCoefficients(data, channels, attackCoeff, releaseCoeff);
+        }
+
+        internal void ProcessBufferForTests(float[] data, int channels, int sampleRate)
+        {
+            ComputeCoefficientsForSampleRate(sampleRate, out float atk, out float rel);
+            ProcessBufferWithCoefficients(data, channels, atk, rel);
+        }
+
+        private void ProcessBufferWithCoefficients(float[] data, int channels, float atkCoeff, float relCoeff)
         {
             if (data == null || data.Length == 0 || channels <= 0)
                 return;
 
             const float threshold = 0.85f;
             const float ceiling = 0.94f;
-            const float attackCoeff = 0.03f;
-            const float releaseCoeff = 0.0004f;
 
             float maxIn = 0f;
             float env = float.IsFinite(limiterEnvelope) ? Mathf.Max(0f, limiterEnvelope) : 0f;
@@ -147,9 +209,9 @@ namespace Canal420.Audio
                 if (framePeak > maxIn) maxIn = framePeak;
 
                 if (framePeak > env)
-                    env += (framePeak - env) * attackCoeff;
+                    env += (framePeak - env) * atkCoeff;
                 else
-                    env += (framePeak - env) * releaseCoeff;
+                    env += (framePeak - env) * relCoeff;
 
                 if (!float.IsFinite(env) || env < 0f)
                     env = 0f;
@@ -243,7 +305,7 @@ namespace Canal420.Audio
         [Range(0f, 1f)] [SerializeField] private float roomToneVolume = 0.08f;
         [Range(0f, 1f)] [SerializeField] private float foleyVolume = 0.50f;
 
-        [Header("Sons Importados (Assets/Audio)")]
+        [Header("Sons Importados")]
         [SerializeField] private AudioClip[] customWoodSteps;
         [SerializeField] private AudioClip[] customTileSteps;
         [SerializeField] private AudioClip[] customHeavySteps;
@@ -280,14 +342,21 @@ namespace Canal420.Audio
         private AudioSource day4BedSource;
         private AudioReverbZone roomReverbZone;
 
-        private const int Foley2DPoolSize = 4;
+        private const int Foley2DPoolSize = 6;
         private AudioSource[] foley2DPool;
         private readonly AudioBus[] foley2DBus = new AudioBus[Foley2DPoolSize];
+        private readonly float[] foley2DBaseVol = new float[Foley2DPoolSize];
         private int foley2DPoolCursor = 0;
+
+        private const int UIPoolSize = 2;
+        private AudioSource[] uiPool;
+        private readonly float[] uiBaseVol = new float[UIPoolSize];
+        private int uiPoolCursor = 0;
 
         private const int BinauralPoolSize = 3;
         private AudioSource[] binauralPool;
         private readonly AudioBus[] binauralBus = new AudioBus[BinauralPoolSize];
+        private readonly float[] binauralBaseVol = new float[BinauralPoolSize];
         private int binauralPoolCursor = 0;
 
         private const int Foley3DPoolSize = 12;
@@ -316,6 +385,7 @@ namespace Canal420.Audio
         private readonly Dictionary<EntityId, DoorInteractable> doorByColliderId = new Dictionary<EntityId, DoorInteractable>(16);
         private readonly HashSet<EntityId> frameUniqueDoorIds = new HashSet<EntityId>(8);
         private float nextOcclusionUpdateTime = -10f;
+        private int acousticOccluderLayerMask = 0;
 
         private Camera cachedMainCamera;
         private Transform cachedPlayerRoot;
@@ -364,6 +434,40 @@ namespace Canal420.Audio
         private string manualRoomProfileOverride = null;
         private string currentRoomAcousticId = "QuartoCasal";
         private RoomReverbProfile activeReverbValues;
+        private float smoothReverbRoom;
+        private float smoothReverbRoomHF;
+        private float smoothReverbRoomLF;
+        private float smoothReverbReflections;
+        private float smoothReverbReverb;
+        private bool reverbSettled = false;
+        private bool hasInitializedReverb = false;
+
+        internal AudioClip[] CustomWoodStepsRef => customWoodSteps;
+        internal AudioClip[] CustomTileStepsRef => customTileSteps;
+        internal AudioClip[] CustomHeavyStepsRef => customHeavySteps;
+        internal AudioClip CustomRainWindowRef => customRainWindow;
+        internal AudioClip CustomFridgeHumRef => customFridgeHum;
+        internal AudioClip CustomBallastBuzzRef => customBallastBuzz;
+        internal AudioClip CustomDay4BedRef => customDay4Bed;
+        internal List<FoleyClipOverride> FoleyOverridesRef => foleyOverrides;
+        internal AudioSource RoomToneSourceRef => roomToneSource;
+        internal AudioSource DreadProximitySourceRef => dreadProximitySource;
+        internal AudioSource TVSpatialSourceRef => tvSpatialSource;
+        internal AudioSource[] Foley2DPoolRef => foley2DPool;
+        internal AudioSource[] UIPoolRef => uiPool;
+        internal int ReverbApplyCountForTests { get; private set; }
+        internal int OcclusionLpfWriteCountForTests { get; private set; }
+        internal AudioSource[] RainWindowSourcesRef => rainWindowSources;
+        internal AudioSource ExteriorFloorSourceRef => exteriorFloorSource;
+        internal AudioSource FridgeHumSourceRef => fridgeHumSource;
+        internal bool IsPowerGridActiveRef => isPowerGridActive;
+
+        internal static AudioClip CreateDryPillSwallowForTests(System.Random rng) => CreateDryPillSwallow(rng);
+        internal static AudioClip CreateHeavyHeartbeatThudForTests(System.Random rng) => CreateHeavyHeartbeatThud(rng);
+        internal static AudioClip CreateTVGlassThermalCrackForTests(System.Random rng) => CreateTVGlassThermalCrack(rng);
+        internal static AudioClip CreatePhoneHalfRingAbortedForTests(System.Random rng) => CreatePhoneHalfRingAborted(rng);
+        internal static AudioClip CreateInternalLatchForcedSlowForTests(System.Random rng) => CreateInternalLatchForcedSlow(rng);
+        internal static AudioClip CreateRainWindowLoopForTests(System.Random rng) => CreateRainWindowLoop(rng);
         private RoomReverbProfile targetReverbValues;
 
         private int lastStepIndex = -1;
@@ -378,6 +482,12 @@ namespace Canal420.Audio
         public AudioReverbZone RoomReverbZone => roomReverbZone;
         public Canal420MasterLimiter MasterLimiter => masterLimiter;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Instance = null;
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -389,16 +499,18 @@ namespace Canal420.Audio
             Instance = this;
             InitializeBusStates();
 
-#if UNITY_EDITOR
-            AutoAssignImportedClips();
-#endif
+            WarnIfSerializedClipsMissing();
 
             ApplyImportedOverrides();
             SynthesizeMissingProceduralFallbacks();
 
             SetupCoreAudioSources();
-            userMasterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("Canal420_MasterVolume", 0.85f));
+            userMasterVolume = SettingsStore.GetVolume();
             AudioListener.volume = userMasterVolume;
+            ApplyGroupedBusVolumes(
+                SettingsStore.GetVoiceTVBusVolume(),
+                SettingsStore.GetAmbienceSfxBusVolume(),
+                SettingsStore.GetHorrorStingersBusVolume());
         }
 
         private void InitializeBusStates()
@@ -438,6 +550,23 @@ namespace Canal420.Audio
             RefreshLiveBusVolumesImmediate();
         }
 
+        public void ApplyGroupedBusVolumes(float voiceTvGain01, float ambienceSfxGain01, float horrorStingersGain01)
+        {
+            InitializeBusStates();
+            float vtv = Mathf.Clamp01(voiceTvGain01);
+            float amb = Mathf.Clamp01(ambienceSfxGain01);
+            float stg = Mathf.Clamp01(horrorStingersGain01);
+
+            busStates[(int)AudioBus.Voice].userGain = vtv;
+            busStates[(int)AudioBus.TV].userGain = vtv;
+            busStates[(int)AudioBus.Ambience].userGain = amb;
+            busStates[(int)AudioBus.Diegetic3D].userGain = amb;
+            busStates[(int)AudioBus.Footsteps].userGain = amb;
+            busStates[(int)AudioBus.UI].userGain = amb;
+            busStates[(int)AudioBus.HorrorStingers].userGain = stg;
+            RefreshLiveBusVolumesImmediate();
+        }
+
         public float GetBusEffectiveGain(AudioBus bus)
         {
             InitializeBusStates();
@@ -450,16 +579,20 @@ namespace Canal420.Audio
 
         public void PlayMenuClick(float volMultiplier = 0.32f, float pitchMultiplier = 0.96f)
         {
-            AudioSource target = uiMenuSource != null ? uiMenuSource : ui2DSource;
+            AudioSource target = AcquirePoolSlot(uiPool, ref uiPoolCursor, uiMenuSource != null ? uiMenuSource : ui2DSource, out int slotIdx);
             if (target == null) return;
 
             if (foleyClips.TryGetValue(FoleySoundId.TVChannelClick, out AudioClip clip) && clip != null)
             {
                 float baseCalibration = GetCalibratedFoleyVolume(FoleySoundId.TVChannelClick);
-                float busGain = GetBusEffectiveGain(AudioBus.UI);
-                float finalVol = Mathf.Clamp01(baseCalibration * foleyVolume * 1.25f * volMultiplier * masterVolume * busGain);
+                float baseVol = Mathf.Clamp01(baseCalibration * foleyVolume * 1.25f * volMultiplier * masterVolume);
+                if (slotIdx >= 0 && slotIdx < uiBaseVol.Length) uiBaseVol[slotIdx] = baseVol;
+                float finalVol = Mathf.Clamp01(baseVol * GetBusEffectiveGain(AudioBus.UI));
+                target.Stop();
+                target.clip = clip;
                 target.pitch = Mathf.Clamp(pitchMultiplier, 0.5f, 2.0f);
-                target.PlayOneShot(clip, finalVol);
+                target.volume = finalVol;
+                target.Play();
             }
         }
 
@@ -496,12 +629,19 @@ namespace Canal420.Audio
             {
                 foley2DPool[i] = CreateChild2DSource($"Audio_Foley2D_{i:00}", 1f);
                 foley2DBus[i] = AudioBus.Diegetic3D;
+                foley2DBaseVol[i] = 1f;
             }
             ui2DSource = foley2DPool[0];
 
-            uiMenuSource = CreateChild2DSource("Audio_MenuUI", 1f);
-            uiMenuSource.ignoreListenerPause = true;
-            uiMenuSource.bypassReverbZones = true;
+            uiPool = new AudioSource[UIPoolSize];
+            for (int i = 0; i < UIPoolSize; i++)
+            {
+                uiPool[i] = CreateChild2DSource($"Audio_MenuUI_{i:00}", 1f);
+                uiPool[i].ignoreListenerPause = true;
+                uiPool[i].bypassReverbZones = true;
+                uiBaseVol[i] = 1f;
+            }
+            uiMenuSource = uiPool[0];
 
             speechBlipSource = CreateChild2DSource("Audio_SpeechBlips", 1f);
             speechBlipSource.bypassReverbZones = true;
@@ -527,7 +667,7 @@ namespace Canal420.Audio
             dreadProximitySource.clip = dreadProximityLoopClip;
             dreadProximitySource.loop = true;
             dreadProximitySource.bypassReverbZones = true;
-            dreadProximitySource.Play();
+            dreadProximitySource.volume = 0f;
 
             binauralPool = new AudioSource[BinauralPoolSize];
             for (int i = 0; i < BinauralPoolSize; i++)
@@ -535,6 +675,7 @@ namespace Canal420.Audio
                 binauralPool[i] = CreateChild2DSource($"Audio_BinauralCue_{i:00}", 1f);
                 binauralPool[i].bypassReverbZones = true;
                 binauralBus[i] = AudioBus.HorrorStingers;
+                binauralBaseVol[i] = 1f;
             }
             binauralCueSource = binauralPool[0];
 
@@ -716,7 +857,19 @@ namespace Canal420.Audio
             currentRoomAcousticId = "QuartoCasal";
             activeReverbValues = GetRoomReverbProfile(currentRoomAcousticId);
             targetReverbValues = activeReverbValues;
+            SyncSmoothReverbFromActive();
             ApplyReverbProfileToZone(activeReverbValues);
+            hasInitializedReverb = true;
+            reverbSettled = true;
+        }
+
+        private void SyncSmoothReverbFromActive()
+        {
+            smoothReverbRoom = activeReverbValues.Room;
+            smoothReverbRoomHF = activeReverbValues.RoomHF;
+            smoothReverbRoomLF = activeReverbValues.RoomLF;
+            smoothReverbReflections = activeReverbValues.Reflections;
+            smoothReverbReverb = activeReverbValues.Reverb;
         }
 
         private AudioSource CreateChild3DSource(string childName, Vector3 worldPos, float minDist, float maxDist, bool loop)
@@ -810,9 +963,21 @@ namespace Canal420.Audio
             {
                 float clarityDreadScale = Mathf.Lerp(1f, 0.68f, stimulantClarity01);
                 float targetVol = Mathf.Clamp01(targetDreadWeight) * 0.34f * masterVolume * clarityDreadScale * silenceDuckMultiplier * ambienceGain;
-                float moveSpeed = silenceDuckTimer > 0f ? 20f : 0.45f;
-                dreadProximitySource.volume = Mathf.MoveTowards(dreadProximitySource.volume, targetVol, unscaledDt * moveSpeed);
-                dreadProximitySource.pitch = Mathf.Lerp(0.88f, 1.08f, Mathf.Clamp01(targetDreadWeight));
+                if (targetVol <= 0.0001f && dreadProximitySource.volume <= 0.0001f)
+                {
+                    if (dreadProximitySource.volume > 0f) dreadProximitySource.volume = 0f;
+                    if (dreadProximitySource.isPlaying) dreadProximitySource.Stop();
+                }
+                else
+                {
+                    if (!dreadProximitySource.isPlaying && dreadProximitySource.clip != null && (targetVol > 0.0001f || targetDreadWeight > 0.001f))
+                    {
+                        dreadProximitySource.Play();
+                    }
+                    float moveSpeed = silenceDuckTimer > 0f ? 20f : 0.45f;
+                    dreadProximitySource.volume = Mathf.MoveTowards(dreadProximitySource.volume, targetVol, unscaledDt * moveSpeed);
+                    dreadProximitySource.pitch = Mathf.Lerp(0.88f, 1.08f, Mathf.Clamp01(targetDreadWeight));
+                }
             }
 
             if (rainWindowSources != null)
@@ -883,7 +1048,8 @@ namespace Canal420.Audio
             if (tapeLoopSource != null && tapeLoopSource.isPlaying)
             {
                 OcclusionSlotState slot = occlusionSlots[OcclusionSlotTape];
-                float desiredTape = tapeLoopBaseVol * masterVolume * diegeticGain * silenceDuckMultiplier * slot.CurrentAttenMult;
+                float tapeBusGain = GetBusEffectiveGain(GetBusForFoley(FoleySoundId.CassetteTapeHauntD2));
+                float desiredTape = tapeLoopBaseVol * masterVolume * tapeBusGain * silenceDuckMultiplier * slot.CurrentAttenMult;
                 tapeLoopSource.volume = Mathf.MoveTowards(tapeLoopSource.volume, desiredTape, unscaledDt * 2.5f);
             }
 
@@ -1101,14 +1267,29 @@ namespace Canal420.Audio
             }
         }
 
+        private void WarnIfSerializedClipsMissing()
+        {
+            bool missingSteps = customWoodSteps == null || customWoodSteps.Length == 0
+                || customTileSteps == null || customTileSteps.Length == 0
+                || customHeavySteps == null || customHeavySteps.Length == 0;
+            bool missingAmb = customRoomTone == null || customTVNormal == null || customTV420 == null
+                || customTVBleed == null || customRainWindow == null || customFridgeHum == null
+                || customBallastBuzz == null || customDay4Bed == null;
+
+            if (missingSteps || missingAmb)
+            {
+                Debug.LogWarning("[Canal 420 Audio] Alguns clipes serializados estão ausentes no Canal420AudioManager; usando fallbacks procedurais (BUILD-007).");
+            }
+        }
+
 #if UNITY_EDITOR
-        [ContextMenu("Buscar e Conectar Áudios de Assets/Audio")]
+        [ContextMenu("Buscar e Conectar Áudios do Projeto")]
         public void AutoAssignImportedClips()
         {
             var woodList = new List<AudioClip>();
             for (int i = 1; i <= 10; i++)
             {
-                string path = $"Assets/Audio/Footsteps/step_wood_{i:D2}.wav";
+                string path = Canal420AssetPaths.FootstepClipPath("wood", i);
                 var clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(path);
                 if (clip != null) woodList.Add(clip);
             }
@@ -1117,7 +1298,7 @@ namespace Canal420.Audio
             var tileList = new List<AudioClip>();
             for (int i = 1; i <= 10; i++)
             {
-                string path = $"Assets/Audio/Footsteps/step_tile_{i:D2}.wav";
+                string path = Canal420AssetPaths.FootstepClipPath("tile", i);
                 var clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(path);
                 if (clip != null) tileList.Add(clip);
             }
@@ -1126,7 +1307,7 @@ namespace Canal420.Audio
             var heavyList = new List<AudioClip>();
             for (int i = 1; i <= 10; i++)
             {
-                string path = $"Assets/Audio/Footsteps/step_heavy_{i:D2}.wav";
+                string path = Canal420AssetPaths.FootstepClipPath("heavy", i);
                 var clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(path);
                 if (clip != null) heavyList.Add(clip);
             }
@@ -1177,7 +1358,7 @@ namespace Canal420.Audio
             MapFoley(FoleySoundId.BulbFlickerBuzz, "Foley/bulb_flicker_buzz");
             MapFoley(FoleySoundId.DistantFloorCreak, "Foley/distant_floor_creak");
             MapFoley(FoleySoundId.DreadSubPulse, "Foley/dread_sub_pulse");
-            // Foley/eerie_lullaby_hum.mp3 on disk is an exact byte-for-byte duplicate of Ambience/tv_420_hypnotic.mp3;
+            // Foley/eerie_lullaby_hum.mp3 was formerly on disk (exact duplicate of Ambience/tv_420_hypnotic.mp3) and removed in 513d60a;
             // only map EerieLullabyHum to dedicated Foley/eerie_lullaby_vocals.
             MapFoley(FoleySoundId.EerieLullabyHum, "Foley/eerie_lullaby_vocals");
             MapFoley(FoleySoundId.PhantomStepBehind, "Foley/phantom_step_behind", "Footsteps/step_heavy_01");
@@ -1210,7 +1391,7 @@ namespace Canal420.Audio
             string[] exts = { ".mp3", ".wav", ".ogg" };
             foreach (var ext in exts)
             {
-                string p = $"Assets/Audio/{relPathNoExt}{ext}";
+                string p = Canal420AssetPaths.AudioClipPath($"{relPathNoExt}{ext}");
                 var c = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(p);
                 if (c != null) return c;
             }
@@ -1364,6 +1545,7 @@ namespace Canal420.Audio
             if (string.IsNullOrWhiteSpace(roomId) || string.Equals(roomId.Trim(), "auto", System.StringComparison.OrdinalIgnoreCase))
             {
                 manualRoomProfileOverride = null;
+                reverbSettled = false;
                 return;
             }
 
@@ -1372,7 +1554,10 @@ namespace Canal420.Audio
             currentRoomAcousticId = canonical;
             targetReverbValues = GetRoomReverbProfile(canonical);
             activeReverbValues = targetReverbValues;
+            SyncSmoothReverbFromActive();
             ApplyReverbProfileToZone(activeReverbValues);
+            hasInitializedReverb = true;
+            reverbSettled = true;
         }
 
         public void PlayTapeLoop(bool play)
@@ -1401,7 +1586,8 @@ namespace Canal420.Audio
             {
                 EvaluateOcclusionForSlot(OcclusionSlotTape, snapImmediately: true);
                 OcclusionSlotState slot = occlusionSlots[OcclusionSlotTape];
-                tapeLoopSource.volume = tapeLoopBaseVol * masterVolume * GetBusEffectiveGain(AudioBus.Diegetic3D) * slot.CurrentAttenMult;
+                float tapeBusGain = GetBusEffectiveGain(GetBusForFoley(FoleySoundId.CassetteTapeHauntD2));
+                tapeLoopSource.volume = tapeLoopBaseVol * masterVolume * tapeBusGain * slot.CurrentAttenMult;
                 if (!tapeLoopSource.isPlaying) tapeLoopSource.Play();
             }
         }
@@ -1508,6 +1694,21 @@ namespace Canal420.Audio
             return fallback;
         }
 
+        private bool TryGetOrSynthesizeFoleyClip(FoleySoundId soundId, out AudioClip clip)
+        {
+            if (foleyClips.TryGetValue(soundId, out clip) && clip != null)
+                return true;
+
+            if (soundId == FoleySoundId.PhoneHalfRingAborted)
+            {
+                clip = RegisterRuntimeClip(CreatePhoneHalfRingAborted(new System.Random(4253)));
+                foleyClips[soundId] = clip;
+                return clip != null;
+            }
+
+            return false;
+        }
+
         public void PlayBinauralCue(FoleySoundId soundId, float panStereo = 0f, float volMultiplier = 1f, float pitchMultiplier = 1f)
         {
             AudioSource targetSource = AcquirePoolSlot(binauralPool, ref binauralPoolCursor, binauralCueSource != null ? binauralCueSource : ui2DSource, out int slotIdx);
@@ -1515,22 +1716,27 @@ namespace Canal420.Audio
                 return;
 
             AudioBus bus = GetBusForFoley(soundId);
-            if (slotIdx >= 0 && slotIdx < binauralBus.Length)
-            {
-                binauralBus[slotIdx] = bus;
-            }
             if (bus == AudioBus.HorrorStingers)
             {
                 TriggerStingerDuck(soundId, Mathf.Clamp01(volMultiplier));
             }
 
-            if (foleyClips.TryGetValue(soundId, out AudioClip clip) && clip != null)
+            if (TryGetOrSynthesizeFoleyClip(soundId, out AudioClip clip))
             {
                 float baseCalibration = GetCalibratedFoleyVolume(soundId);
-                float finalVol = Mathf.Clamp01(baseCalibration * foleyVolume * 1.25f * volMultiplier * masterVolume * GetBusEffectiveGain(bus));
+                float baseVol = Mathf.Clamp01(baseCalibration * foleyVolume * 1.25f * volMultiplier * masterVolume);
+                if (slotIdx >= 0 && slotIdx < binauralBus.Length)
+                {
+                    binauralBus[slotIdx] = bus;
+                    binauralBaseVol[slotIdx] = baseVol;
+                }
+                float finalVol = Mathf.Clamp01(baseVol * GetBusEffectiveGain(bus));
+                targetSource.Stop();
+                targetSource.clip = clip;
                 targetSource.panStereo = Mathf.Clamp(panStereo, -1f, 1f);
                 targetSource.pitch = Mathf.Clamp(pitchMultiplier * UnityEngine.Random.Range(0.96f, 1.04f), 0.5f, 2.0f);
-                targetSource.PlayOneShot(clip, finalVol);
+                targetSource.volume = finalVol;
+                targetSource.Play();
             }
         }
 
@@ -1661,29 +1867,54 @@ namespace Canal420.Audio
 
         public void PlayFoley2D(FoleySoundId soundId, float volMultiplier = 1f, float pitchMultiplier = 1f)
         {
-            AudioSource targetSource = AcquirePoolSlot(foley2DPool, ref foley2DPoolCursor, ui2DSource, out int slotIdx);
-            if (soundId == FoleySoundId.None || targetSource == null)
+            if (soundId == FoleySoundId.None)
                 return;
 
             AudioBus bus = GetBusForFoley(soundId);
-            if (slotIdx >= 0 && slotIdx < foley2DBus.Length)
+            bool isUiBus = bus == AudioBus.UI;
+            int slotIdx;
+            AudioSource targetSource = isUiBus
+                ? AcquirePoolSlot(uiPool, ref uiPoolCursor, uiMenuSource != null ? uiMenuSource : ui2DSource, out slotIdx)
+                : AcquirePoolSlot(foley2DPool, ref foley2DPoolCursor, ui2DSource, out slotIdx);
+            if (targetSource == null)
+                return;
+
+            if (!isUiBus)
             {
-                foley2DBus[slotIdx] = bus;
+                targetSource.ignoreListenerPause = false;
+                targetSource.bypassReverbZones = (bus == AudioBus.Voice);
             }
-            targetSource.ignoreListenerPause = (bus == AudioBus.UI);
-            targetSource.bypassReverbZones = (bus == AudioBus.UI || bus == AudioBus.Voice);
 
             if (bus == AudioBus.HorrorStingers)
             {
                 TriggerStingerDuck(soundId, Mathf.Clamp01(volMultiplier));
             }
 
-            if (foleyClips.TryGetValue(soundId, out AudioClip clip) && clip != null)
+            if (TryGetOrSynthesizeFoleyClip(soundId, out AudioClip clip))
             {
                 float baseCalibration = GetCalibratedFoleyVolume(soundId);
-                float finalVol = Mathf.Clamp01(baseCalibration * foleyVolume * 1.25f * volMultiplier * masterVolume * GetBusEffectiveGain(bus));
+                float baseVol = Mathf.Clamp01(baseCalibration * foleyVolume * 1.25f * volMultiplier * masterVolume);
+                if (isUiBus)
+                {
+                    if (slotIdx >= 0 && slotIdx < uiBaseVol.Length)
+                    {
+                        uiBaseVol[slotIdx] = baseVol;
+                    }
+                }
+                else
+                {
+                    if (slotIdx >= 0 && slotIdx < foley2DBus.Length)
+                    {
+                        foley2DBus[slotIdx] = bus;
+                        foley2DBaseVol[slotIdx] = baseVol;
+                    }
+                }
+                float finalVol = Mathf.Clamp01(baseVol * GetBusEffectiveGain(bus));
+                targetSource.Stop();
+                targetSource.clip = clip;
                 targetSource.pitch = Mathf.Clamp(pitchMultiplier * UnityEngine.Random.Range(0.97f, 1.03f), 0.5f, 2.0f);
-                targetSource.PlayOneShot(clip, finalVol);
+                targetSource.volume = finalVol;
+                targetSource.Play();
             }
         }
 
@@ -1697,7 +1928,7 @@ namespace Canal420.Audio
             if (soundId == FoleySoundId.None)
                 return;
 
-            if (foleyClips.TryGetValue(soundId, out AudioClip clip) && clip != null && foley3DPool != null && foley3DPool.Length > 0)
+            if (TryGetOrSynthesizeFoleyClip(soundId, out AudioClip clip) && foley3DPool != null && foley3DPool.Length > 0)
             {
                 AudioBus bus = GetBusForFoley(soundId);
                 if (bus == AudioBus.HorrorStingers)
@@ -1870,12 +2101,51 @@ namespace Canal420.Audio
             if (tapeLoopSource != null && tapeLoopSource.isPlaying)
             {
                 OcclusionSlotState slot = occlusionSlots[OcclusionSlotTape];
-                tapeLoopSource.volume = tapeLoopBaseVol * masterVolume * diegetic * silenceDuckMultiplier * slot.CurrentAttenMult;
+                float tapeBusGain = GetBusEffectiveGain(GetBusForFoley(FoleySoundId.CassetteTapeHauntD2));
+                tapeLoopSource.volume = tapeLoopBaseVol * masterVolume * tapeBusGain * silenceDuckMultiplier * slot.CurrentAttenMult;
             }
             if (day4BedSource != null && day4BedSource.isPlaying)
                 day4BedSource.volume = 0.16f * day4BedFade01 * masterVolume * amb * silenceDuckMultiplier;
             if (tvSpatialSource != null && tvSpatialSource.isPlaying)
                 tvSpatialSource.volume = baseTvSpatialTargetVolume * silenceDuckMultiplier * tvFadeMultiplier * GetBusEffectiveGain(AudioBus.TV) * occlusionSlots[OcclusionSlotTV].CurrentAttenMult;
+            if (foley3DPool != null)
+            {
+                for (int i = 0; i < foley3DPool.Length; i++)
+                {
+                    AudioSource src = foley3DPool[i];
+                    if (src == null || !src.isPlaying) continue;
+                    OcclusionSlotState slot = occlusionSlots[OcclusionSlotFoley3DStart + i];
+                    src.volume = Mathf.Clamp01(foley3DBaseVol[i] * GetBusEffectiveGain(foley3DBus[i]) * slot.CurrentAttenMult);
+                }
+            }
+            if (foley2DPool != null)
+            {
+                for (int i = 0; i < foley2DPool.Length; i++)
+                {
+                    AudioSource src = foley2DPool[i];
+                    if (src == null || !src.isPlaying) continue;
+                    src.volume = Mathf.Clamp01(foley2DBaseVol[i] * GetBusEffectiveGain(foley2DBus[i]));
+                }
+            }
+            if (binauralPool != null)
+            {
+                for (int i = 0; i < binauralPool.Length; i++)
+                {
+                    AudioSource src = binauralPool[i];
+                    if (src == null || !src.isPlaying) continue;
+                    src.volume = Mathf.Clamp01(binauralBaseVol[i] * GetBusEffectiveGain(binauralBus[i]));
+                }
+            }
+            if (uiPool != null)
+            {
+                float uiGain = GetBusEffectiveGain(AudioBus.UI);
+                for (int i = 0; i < uiPool.Length; i++)
+                {
+                    AudioSource src = uiPool[i];
+                    if (src == null || !src.isPlaying) continue;
+                    src.volume = Mathf.Clamp01(uiBaseVol[i] * uiGain);
+                }
+            }
         }
 
         private static float GetCalibratedFoleyVolume(FoleySoundId id)
@@ -1959,6 +2229,7 @@ namespace Canal420.Audio
             tvSpatialSource.minDistance = 1.2f;
             tvSpatialSource.maxDistance = 16.5f;
             tvSpatialSource.rolloffMode = AudioRolloffMode.Linear;
+            tvSpatialSource.dopplerLevel = 0f;
             tvSpatialSource.bypassReverbZones = false;
             tvSpatialSource.reverbZoneMix = 0.95f;
             tvSpatialSource.volume = 0f;
@@ -2051,6 +2322,7 @@ namespace Canal420.Audio
             if (dreadProximitySource != null)
             {
                 dreadProximitySource.volume = 0f;
+                if (dreadProximitySource.isPlaying) dreadProximitySource.Stop();
             }
         }
 
@@ -2173,7 +2445,7 @@ namespace Canal420.Audio
         {
             if (cachedPlayerRoot == null)
             {
-                PlayerController pc = FindAnyObjectByType<PlayerController>();
+                PlayerController pc = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
                 if (pc != null) cachedPlayerRoot = pc.transform;
             }
             return cachedPlayerRoot;
@@ -2218,6 +2490,7 @@ namespace Canal420.Audio
 
         public void SnapOcclusionImmediate()
         {
+            Physics.SyncTransforms();
             UpdateAllOcclusionTargets(snapImmediately: true);
             RefreshLiveBusVolumesImmediate();
         }
@@ -2244,6 +2517,16 @@ namespace Canal420.Audio
             EvaluateOcclusionSlotWithListener(slotIdx, cam.transform.position, snapImmediately);
         }
 
+        private int GetAcousticOccluderLayerMask()
+        {
+            if (acousticOccluderLayerMask == 0)
+            {
+                int layer = LayerMask.NameToLayer("AcousticOccluder");
+                acousticOccluderLayerMask = layer >= 0 ? (1 << layer) : ~0;
+            }
+            return acousticOccluderLayerMask;
+        }
+
         public float ComputeOcclusionWeight(Vector3 listenerPos, Vector3 targetPos, float maxDistance)
         {
             Vector3 delta = targetPos - listenerPos;
@@ -2254,7 +2537,7 @@ namespace Canal420.Audio
             {
                 Vector3 dir = delta / dist;
                 float rayDist = Mathf.Max(0.05f, dist - 0.02f);
-                int hitCount = Physics.RaycastNonAlloc(listenerPos, dir, occlusionHitBuffer, rayDist, ~0, QueryTriggerInteraction.Ignore);
+                int hitCount = Physics.RaycastNonAlloc(listenerPos, dir, occlusionHitBuffer, rayDist, GetAcousticOccluderLayerMask(), QueryTriggerInteraction.Ignore);
                 frameUniqueDoorIds.Clear();
 
                 for (int h = 0; h < hitCount; h++)
@@ -2358,13 +2641,41 @@ namespace Canal420.Audio
             {
                 OcclusionSlotState slot = occlusionSlots[i];
                 if (slot.Source == null || slot.LowPass == null) continue;
-                if (!slot.Source.isPlaying && Mathf.Abs(slot.CurrentCutoffHz - slot.TargetCutoffHz) < 1f) continue;
 
                 float curC = Mathf.Max(200f, slot.CurrentCutoffHz);
                 float tgtC = Mathf.Max(200f, slot.TargetCutoffHz);
-                slot.CurrentCutoffHz = Mathf.Exp(Mathf.Lerp(Mathf.Log(curC), Mathf.Log(tgtC), tCut));
-                slot.CurrentAttenMult = Mathf.MoveTowards(slot.CurrentAttenMult, slot.TargetAttenMult, tAtten);
-                slot.LowPass.cutoffFrequency = slot.CurrentCutoffHz;
+                bool cutoffSettled = Mathf.Abs(curC - tgtC) <= 0.5f;
+                bool attenSettled = Mathf.Abs(slot.CurrentAttenMult - slot.TargetAttenMult) <= 0.0005f;
+
+                if (!slot.Source.isPlaying && cutoffSettled)
+                    continue;
+
+                if (cutoffSettled && attenSettled)
+                {
+                    if (slot.CurrentCutoffHz != tgtC || slot.CurrentAttenMult != slot.TargetAttenMult)
+                    {
+                        slot.CurrentCutoffHz = tgtC;
+                        slot.CurrentAttenMult = slot.TargetAttenMult;
+                        slot.LowPass.cutoffFrequency = tgtC;
+                        OcclusionLpfWriteCountForTests++;
+                        occlusionSlots[i] = slot;
+                    }
+                    continue;
+                }
+
+                double logCur = System.Math.Log((double)curC);
+                double logTgt = System.Math.Log((double)tgtC);
+                slot.CurrentCutoffHz = cutoffSettled
+                    ? tgtC
+                    : (float)System.Math.Exp(logCur + (logTgt - logCur) * (double)tCut);
+                slot.CurrentAttenMult = attenSettled
+                    ? slot.TargetAttenMult
+                    : Mathf.MoveTowards(slot.CurrentAttenMult, slot.TargetAttenMult, tAtten);
+                if (Mathf.Abs(slot.LowPass.cutoffFrequency - slot.CurrentCutoffHz) > 0.25f)
+                {
+                    slot.LowPass.cutoffFrequency = slot.CurrentCutoffHz;
+                    OcclusionLpfWriteCountForTests++;
+                }
                 occlusionSlots[i] = slot;
             }
         }
@@ -2391,29 +2702,63 @@ namespace Canal420.Audio
             {
                 currentRoomAcousticId = desiredRoom;
                 targetReverbValues = GetRoomReverbProfile(currentRoomAcousticId);
+                reverbSettled = false;
             }
 
+            if (hasInitializedReverb && reverbSettled)
+                return;
+
             float k = Mathf.Clamp01(unscaledDt * 6.0f);
-            activeReverbValues.Room = Mathf.RoundToInt(Mathf.Lerp(activeReverbValues.Room, targetReverbValues.Room, k));
-            activeReverbValues.RoomHF = Mathf.RoundToInt(Mathf.Lerp(activeReverbValues.RoomHF, targetReverbValues.RoomHF, k));
-            activeReverbValues.RoomLF = Mathf.RoundToInt(Mathf.Lerp(activeReverbValues.RoomLF, targetReverbValues.RoomLF, k));
+            smoothReverbRoom = Mathf.Lerp(smoothReverbRoom, targetReverbValues.Room, k);
+            smoothReverbRoomHF = Mathf.Lerp(smoothReverbRoomHF, targetReverbValues.RoomHF, k);
+            smoothReverbRoomLF = Mathf.Lerp(smoothReverbRoomLF, targetReverbValues.RoomLF, k);
+            smoothReverbReflections = Mathf.Lerp(smoothReverbReflections, targetReverbValues.Reflections, k);
+            smoothReverbReverb = Mathf.Lerp(smoothReverbReverb, targetReverbValues.Reverb, k);
+
+            activeReverbValues.Room = Mathf.RoundToInt(smoothReverbRoom);
+            activeReverbValues.RoomHF = Mathf.RoundToInt(smoothReverbRoomHF);
+            activeReverbValues.RoomLF = Mathf.RoundToInt(smoothReverbRoomLF);
             activeReverbValues.DecayTime = Mathf.Lerp(activeReverbValues.DecayTime, targetReverbValues.DecayTime, k);
             activeReverbValues.DecayHFRatio = Mathf.Lerp(activeReverbValues.DecayHFRatio, targetReverbValues.DecayHFRatio, k);
-            activeReverbValues.Reflections = Mathf.RoundToInt(Mathf.Lerp(activeReverbValues.Reflections, targetReverbValues.Reflections, k));
+            activeReverbValues.Reflections = Mathf.RoundToInt(smoothReverbReflections);
             activeReverbValues.ReflectionsDelay = Mathf.Lerp(activeReverbValues.ReflectionsDelay, targetReverbValues.ReflectionsDelay, k);
-            activeReverbValues.Reverb = Mathf.RoundToInt(Mathf.Lerp(activeReverbValues.Reverb, targetReverbValues.Reverb, k));
+            activeReverbValues.Reverb = Mathf.RoundToInt(smoothReverbReverb);
             activeReverbValues.ReverbDelay = Mathf.Lerp(activeReverbValues.ReverbDelay, targetReverbValues.ReverbDelay, k);
             activeReverbValues.HFReference = Mathf.Lerp(activeReverbValues.HFReference, targetReverbValues.HFReference, k);
             activeReverbValues.LFReference = Mathf.Lerp(activeReverbValues.LFReference, targetReverbValues.LFReference, k);
             activeReverbValues.Diffusion = Mathf.Lerp(activeReverbValues.Diffusion, targetReverbValues.Diffusion, k);
             activeReverbValues.Density = Mathf.Lerp(activeReverbValues.Density, targetReverbValues.Density, k);
 
+            bool converged =
+                Mathf.Abs(smoothReverbRoom - targetReverbValues.Room) <= 0.5f &&
+                Mathf.Abs(smoothReverbRoomHF - targetReverbValues.RoomHF) <= 0.5f &&
+                Mathf.Abs(smoothReverbRoomLF - targetReverbValues.RoomLF) <= 0.5f &&
+                Mathf.Abs(smoothReverbReflections - targetReverbValues.Reflections) <= 0.5f &&
+                Mathf.Abs(smoothReverbReverb - targetReverbValues.Reverb) <= 0.5f &&
+                Mathf.Abs(activeReverbValues.DecayTime - targetReverbValues.DecayTime) <= 0.002f &&
+                Mathf.Abs(activeReverbValues.DecayHFRatio - targetReverbValues.DecayHFRatio) <= 0.002f &&
+                Mathf.Abs(activeReverbValues.ReflectionsDelay - targetReverbValues.ReflectionsDelay) <= 0.0005f &&
+                Mathf.Abs(activeReverbValues.ReverbDelay - targetReverbValues.ReverbDelay) <= 0.0005f &&
+                Mathf.Abs(activeReverbValues.HFReference - targetReverbValues.HFReference) <= 1.0f &&
+                Mathf.Abs(activeReverbValues.LFReference - targetReverbValues.LFReference) <= 1.0f &&
+                Mathf.Abs(activeReverbValues.Diffusion - targetReverbValues.Diffusion) <= 0.05f &&
+                Mathf.Abs(activeReverbValues.Density - targetReverbValues.Density) <= 0.05f;
+
+            if (converged)
+            {
+                activeReverbValues = targetReverbValues;
+                SyncSmoothReverbFromActive();
+                reverbSettled = true;
+            }
+
+            hasInitializedReverb = true;
             ApplyReverbProfileToZone(activeReverbValues);
         }
 
         private void ApplyReverbProfileToZone(RoomReverbProfile p)
         {
             if (roomReverbZone == null) return;
+            ReverbApplyCountForTests++;
             roomReverbZone.reverbPreset = AudioReverbPreset.User;
             roomReverbZone.room = p.Room;
             roomReverbZone.roomHF = p.RoomHF;
@@ -2652,7 +2997,7 @@ namespace Canal420.Audio
             EnsureFoley(FoleySoundId.DryPillSwallow, () => CreateDryPillSwallow(rng));
             EnsureFoley(FoleySoundId.HeavyHeartbeatThud, () => CreateHeavyHeartbeatThud(rng));
             EnsureFoley(FoleySoundId.TVGlassThermalCrack, () => CreateTVGlassThermalCrack(rng));
-            EnsureFoley(FoleySoundId.PhoneHalfRingAborted, () => CreatePhoneHalfRingAborted(rng));
+            // PhoneHalfRingAborted is intentionally lazy-only (ADR-005 zero Day 3 phone ringing)
             EnsureFoley(FoleySoundId.InternalLatchForcedSlow, () => CreateInternalLatchForcedSlow(rng));
             EnsureFoley(FoleySoundId.FlashlightClick, () => CreateMechanicalSnap(rng, 1180f, 2400f));
             EnsureFoley(FoleySoundId.MusicBoxWinddown, () => CreateMusicBoxWinddown(rng));

@@ -23,7 +23,7 @@ namespace Canal420.EditorTools
 
         public void OnProcessScene(Scene scene, UnityEditor.Build.Reporting.BuildReport report)
         {
-            if (scene.path == "Assets/Scenes/SampleScene.unity")
+            if (scene.name == "SampleScene" || scene.path == Canal420AssetPaths.SampleScenePath)
                 Canal420GreyboxBuilder.PrepareGameGeometry(scene);
         }
     }
@@ -83,10 +83,11 @@ namespace Canal420.EditorTools
             "Greybox_Arquitetura_v49",
             "Greybox_Arquitetura_v50",
             "Greybox_Arquitetura_v51",
-            "Greybox_Arquitetura_v52"
+            "Greybox_Arquitetura_v52",
+            "Greybox_Arquitetura_v53"
         };
-        private const string VersionMarkerName = "Greybox_Arquitetura_v53";
-        private const string MaterialsFolder = "Assets/Materials/Greybox";
+        internal const string VersionMarkerName = "Greybox_Arquitetura_v54";
+        private const string MaterialsFolder = Canal420AssetPaths.GreyboxMaterialsFolder;
 
         private static Material activeBaseboardMaterial;
 
@@ -162,6 +163,7 @@ namespace Canal420.EditorTools
             public bool acknowledgeDivergence = false;
             public string backupRootOverride = null;
             public string manifestPathOverride = null;
+            public Canal420SceneOverrides sceneOverridesOverride = null;
         }
 
         private sealed class RebuildAuthToken
@@ -246,9 +248,9 @@ namespace Canal420.EditorTools
 
             if (casaBase.transform.Find(VersionMarkerName) != null)
             {
-                Shader dirtyLitShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/LowPolyDirtyLit.shader");
+                Shader dirtyLitShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.LowPolyDirtyLitShaderPath);
                 if (dirtyLitShader == null) dirtyLitShader = Shader.Find("Canal420/LowPolyDirtyLit");
-                Shader crtShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/CRTPhosphorDisplay.shader");
+                Shader crtShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.CrtPhosphorDisplayShaderPath);
                 if (crtShader == null) crtShader = Shader.Find("Canal420/CRTPhosphorDisplay");
 
                 bool phase2AssetsReady = true;
@@ -332,16 +334,23 @@ namespace Canal420.EditorTools
                 {
                     SerializedObject dmSo = new SerializedObject(existingDm);
                     SerializedProperty tvProp = dmSo.FindProperty("tvController");
-                    SerializedProperty probesProp = dmSo.FindProperty("interiorReflectionProbes");
-                    bool allProbesValid = probesProp != null && probesProp.arraySize == 8;
-                    if (allProbesValid)
+                    InteriorLightingController existingLighting = existingDm.GetComponent<InteriorLightingController>();
+                    SerializedProperty lightingProp = dmSo.FindProperty("lightingController");
+                    bool allProbesValid = false;
+                    if (existingLighting != null && lightingProp != null && lightingProp.objectReferenceValue == existingLighting)
                     {
-                        for (int i = 0; i < 8; i++)
+                        SerializedObject lightSo = new SerializedObject(existingLighting);
+                        SerializedProperty probesProp = lightSo.FindProperty("interiorReflectionProbes");
+                        allProbesValid = probesProp != null && probesProp.arraySize == 8;
+                        if (allProbesValid)
                         {
-                            if (probesProp.GetArrayElementAtIndex(i).objectReferenceValue == null)
+                            for (int i = 0; i < 8; i++)
                             {
-                                allProbesValid = false;
-                                break;
+                                if (probesProp.GetArrayElementAtIndex(i).objectReferenceValue == null)
+                                {
+                                    allProbesValid = false;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -381,9 +390,9 @@ namespace Canal420.EditorTools
 
         private static void EnsureKenomaLogoAndAppIconOptimized()
         {
-            const string kenomaPath = "Assets/Resources/UI/KENOMA.png";
+            string kenomaPath = Canal420AssetPaths.KenomaAssetPath;
             TextureImporter ti = AssetImporter.GetAtPath(kenomaPath) as TextureImporter;
-            bool needsReimport = ti != null && (ti.maxTextureSize > 2048 || ti.textureCompression == TextureImporterCompression.Uncompressed);
+            bool needsReimport = ti != null && (ti.maxTextureSize > 1024 || ti.mipmapEnabled || ti.textureCompression == TextureImporterCompression.Uncompressed);
 
             Texture2D[] existingIcons = PlayerSettings.GetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, IconKind.Any);
             bool hasDefaultIcon = existingIcons != null && existingIcons.Length > 0 && existingIcons[0] != null;
@@ -401,10 +410,11 @@ namespace Canal420.EditorTools
 
             if (needsReimport)
             {
-                ti.maxTextureSize = 2048;
+                ti.mipmapEnabled = false;
+                ti.maxTextureSize = 1024;
                 ti.textureCompression = TextureImporterCompression.CompressedHQ;
                 ti.SaveAndReimport();
-                Debug.Log("[Canal 420] Assets/Resources/UI/KENOMA.png reimportada (2048px CompressedHQ) para reduzir ~23 MB da build.");
+                Debug.Log($"[Canal 420] {Canal420AssetPaths.KenomaAssetPath} reimportada (1024px no-mipmap CompressedHQ) para reduzir RAM de Texture2D.");
             }
 
             if (needsIcon)
@@ -459,6 +469,223 @@ namespace Canal420.EditorTools
             MenuBuildResidenceWithOptions(null);
         }
 
+        [MenuItem("Canal 420/Reaplicar Overrides Manuais", priority = 3)]
+        public static void MenuReapplyOverridesOnly()
+        {
+            if (EditorApplication.isPlaying)
+            {
+                Debug.LogWarning("[Canal 420] Saia do Play Mode antes de reaplicar overrides.");
+                return;
+            }
+
+            ReapplyOverridesOnly();
+        }
+
+        [MenuItem("Canal 420/Reconstruir Apenas Iluminação e Sondas", priority = 4)]
+        public static void MenuRebuildLightingAndProbesOnly()
+        {
+            if (EditorApplication.isPlaying)
+            {
+                Debug.LogWarning("[Canal 420] Saia do Play Mode antes de reconstruir iluminação e sondas.");
+                return;
+            }
+
+            RebuildLightingAndProbesOnly();
+        }
+
+        internal static bool ReapplyOverridesOnly(Canal420SceneOverrides ledgerOverride = null)
+        {
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || !active.isLoaded)
+                return false;
+
+            GameObject casaBase = FindInScene(active, "Casa_Base");
+            Transform archRoot = casaBase != null ? casaBase.transform.Find(VersionMarkerName) : null;
+            GameObject propsDia1 = FindInScene(active, "Props_Dia1");
+            GameObject propsDia2 = FindInScene(active, "Props_Dia2");
+            GameObject propsDia3 = FindInScene(active, "Props_Dia3");
+            GameObject quartoFilhas = FindInScene(active, "Quarto_Filhas");
+            if (casaBase == null || archRoot == null)
+            {
+                Debug.LogError($"[Canal 420] '{VersionMarkerName}' não encontrado na cena ativa para reaplicar overrides.");
+                return false;
+            }
+
+            AssignStableAnchorIds(
+                casaBase.transform,
+                archRoot,
+                propsDia1 != null ? propsDia1.transform : null,
+                propsDia2 != null ? propsDia2.transform : null,
+                propsDia3 != null ? propsDia3.transform : null,
+                quartoFilhas != null ? quartoFilhas.transform : null);
+
+            Canal420SceneOverrides effectiveLedger = ledgerOverride != null ? ledgerOverride : Canal420SceneOverrides.LoadOrNull();
+            if (effectiveLedger == null)
+            {
+                Debug.Log("[Canal 420] Nenhum Canal420SceneOverrides.asset encontrado para reaplicar.");
+                return true;
+            }
+
+            int applied = effectiveLedger.ApplyOverrides(active, out int deletedOv, out int txOv, out int matOv, out int prefabOv);
+            if (prefabOv > 0)
+            {
+                AssignSemanticPhysicsLayers(casaBase.transform, archRoot);
+                ConfigureStaticFlagsAndBatching(
+                    casaBase.transform,
+                    archRoot,
+                    propsDia1 != null ? propsDia1.transform : null,
+                    propsDia2 != null ? propsDia2.transform : null,
+                    propsDia3 != null ? propsDia3.transform : null,
+                    quartoFilhas != null ? quartoFilhas.transform : null);
+                MarkPropSelectionRoots(archRoot);
+                if (quartoFilhas != null)
+                    MarkPropSelectionRoots(quartoFilhas.transform.Find("Ambiente_QuartoFilhas_Greybox"));
+                MarkPropSelectionRoots(casaBase.transform.Find("TV_Sala"), includeRootAsAssembly: true);
+                MarkPropSelectionRoots(casaBase.transform.Find("Porta_Quarto_Pivot"), includeRootAsAssembly: true);
+                if (propsDia1 != null) MarkPropSelectionRoots(propsDia1.transform);
+                if (propsDia2 != null) MarkPropSelectionRoots(propsDia2.transform);
+                if (propsDia3 != null) MarkPropSelectionRoots(propsDia3.transform);
+            }
+
+            EditorSceneManager.MarkSceneDirty(active);
+            Debug.Log($"[Canal 420] Overrides reaplicados sem rebuild completo: entries={applied} (deleted={deletedOv}, transform={txOv}, material={matOv}, prefab={prefabOv}).");
+            return true;
+        }
+
+        internal static bool RebuildLightingAndProbesOnly()
+        {
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || !active.isLoaded)
+                return false;
+
+            GameObject casaBase = FindInScene(active, "Casa_Base");
+            Transform archRoot = casaBase != null ? casaBase.transform.Find(VersionMarkerName) : null;
+            GameObject quartoFilhas = FindInScene(active, "Quarto_Filhas");
+            GameObject gmObj = FindInScene(active, "GameManager");
+            if (casaBase == null || archRoot == null || quartoFilhas == null || gmObj == null)
+            {
+                Debug.LogError($"[Canal 420] Cena incompleta para reconstrução rápida de iluminação ({VersionMarkerName}).");
+                return false;
+            }
+
+            Transform d4Root = quartoFilhas.transform.Find("Ambiente_QuartoFilhas_Greybox") ?? quartoFilhas.transform;
+            GreyboxPalette pal = CreateOrLoadPalette();
+            GeneratedLightCookies cookies = Canal420LightCookieGenerator.GenerateAllAndLoad();
+
+            DestroyChildIfExists(archRoot, "Iluminacao_Interna");
+            DestroyChildIfExists(archRoot.Find("Mesa_Escritorio") ?? archRoot, "Luz_Mesa_Escritorio_Circuito");
+            DestroyChildIfExists(archRoot, "Luz_Mesa_Escritorio_Circuito");
+            DestroyChildIfExists(archRoot.Find("Criado_Mudo_Margaret/Abajur_Margaret"), "Luz_Abajur_Margaret");
+            DestroyChildIfExists(archRoot.Find("Luminaria_Coluna_Sala"), "Luz_Luminaria_Coluna_Sala");
+            DestroyChildIfExists(archRoot.Find("Espelho_Banheiro"), "Luz_Arandela_Banheiro");
+            DestroyChildIfExists(archRoot, "Sondas_Reflexao_Internas");
+            DestroyChildIfExists(d4Root, "Probe_Quarto_Filhas");
+
+            Light[] interiorLights = BuildInteriorLights(archRoot, pal, cookies.ceilingPlafon);
+            Light circuitDeskLight = BuildCircuitDeskLight(archRoot, cookies.bankerHood);
+            Light daughtersRoomLight = d4Root.Find("Luz_Quarto_Filhas")?.GetComponentInChildren<Light>(true);
+            var allManagedInteriorLights = new List<Light>(interiorLights);
+            if (daughtersRoomLight != null)
+                allManagedInteriorLights.Add(daughtersRoomLight);
+
+            Light[] secondaryLights = BuildSecondaryMotivatedLights(archRoot, cookies);
+            Light[] fillLights = BuildArchitecturalFillLights(archRoot, quartoFilhas.transform);
+            ReflectionProbe[] interiorProbes = BuildInternalReflectionProbes(archRoot, quartoFilhas.transform);
+
+            TVController tvController = casaBase.GetComponentInChildren<TVController>(true);
+            if (tvController != null && interiorProbes != null)
+            {
+                ProceduralCRTFeed crtFeed = tvController.GetComponentInChildren<ProceduralCRTFeed>(true);
+                if (crtFeed != null)
+                {
+                    ReflectionProbe salaProbe = System.Array.Find(interiorProbes, p => p != null && p.name == "Probe_Sala");
+                    if (salaProbe != null)
+                    {
+                        crtFeed.SetLivingRoomProbe(salaProbe);
+                        EditorUtility.SetDirty(crtFeed);
+                    }
+                }
+            }
+
+            InteriorLightingController lightingController = gmObj.GetComponent<InteriorLightingController>();
+            DayManager dayManager = gmObj.GetComponent<DayManager>();
+            AtmosphericParticlesController atmoParticles = gmObj.GetComponent<AtmosphericParticlesController>();
+            Light mainDirectionalLight = SetupMainLightAndAmbient(active);
+
+            if (lightingController != null)
+            {
+                lightingController.ConfigureLightingReferences(
+                    mainLight: mainDirectionalLight,
+                    roomLights: allManagedInteriorLights.ToArray(),
+                    day3CircuitLight: circuitDeskLight,
+                    secondaryLights: secondaryLights,
+                    architecturalFills: fillLights,
+                    reflectionProbes: interiorProbes);
+                EditorUtility.SetDirty(lightingController);
+            }
+
+            if (dayManager != null)
+            {
+                dayManager.ConfigureExtendedLightingReferences(
+                    secondaryLights: secondaryLights,
+                    architecturalFills: fillLights,
+                    reflectionProbes: interiorProbes);
+                EditorUtility.SetDirty(dayManager);
+            }
+
+            if (atmoParticles != null && dayManager != null)
+            {
+                Shader coneShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.VolumetricLightConeShaderPath)
+                    ?? Shader.Find("Canal420/VolumetricLightCone");
+                Shader particleUnlitShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+                FaucetWaterController bathFaucet = archRoot.GetComponentInChildren<FaucetWaterController>(true);
+                atmoParticles.ConfigureSceneReferences(
+                    dm: dayManager,
+                    tv: tvController,
+                    faucet: bathFaucet,
+                    deskLight: circuitDeskLight,
+                    tvLight: tvController != null ? tvController.GetComponentInChildren<Light>(true) : null,
+                    ashtray: archRoot.Find("Cinzeiro_MesaCentro"),
+                    roomLights: allManagedInteriorLights.ToArray(),
+                    secLights: secondaryLights,
+                    coneShader: coneShader,
+                    partShader: particleUnlitShader);
+                EditorUtility.SetDirty(atmoParticles);
+            }
+
+            ConfigureInteriorRendering();
+            ApplyEditModeDay1Preview(allManagedInteriorLights.ToArray(), circuitDeskLight, secondaryLights, fillLights);
+
+            GameObject propsDia1 = FindInScene(active, "Props_Dia1");
+            GameObject propsDia2 = FindInScene(active, "Props_Dia2");
+            GameObject propsDia3 = FindInScene(active, "Props_Dia3");
+            AssignStableAnchorIds(
+                casaBase.transform,
+                archRoot,
+                propsDia1 != null ? propsDia1.transform : null,
+                propsDia2 != null ? propsDia2.transform : null,
+                propsDia3 != null ? propsDia3.transform : null,
+                quartoFilhas.transform);
+            AssignSemanticPhysicsLayers(casaBase.transform, archRoot);
+            EditorSceneManager.MarkSceneDirty(active);
+            Debug.Log("[Canal 420] Iluminação e sondas reconstruídas com sucesso sem reconstruir paredes/mobília.");
+            return true;
+        }
+
+        public static void BuildResidenceBatch()
+        {
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || !active.isLoaded || !string.Equals(active.path, Canal420AssetPaths.SampleScenePath, System.StringComparison.OrdinalIgnoreCase))
+            {
+                EditorSceneManager.OpenScene(Canal420AssetPaths.SampleScenePath, OpenSceneMode.Single);
+            }
+
+            if (!MenuBuildResidenceWithOptions(null))
+            {
+                throw new System.InvalidOperationException("Canal420GreyboxBuilder.BuildResidenceBatch aborted by rebuild safety guards.");
+            }
+        }
+
         internal static bool MenuBuildResidenceWithOptions(RebuildGuardOptions options)
         {
             if (EditorApplication.isPlaying)
@@ -473,7 +700,11 @@ namespace Canal420.EditorTools
                 return false;
             }
 
-            BuildAndFixCompleteResidenceInternal(saveScene: true, logBanner: true, authToken: authToken);
+            BuildAndFixCompleteResidenceInternal(
+                saveScene: true,
+                logBanner: true,
+                authToken: authToken,
+                sceneOverridesOverride: options?.sceneOverridesOverride);
             return true;
         }
 
@@ -523,7 +754,7 @@ namespace Canal420.EditorTools
 
         private static void EnsurePathOutsideVolatileAndAssets(string candidatePath, string projectRoot)
         {
-            string assetsDir = System.IO.Path.Combine(projectRoot, "Assets");
+            string assetsDir = System.IO.Path.Combine(projectRoot, Canal420AssetPaths.AssetsRootFolder);
             string tempDir = System.IO.Path.Combine(projectRoot, "Temp");
             string sysTemp = System.IO.Path.GetTempPath();
 
@@ -571,14 +802,14 @@ namespace Canal420.EditorTools
             // Guard 1: Wrong / unloaded / wrong-project scene
             Scene activeScene = SceneManager.GetActiveScene();
             if (!activeScene.IsValid() || !activeScene.isLoaded ||
-                !string.Equals(activeScene.path, "Assets/Scenes/SampleScene.unity", System.StringComparison.Ordinal))
+                !string.Equals(activeScene.path, Canal420AssetPaths.SampleScenePath, System.StringComparison.Ordinal))
             {
-                abortReason = $"Active scene '{(activeScene.IsValid() ? activeScene.path : "<invalid>")}' is not 'Assets/Scenes/SampleScene.unity'.";
+                abortReason = $"Active scene '{(activeScene.IsValid() ? activeScene.path : "<invalid>")}' is not '{Canal420AssetPaths.SampleScenePath}'.";
                 return false;
             }
 
             string projectRoot = ResolveProjectRootPath();
-            string sceneDiskPath = System.IO.Path.Combine(projectRoot, "Assets", "Scenes", "SampleScene.unity");
+            string sceneDiskPath = Canal420AssetPaths.ResolveProjectPath(projectRoot, Canal420AssetPaths.SampleScenePath);
             if (!System.IO.File.Exists(sceneDiskPath) ||
                 !string.Equals(PlayerSettings.productName, "Canal 420", System.StringComparison.Ordinal) ||
                 FindInScene(activeScene, "Casa_Base") == null)
@@ -788,21 +1019,21 @@ namespace Canal420.EditorTools
         {
             var relPaths = new HashSet<string>(System.StringComparer.Ordinal);
 
-            AddFileAndRequiredMeta(projectRoot, "Assets/Scenes/SampleScene.unity", required: true, relPaths);
-            AddFileAndRequiredMeta(projectRoot, "Assets/Scenes/SampleScene/OcclusionCullingData.asset", required: false, relPaths);
-            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/PC_RPAsset.asset", required: true, relPaths);
-            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/PC_Renderer.asset", required: true, relPaths);
-            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/SampleSceneProfile.asset", required: true, relPaths);
-            AddFileAndRequiredMeta(projectRoot, "Assets/Settings/InteriorNeutralCubemap.asset", required: false, relPaths);
+            AddFileAndRequiredMeta(projectRoot, Canal420AssetPaths.SampleScenePath, required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, Canal420AssetPaths.OcclusionCullingDataPath, required: false, relPaths);
+            AddFileAndRequiredMeta(projectRoot, Canal420AssetPaths.PcRenderPipelineAssetPath, required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, Canal420AssetPaths.PcRendererDataAssetPath, required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, Canal420AssetPaths.SampleSceneProfileAssetPath, required: true, relPaths);
+            AddFileAndRequiredMeta(projectRoot, Canal420AssetPaths.InteriorNeutralCubemapAssetPath, required: false, relPaths);
 
             string[] generatedFolders =
             {
-                "Assets/Materials/Greybox",
-                "Assets/Meshes/Greybox",
-                "Assets/Textures/Generated",
-                "Assets/Textures/RetroSurface",
-                "Assets/Textures/Characters",
-                "Assets/Models/Characters"
+                Canal420AssetPaths.GreyboxMaterialsFolder,
+                Canal420AssetPaths.GreyboxMeshesFolder,
+                Canal420AssetPaths.GeneratedTexturesFolder,
+                Canal420AssetPaths.RetroSurfaceTexturesFolder,
+                Canal420AssetPaths.CharacterTexturesFolder,
+                Canal420AssetPaths.CharacterModelsFolder
             };
 
             for (int d = 0; d < generatedFolders.Length; d++)
@@ -1070,12 +1301,21 @@ namespace Canal420.EditorTools
             BuildAndFixCompleteResidenceInternal(saveScene, logBanner, authToken);
         }
 
-        private static void BuildAndFixCompleteResidenceInternal(bool saveScene, bool logBanner, RebuildAuthToken authToken)
+        private static void BuildAndFixCompleteResidenceInternal(
+            bool saveScene,
+            bool logBanner,
+            RebuildAuthToken authToken,
+            Canal420SceneOverrides sceneOverridesOverride = null,
+            Scene targetSceneOverride = default,
+            bool dryRunPreview = false,
+            bool skipOverrides = false)
         {
             if (authToken == null)
                 throw new System.InvalidOperationException("Authorized pre-rebuild guard token is required.");
 
-            Scene scene = SceneManager.GetActiveScene();
+            Scene scene = targetSceneOverride.IsValid() && targetSceneOverride.isLoaded
+                ? targetSceneOverride
+                : SceneManager.GetActiveScene();
             if (!scene.IsValid() || !scene.isLoaded)
                 return;
 
@@ -1218,13 +1458,19 @@ namespace Canal420.EditorTools
 
             GameObject gmObj = FindInScene(scene, "GameManager") ?? GetOrCreateRoot(scene, "GameManager");
             DayManager dayManager = GetOrAdd<DayManager>(gmObj);
+            InteriorLightingController lightingController = GetOrAdd<InteriorLightingController>(gmObj);
+            Day3ConditionController conditionController = GetOrAdd<Day3ConditionController>(gmObj);
+            DayTransitionOverlay transitionOverlay = GetOrAdd<DayTransitionOverlay>(gmObj);
+            InventoryInspectorUI inventoryUI = GetOrAdd<InventoryInspectorUI>(gmObj);
             ObjectiveHUD objectiveHUD = GetOrAdd<ObjectiveHUD>(gmObj);
             GameSettingsUI settingsUI = GetOrAdd<GameSettingsUI>(gmObj);
             Canal420AudioManager audioManager = GetOrAdd<Canal420AudioManager>(gmObj);
             GetOrAdd<PsychologicalHorrorDirector>(gmObj);
             AtmosphericParticlesController atmoParticles = GetOrAdd<AtmosphericParticlesController>(gmObj);
-            Shader coneShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/VolumetricLightCone.shader")
+            Shader coneShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.VolumetricLightConeShaderPath)
                 ?? Shader.Find("Canal420/VolumetricLightCone");
+            Shader particleUnlitShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            Shader waterLitShader = Shader.Find("Universal Render Pipeline/Lit");
             atmoParticles.ConfigureSceneReferences(
                 dm: dayManager,
                 tv: tvController,
@@ -1234,10 +1480,34 @@ namespace Canal420.EditorTools
                 ashtray: archRoot.transform.Find("Cinzeiro_MesaCentro"),
                 roomLights: allManagedInteriorLights.ToArray(),
                 secLights: secondaryLights,
-                coneShader: coneShader
+                coneShader: coneShader,
+                partShader: particleUnlitShader
             );
             EditorUtility.SetDirty(atmoParticles);
+            if (containers.bathroomFaucet != null)
+            {
+                containers.bathroomFaucet.ConfigureParticleShader(particleUnlitShader, waterLitShader);
+                EditorUtility.SetDirty(containers.bathroomFaucet);
+            }
 
+            lightingController.ConfigureLightingReferences(
+                mainLight: mainDirectionalLight,
+                roomLights: allManagedInteriorLights.ToArray(),
+                day3CircuitLight: circuitDeskLight,
+                secondaryLights: secondaryLights,
+                architecturalFills: fillLights,
+                reflectionProbes: interiorProbes
+            );
+            EditorUtility.SetDirty(lightingController);
+            EditorUtility.SetDirty(conditionController);
+            dayManager.ConfigureLightingController(lightingController);
+            dayManager.ConfigureConditionController(conditionController);
+            dayManager.ConfigureTransitionOverlay(transitionOverlay);
+            Canal420.Core.Campaign.CampaignCatalogSO catalog = dryRunPreview
+                ? AssetDatabase.LoadAssetAtPath<Canal420.Core.Campaign.CampaignCatalogSO>(Canal420AssetPaths.CampaignCatalogAssetPath)
+                : Canal420CampaignAssetGenerator.EnsureDays1To4CampaignAssets();
+            dayManager.SetCampaignCatalog(catalog);
+            dayManager.SetInputActionsAsset(AssetDatabase.LoadAssetAtPath<UnityEngine.InputSystem.InputActionAsset>(Canal420AssetPaths.InputActionsAssetPath));
             dayManager.ConfigureManagerReferences(
                 casa: casaBase,
                 p1: propsDia1,
@@ -1267,8 +1537,36 @@ namespace Canal420.EditorTools
                 reflectionProbes: interiorProbes
             );
             dayManager.ConfigureSofaReferences(archRoot.transform.Find("Sofa_Sala"), spSofaStand);
-            dayManager.ConfigureStudioLogoTexture(
-                AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/UI/KENOMA.png"));
+            transitionOverlay.ConfigureStudioLogoTexture(
+                AssetDatabase.LoadAssetAtPath<Texture2D>(Canal420AssetPaths.KenomaAssetPath));
+            EditorUtility.SetDirty(transitionOverlay);
+
+            var previewTargets = new List<InventoryInspectorUI.PreviewTargetEntry>();
+            string[] previewTargetNames =
+            {
+                "Chave_Escritorio_Mesh",
+                "Pilhas_AA_Visual",
+                "Fita_Cassete_Mesh",
+                "Lanterna_Sem_Tampa",
+                "Fusivel_Ceramico_D3",
+                "Chaveiro_Portao",
+                "Chave_Latao_Detalhada"
+            };
+            for (int i = 0; i < previewTargetNames.Length; i++)
+            {
+                string tName = previewTargetNames[i];
+                GameObject foundObj = FindInScene(scene, tName);
+                if (foundObj != null)
+                {
+                    previewTargets.Add(new InventoryInspectorUI.PreviewTargetEntry
+                    {
+                        targetName = tName,
+                        targetObject = foundObj
+                    });
+                }
+            }
+            inventoryUI.ConfigurePreviewTargets(previewTargets);
+            EditorUtility.SetDirty(inventoryUI);
             dayManager.ConfigureEnvironmentalLoreReferences(
                 stoveTop: loreRefs.stoveTop,
                 ovenPlate: loreRefs.ovenPlate,
@@ -1294,8 +1592,13 @@ namespace Canal420.EditorTools
             propsDia3.SetActive(false);
             quartoFilhas.SetActive(false);
 
-            AnimatedContainerInteractable[] allContainers = Object.FindObjectsByType<AnimatedContainerInteractable>(FindObjectsInactive.Include);
-            for (int i = 0; i < allContainers.Length; i++)
+            var allContainers = new List<AnimatedContainerInteractable>();
+            foreach (GameObject sceneRoot in scene.GetRootGameObjects())
+            {
+                if (sceneRoot != null)
+                    allContainers.AddRange(sceneRoot.GetComponentsInChildren<AnimatedContainerInteractable>(true));
+            }
+            for (int i = 0; i < allContainers.Count; i++)
             {
                 if (allContainers[i] != null)
                 {
@@ -1304,12 +1607,35 @@ namespace Canal420.EditorTools
                 }
             }
 
-            audioManager.AutoAssignImportedClips();
+            if (!dryRunPreview)
+                audioManager.AutoAssignImportedClips();
             EditorUtility.SetDirty(objectiveHUD);
             EditorUtility.SetDirty(settingsUI);
             EditorUtility.SetDirty(audioManager);
             EditorUtility.SetDirty(dayManager);
+            AssignStableAnchorIds(
+                casaBase.transform,
+                archRoot.transform,
+                propsDia1.transform,
+                propsDia2.transform,
+                propsDia3.transform,
+                quartoFilhas.transform);
+            if (!skipOverrides)
+            {
+                Canal420SceneOverrides effectiveLedger = sceneOverridesOverride != null
+                    ? sceneOverridesOverride
+                    : Canal420SceneOverrides.LoadOrNull();
+                if (effectiveLedger != null)
+                {
+                    effectiveLedger.ApplyOverrides(scene, out int deletedOv, out int txOv, out int matOv, out int prefabOv);
+                    if (logBanner && (deletedOv > 0 || txOv > 0 || matOv > 0 || prefabOv > 0))
+                    {
+                        Debug.Log($"[Canal 420] Overrides aplicados (Canal420SceneOverrides): deleted={deletedOv}, transform={txOv}, material={matOv}, prefab={prefabOv}.");
+                    }
+                }
+            }
             EnsureHouseOcclusionArea(archRoot.transform);
+            AssignSemanticPhysicsLayers(casaBase.transform, archRoot.transform);
             ConfigureStaticFlagsAndBatching(
                 casaBase.transform,
                 archRoot.transform,
@@ -1320,11 +1646,18 @@ namespace Canal420.EditorTools
             // Save the editable geometry. The player receives a separate, optimized copy.
             MarkPropSelectionRoots(archRoot.transform);
             MarkPropSelectionRoots(quartoFilhas.transform.Find("Ambiente_QuartoFilhas_Greybox"));
-            ConfigureOcclusionBakeSettings();
+            MarkPropSelectionRoots(casaBase.transform.Find("TV_Sala"), includeRootAsAssembly: true);
+            MarkPropSelectionRoots(casaBase.transform.Find("Porta_Quarto_Pivot"), includeRootAsAssembly: true);
+            MarkPropSelectionRoots(propsDia1.transform);
+            MarkPropSelectionRoots(propsDia2.transform);
+            MarkPropSelectionRoots(propsDia3.transform);
+            if (!dryRunPreview)
+                ConfigureOcclusionBakeSettings();
             archRoot.name = VersionMarkerName;
-            EditorSceneManager.MarkSceneDirty(scene);
+            if (!dryRunPreview)
+                EditorSceneManager.MarkSceneDirty(scene);
 
-            if (saveScene)
+            if (saveScene && !dryRunPreview)
             {
                 AssetDatabase.SaveAssets();
                 if (!Application.isPlaying)
@@ -1342,11 +1675,17 @@ namespace Canal420.EditorTools
         }
 
         private static InspectableObject MakeSpot(
-            Transform parent, string name, Vector3 pos, Vector3 colliderSize, Vector3 colliderCenter = default, Vector3 euler = default)
+            Transform parent, string name, Vector3 pos, Vector3 colliderSize, Vector3 colliderCenter = default, Vector3 euler = default, bool isProxyOnly = true)
         {
             GameObject go = CreateContainer(parent, name);
             go.transform.localPosition = pos;
             go.transform.localRotation = Quaternion.Euler(euler);
+
+            if (isProxyOnly)
+            {
+                int proxyLayer = LayerMask.NameToLayer("InteractableProxy");
+                if (proxyLayer >= 0) go.layer = proxyLayer;
+            }
 
             BoxCollider bc = go.AddComponent<BoxCollider>();
             bc.isTrigger = false;
@@ -1356,6 +1695,50 @@ namespace Canal420.EditorTools
             InspectableObject insp = go.AddComponent<InspectableObject>();
             EditorUtility.SetDirty(insp);
             return insp;
+        }
+
+        private static void AssignSemanticPhysicsLayers(Transform casaBase, Transform archRoot)
+        {
+            int occluderLayer = LayerMask.NameToLayer("AcousticOccluder");
+            if (occluderLayer < 0) return;
+
+            if (casaBase != null)
+            {
+                for (int i = 0; i < casaBase.childCount; i++)
+                {
+                    Transform child = casaBase.GetChild(i);
+                    if (child != null && IsOcclusionBlockerName(child.name))
+                    {
+                        child.gameObject.layer = occluderLayer;
+                    }
+                }
+
+                DoorInteractable[] doors = casaBase.GetComponentsInChildren<DoorInteractable>(true);
+                for (int i = 0; i < doors.Length; i++)
+                {
+                    if (doors[i] == null) continue;
+                    Collider[] cols = doors[i].GetComponentsInChildren<Collider>(true);
+                    for (int c = 0; c < cols.Length; c++)
+                    {
+                        if (cols[c] != null && !cols[c].isTrigger)
+                        {
+                            cols[c].gameObject.layer = occluderLayer;
+                        }
+                    }
+                }
+            }
+
+            if (archRoot != null)
+            {
+                for (int i = 0; i < archRoot.childCount; i++)
+                {
+                    Transform child = archRoot.GetChild(i);
+                    if (child != null && IsOcclusionBlockerName(child.name))
+                    {
+                        child.gameObject.layer = occluderLayer;
+                    }
+                }
+            }
         }
 
         private static void SetSerializedBool(Object target, string propertyName, bool value)
@@ -1496,7 +1879,7 @@ namespace Canal420.EditorTools
             for (int i = 0; i < behaviours.Length; i++)
             {
                 MonoBehaviour mb = behaviours[i];
-                if (mb == null || mb is SofaTVProxy || mb is PropSelectionRoot)
+                if (mb == null || mb is SofaTVProxy || mb is PropSelectionRoot || mb is PropSelectionOptOut || mb is Canal420AnchorId)
                     continue;
 
                 if (mb is InspectableObject insp && !IsDynamicInspectable(insp))
@@ -1714,7 +2097,7 @@ namespace Canal420.EditorTools
             }
         }
 
-        private static void ConfigureStaticFlagsAndBatching(Transform casaBase, Transform archRoot, params Transform[] dailyRoots)
+        internal static void ConfigureStaticFlagsAndBatching(Transform casaBase, Transform archRoot, params Transform[] dailyRoots)
         {
             const StaticEditorFlags OccluderFlags =
                 StaticEditorFlags.OccluderStatic | StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccludeeStatic;
@@ -1770,18 +2153,71 @@ namespace Canal420.EditorTools
                     }
                 }
             }
+
+            ClearBatchingStaticOnWindowObjectSpaceRenderers(casaBase);
+            ClearBatchingStaticOnWindowObjectSpaceRenderers(archRoot);
+            if (dailyRoots != null)
+            {
+                for (int i = 0; i < dailyRoots.Length; i++)
+                {
+                    ClearBatchingStaticOnWindowObjectSpaceRenderers(dailyRoots[i]);
+                }
+            }
         }
 
-        private static void MarkPropSelectionRoots(Transform root)
+        private static void ClearBatchingStaticOnWindowObjectSpaceRenderers(Transform scope)
+        {
+            if (scope == null) return;
+            MeshRenderer[] renderers = scope.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr == null) continue;
+                string n = mr.name;
+                bool isWindowObjectSpaceShader =
+                    n.StartsWith("Vidro_Janela_", System.StringComparison.Ordinal) ||
+                    (n.StartsWith("ShadowBox_", System.StringComparison.Ordinal) && n.EndsWith("_Backdrop", System.StringComparison.Ordinal));
+                if (!isWindowObjectSpaceShader) continue;
+
+                StaticEditorFlags cur = GameObjectUtility.GetStaticEditorFlags(mr.gameObject);
+                StaticEditorFlags cleared = cur & ~StaticEditorFlags.BatchingStatic;
+                if (cleared != cur)
+                {
+                    GameObjectUtility.SetStaticEditorFlags(mr.gameObject, cleared);
+                }
+            }
+        }
+
+        private static void MarkPropSelectionRoots(Transform root, bool includeRootAsAssembly = false)
         {
             if (root == null) return;
             foreach (Transform group in root.GetComponentsInChildren<Transform>(true))
             {
+                if (group == null || group.TryGetComponent<PropSelectionRoot>(out _) || group.TryGetComponent<PropSelectionOptOut>(out _))
+                    continue;
+
+                if (IsExcludedFromPropSelection(group))
+                    continue;
+
+                bool isRoot = group == root;
+                if (isRoot && !includeRootAsAssembly)
+                    continue;
+
+                if (group.TryGetComponent<Renderer>(out _))
+                    continue;
+
+                if (isRoot || IsExplicitHeroAssemblyName(group.name))
+                {
+                    if (group.GetComponentsInChildren<MeshRenderer>(true).Length >= 2)
+                        group.gameObject.AddComponent<PropSelectionRoot>();
+                    continue;
+                }
+
                 // Only assemblies with a local anchor and multiple physical parts.
                 // Never redirect a click to the architecture, a room or a shared origin.
-                if (group == root || group.childCount < 2 || group.localPosition == Vector3.zero ||
-                    group.TryGetComponent<Renderer>(out _) || group.TryGetComponent<PropSelectionRoot>(out _))
+                if (group.childCount < 2 || group.localPosition == Vector3.zero)
                     continue;
+
                 int parts = 0;
                 foreach (Transform child in group)
                 {
@@ -1790,6 +2226,296 @@ namespace Canal420.EditorTools
                     break;
                 }
             }
+        }
+
+        private static bool IsExcludedFromPropSelection(Transform group)
+        {
+            string n = group.name;
+            if (n == "Estado_Ligado" || n == "Estado_Desligado" || n == "Detalhes_Folha_Porta" ||
+                n == "Armario_Pia_Cozinha_Portas" || n == "Portas_Gabinete_Banheiro")
+                return true;
+
+            if (n.StartsWith("Gancho_", System.StringComparison.Ordinal) &&
+                group.parent != null && group.parent.name == "Cabideiro_Entrada")
+                return true;
+
+            return false;
+        }
+
+        private static bool IsExplicitHeroAssemblyName(string name)
+        {
+            return name == "Balcao_Cozinha_Sul"
+                || name == "Gabinete_Pia_Banheiro"
+                || name == "Bancada_Porcelana"
+                || name == "Porta_Rua"
+                || name == "Cadeira_Tombada_Caos"
+                || name == "Estimulante_Dia3_Mesa"
+                || name == "Cofre_Parede_1009"
+                || name == "Secretaria_Eletronica_D1"
+                || name == "Secretaria_Eletronica_D2"
+                || name == "Secretaria_Eletronica_D3"
+                || name == "Frascos_MesaCentro"
+                || name == "Caixa_Ferramentas_Banheiro"
+                || name == "Quadro_Margaret_D1"
+                || name == "Quadro_Margaret_D2"
+                || name == "Quadro_Margaret_Parede"
+                || name == "Quadros_Familia_D1"
+                || name == "Alucinacao_2_Quadros";
+        }
+
+        private static void RePivotContainerPreservingWorldChildren(Transform container, Vector3 groundedLocalCenter)
+        {
+            if (container == null) return;
+            container.localPosition = groundedLocalCenter;
+            for (int i = 0; i < container.childCount; i++)
+            {
+                Transform child = container.GetChild(i);
+                if (child != null)
+                    child.localPosition -= groundedLocalCenter;
+            }
+
+            AnimatedContainerInteractable[] containers = container.GetComponentsInChildren<AnimatedContainerInteractable>(true);
+            for (int i = 0; i < containers.Length; i++)
+            {
+                if (containers[i] != null)
+                {
+                    containers[i].RefreshStoredBasePoseForEditor();
+                    EditorUtility.SetDirty(containers[i]);
+                }
+            }
+        }
+
+        internal static void AssignStableAnchorIds(
+            Transform casaBase,
+            Transform archRoot,
+            Transform propsDia1,
+            Transform propsDia2,
+            Transform propsDia3,
+            Transform quartoFilhas)
+        {
+            var usedIds = new HashSet<string>(System.StringComparer.Ordinal);
+
+            if (archRoot != null)
+            {
+                AssignAnchorIdSingle(archRoot, "arch", usedIds);
+                AssignAnchorIdsToChildren(archRoot, "arch", isArchRoot: true, usedIds);
+            }
+
+            if (casaBase != null)
+            {
+                Transform tvSala = casaBase.Find("TV_Sala");
+                if (tvSala != null)
+                {
+                    AssignAnchorIdSingle(tvSala, "tv_sala", usedIds);
+                    AssignAnchorIdsToChildren(tvSala, "tv_sala", isArchRoot: false, usedIds);
+                }
+
+                Transform portaQuarto = casaBase.Find("Porta_Quarto_Pivot");
+                if (portaQuarto != null)
+                {
+                    AssignAnchorIdSingle(portaQuarto, "porta_quarto", usedIds);
+                    AssignAnchorIdsToChildren(portaQuarto, "porta_quarto", isArchRoot: false, usedIds);
+                }
+
+                AssignAnchorIdsToFilteredChildren(
+                    casaBase,
+                    "casa_base",
+                    usedIds,
+                    child => child != archRoot && child != tvSala && child != portaQuarto);
+            }
+
+            if (quartoFilhas != null)
+            {
+                Transform envFilhas = quartoFilhas.Find("Ambiente_QuartoFilhas_Greybox");
+                if (envFilhas != null)
+                {
+                    AssignAnchorIdSingle(envFilhas, "quarto_filhas", usedIds);
+                    AssignAnchorIdsToChildren(envFilhas, "quarto_filhas", isArchRoot: false, usedIds);
+                }
+
+                AssignAnchorIdsToFilteredChildren(
+                    quartoFilhas,
+                    "quarto_filhas",
+                    usedIds,
+                    child => child != envFilhas);
+            }
+
+            if (propsDia1 != null)
+                AssignAnchorIdsToChildren(propsDia1, "dia1", isArchRoot: false, usedIds);
+            if (propsDia2 != null)
+                AssignAnchorIdsToChildren(propsDia2, "dia2", isArchRoot: false, usedIds);
+            if (propsDia3 != null)
+                AssignAnchorIdsToChildren(propsDia3, "dia3", isArchRoot: false, usedIds);
+        }
+
+        private static void AssignAnchorIdSingle(Transform target, string desiredId, HashSet<string> usedIds)
+        {
+            if (target == null)
+                return;
+
+            string candidate = desiredId;
+            int dup = 2;
+            while (usedIds.Contains(candidate))
+            {
+                candidate = $"{desiredId}_dup{dup}";
+                dup++;
+            }
+
+            Canal420AnchorId anchor = GetOrAdd<Canal420AnchorId>(target.gameObject);
+            anchor.StableId = candidate;
+            usedIds.Add(candidate);
+        }
+
+        private static void AssignAnchorIdsToChildren(
+            Transform parent,
+            string parentId,
+            bool isArchRoot,
+            HashSet<string> usedIds)
+        {
+            AssignAnchorIdsToFilteredChildren(parent, parentId, usedIds, null, isArchRoot);
+        }
+
+        private static void AssignAnchorIdsToFilteredChildren(
+            Transform parent,
+            string parentId,
+            HashSet<string> usedIds,
+            System.Predicate<Transform> filter,
+            bool isArchRoot = false)
+        {
+            if (parent == null || parent.childCount == 0)
+                return;
+
+            int count = parent.childCount;
+            var children = new List<Transform>(count);
+            var baseIds = new List<string>(count);
+            var counts = new Dictionary<string, int>(System.StringComparer.Ordinal);
+
+            for (int i = 0; i < count; i++)
+            {
+                Transform child = parent.GetChild(i);
+                if (child == null || (filter != null && !filter(child)))
+                    continue;
+
+                string baseId = BuildChildAnchorBaseId(parentId, parent.name, child.name, isArchRoot);
+                children.Add(child);
+                baseIds.Add(baseId);
+                counts[baseId] = counts.TryGetValue(baseId, out int cur) ? cur + 1 : 1;
+            }
+
+            var seen = new Dictionary<string, int>(System.StringComparer.Ordinal);
+            for (int i = 0; i < children.Count; i++)
+            {
+                Transform child = children[i];
+                string baseId = baseIds[i];
+                int occ = seen.TryGetValue(baseId, out int prev) ? prev + 1 : 1;
+                seen[baseId] = occ;
+
+                string candidate = counts[baseId] > 1 ? $"{baseId}_{occ}" : baseId;
+                int dup = 2;
+                while (usedIds.Contains(candidate))
+                {
+                    candidate = $"{baseId}_{occ}_dup{dup}";
+                    dup++;
+                }
+
+                Canal420AnchorId anchor = GetOrAdd<Canal420AnchorId>(child.gameObject);
+                anchor.StableId = candidate;
+                usedIds.Add(candidate);
+
+                AssignAnchorIdsToChildren(child, candidate, isArchRoot: false, usedIds);
+            }
+        }
+
+        private static string BuildChildAnchorBaseId(string parentId, string parentName, string childName, bool isArchRoot)
+        {
+            if (isArchRoot && string.Equals(childName, "Cabideiro_Entrada", System.StringComparison.Ordinal))
+                return "corredor.cabideiro";
+
+            if (string.Equals(parentName, "Guarda_Chuva", System.StringComparison.Ordinal) &&
+                string.Equals(childName, "Cabo_J_Curvo", System.StringComparison.Ordinal))
+            {
+                return $"{parentId}.cabo_j";
+            }
+
+            string token = NormalizeAnchorSegment(childName);
+            return string.IsNullOrEmpty(parentId) ? token : $"{parentId}.{token}";
+        }
+
+        private static string NormalizeAnchorSegment(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return "node";
+
+            string decomposed = raw.Trim().Normalize(System.Text.NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder(decomposed.Length);
+            bool prevUnderscore = false;
+
+            for (int i = 0; i < decomposed.Length; i++)
+            {
+                char ch = decomposed[i];
+                System.Globalization.UnicodeCategory cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+                if (cat == System.Globalization.UnicodeCategory.NonSpacingMark)
+                    continue;
+
+                char lower = char.ToLowerInvariant(ch);
+                if ((lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9'))
+                {
+                    sb.Append(lower);
+                    prevUnderscore = false;
+                }
+                else if (!prevUnderscore && sb.Length > 0)
+                {
+                    sb.Append('_');
+                    prevUnderscore = true;
+                }
+            }
+
+            while (sb.Length > 0 && sb[sb.Length - 1] == '_')
+                sb.Length--;
+
+            return sb.Length > 0 ? sb.ToString() : "node";
+        }
+
+        internal static Scene BuildDryRunBaselinePreviewScene(out Scene previousActiveScene)
+        {
+            previousActiveScene = SceneManager.GetActiveScene();
+            Scene previewScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            SceneManager.SetActiveScene(previewScene);
+            BuildAndFixCompleteResidenceInternal(
+                saveScene: false,
+                logBanner: false,
+                authToken: new RebuildAuthToken(string.Empty, string.Empty),
+                sceneOverridesOverride: null,
+                targetSceneOverride: previewScene,
+                dryRunPreview: true,
+                skipOverrides: true);
+            return previewScene;
+        }
+
+        internal static void CloseDryRunBaselinePreviewScene(Scene previewScene, Scene previousActiveScene)
+        {
+            try
+            {
+                if (previousActiveScene.IsValid() && previousActiveScene.isLoaded)
+                    SceneManager.SetActiveScene(previousActiveScene);
+            }
+            finally
+            {
+                if (previewScene.IsValid() && previewScene.isLoaded)
+                    EditorSceneManager.CloseScene(previewScene, removeScene: true);
+            }
+        }
+
+        internal static void BuildInActiveSceneWithOverridesForTests(Canal420SceneOverrides ledger)
+        {
+            BuildAndFixCompleteResidenceInternal(
+                saveScene: false,
+                logBanner: false,
+                authToken: new RebuildAuthToken(string.Empty, string.Empty),
+                sceneOverridesOverride: ledger,
+                targetSceneOverride: SceneManager.GetActiveScene(),
+                dryRunPreview: false,
+                skipOverrides: false);
         }
 
         // Runs on Unity's scene copy, before native static batching. No generated
@@ -1801,6 +2527,10 @@ namespace Canal420.EditorTools
                 if (rootGo == null) continue;
                 foreach (var marker in rootGo.GetComponentsInChildren<PropSelectionRoot>(true))
                     Object.DestroyImmediate(marker);
+                foreach (var optOut in rootGo.GetComponentsInChildren<PropSelectionOptOut>(true))
+                    Object.DestroyImmediate(optOut);
+                foreach (var anchor in rootGo.GetComponentsInChildren<Canal420AnchorId>(true))
+                    Object.DestroyImmediate(anchor);
             }
 
             Transform arch = FindInScene(scene, "Casa_Base")?.transform.Find(VersionMarkerName);
@@ -1852,10 +2582,11 @@ namespace Canal420.EditorTools
                 if (room == null || DecorationRoom(bounds.max) != room) continue;
                 Vector3 size = bounds.size;
                 if (size.sqrMagnitude > 2.6f * 2.6f) continue;
+                ShadowCastingMode effectiveCast = r.shadowCastingMode;
                 if (size.sqrMagnitude < 0.15f * 0.15f ||
                     (size.sqrMagnitude < 0.55f * 0.55f && Mathf.Min(size.x, size.y, size.z) < 0.012f))
-                    r.shadowCastingMode = ShadowCastingMode.Off;
-                var key = (room, mat, r.shadowCastingMode, r.receiveShadows);
+                    effectiveCast = ShadowCastingMode.Off;
+                var key = (room, mat, effectiveCast, r.receiveShadows);
                 if (!groups.TryGetValue(key, out List<MeshFilter> filters))
                     groups.Add(key, filters = new List<MeshFilter>());
                 filters.Add(mf);
@@ -1899,6 +2630,10 @@ namespace Canal420.EditorTools
                 mesh.SetUVs(0, uv);
                 mesh.SetColors(colors);
                 mesh.SetTriangles(triangles, 0);
+                if (BuildPipeline.isBuildingPlayer)
+                {
+                    mesh.UploadMeshData(true);
+                }
                 GameObject batch = CreateContainer(root, id);
                 batch.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var output = batch.AddComponent<MeshRenderer>();
@@ -2253,7 +2988,7 @@ namespace Canal420.EditorTools
             DoorInteractable door = GetOrAdd<DoorInteractable>(pivotObj);
             door.ConfigureDoor(
                 pivot: pivotObj.transform,
-                targetOpenAngle: 92f,
+                targetOpenAngle: 86f,
                 locked: true,
                 allowSafeKey: false,
                 lockedMsg: "Tá trancada faz tempo. Não tenho nada pra fazer aí dentro.",
@@ -2398,7 +3133,7 @@ namespace Canal420.EditorTools
             (Vector3 pos, float yaw)[] vhsPlacements =
             {
                 (new Vector3(-0.27f, 0.0925f,  0.09f), -5f),
-                (new Vector3(-0.26f, 0.0925f, -0.06f),  4f),
+                (new Vector3(-0.255f, 0.1195f, 0.105f), 6f),
                 (new Vector3(-0.04f, 0.0925f,  0.07f), -2f)
             };
             for (int v = 0; v < 3; v++)
@@ -2462,7 +3197,7 @@ namespace Canal420.EditorTools
             );
             loreRefs.vhsNatal93 = vhs0Insp;
 
-            InspectableObject vhs1Insp = MakeSpot(rack.transform, "VHS_AnivMeninas94_Interagir", new Vector3(-0.26f, 0.0925f, -0.06f), new Vector3(0.20f, 0.035f, 0.12f));
+            InspectableObject vhs1Insp = MakeSpot(rack.transform, "VHS_AnivMeninas94_Interagir", new Vector3(-0.255f, 0.131f, 0.105f), new Vector3(0.20f, 0.036f, 0.12f));
             vhs1Insp.ConfigureTask(
                 id: "vhs_aniv_94_opc",
                 prompt: "Olhar VHS: Aniv. Meninas 94",
@@ -2502,8 +3237,8 @@ namespace Canal420.EditorTools
 
             BoxCollider tvCol = GetOrAdd<BoxCollider>(tvObj);
             tvCol.isTrigger = false;
-            tvCol.center = new Vector3(0f, 0.32f, 0.04f);
-            tvCol.size = new Vector3(0.94f, 0.74f, 0.60f);
+            tvCol.center = new Vector3(0f, 0.31f, 0.00f);
+            tvCol.size = new Vector3(0.80f, 0.62f, 0.48f);
 
             float[] tvFootXs = { -0.30f, 0.30f };
             float[] tvFootZs = { -0.15f, 0.15f };
@@ -2634,8 +3369,6 @@ namespace Canal420.EditorTools
             tvGlow.intensity = 0f;
             tvGlow.shadows = LightShadows.Soft;
             tvGlow.shadowNearPlane = 0.12f;
-            tvGlow.shadowBias = 0.015f;
-            tvGlow.shadowNormalBias = 0.14f;
             ConfigureLightURPShadowTier(tvGlow, 2);
             tvGlow.enabled = false;
 
@@ -2816,7 +3549,7 @@ namespace Canal420.EditorTools
             floorLamp.transform.localPosition = new Vector3(1.06f, 0f, -3.65f);
             BuildLivingRoomFloorLamp(floorLamp.transform, pal);
 
-            InspectableObject armInsp = MakeSpot(root, "Poltrona_Interagir", new Vector3(0.62f, 0.44f, -4.82f), new Vector3(0.86f, 0.86f, 0.86f));
+            InspectableObject armInsp = MakeSpot(root, "Poltrona_Interagir", new Vector3(0.62f, 0.44f, -4.82f), new Vector3(0.86f, 0.86f, 0.86f), isProxyOnly: false);
             armInsp.ConfigureTask(
                 id: "poltrona_opc",
                 prompt: "Olhar a poltrona",
@@ -3074,6 +3807,7 @@ namespace Canal420.EditorTools
 
             CreateBox(counter.transform, "Frente_Gaveta_4_Funda", new Vector3(-4.160f, 0.2045f, -5.24f), new Vector3(0.72f, 0.210f, 0.024f), pal.formicaCream);
             BuildKitchenFramedDrawerFront(counter.transform, "4", new Vector3(-4.160f, 0.2045f, -5.24f), 0.72f, 0.210f, pal);
+            RePivotContainerPreservingWorldChildren(counter.transform, new Vector3(-4.75f, 0f, -5.52f));
 
             GameObject upperCab = CreateContainer(root, "Armario_Aereo_Cozinha");
             upperCab.transform.localPosition = new Vector3(-4.75f, 1.94f, -5.67f);
@@ -3438,6 +4172,7 @@ namespace Canal420.EditorTools
             );
             vanityContainer.RegisterInteriorObject(vanityInside);
             EditorUtility.SetDirty(vanityContainer);
+            RePivotContainerPreservingWorldChildren(vanity.transform, new Vector3(-4.02f, 0f, 5.73f));
 
             GameObject sinkTop = CreateContainer(root, "Bancada_Porcelana");
             GameObject sinkRimW = CreateBox(sinkTop.transform, "Borda_Oeste_Pia", new Vector3(-4.40f, 0.870f, 5.73f), new Vector3(0.22f, 0.040f, 0.58f), pal.porcelainWhite);
@@ -3457,6 +4192,7 @@ namespace Canal420.EditorTools
             SnapToSupportTop(bathDrain, bathBasinFloor);
 
             containers.bathroomFaucet = BuildBathroomSinkDetails(sinkTop.transform, sinkRimW, sinkRimE, pal);
+            RePivotContainerPreservingWorldChildren(sinkTop.transform, new Vector3(-4.02f, 0.850f, 5.73f));
 
             // Espelho colado rente ao azulejo norte (Z=6.030f -> verso em +6.030f), moldura em alto-relevo sem bloquear MirrorHauntController
             GameObject mirrorFrame = CreateContainer(root, "Espelho_Banheiro");
@@ -3473,7 +4209,7 @@ namespace Canal420.EditorTools
                     CreateDetailBox(mirrorFrame.transform, $"Roseta_Moldura_Espelho_{mx}_{my}", new Vector3(mrX[mx], mrY[my], -0.0235f), new Vector3(0.044f, 0.044f, 0.005f), pal.baseboardWood);
             BuildOpenFrameTrimBars(mirrorFrame.transform, "Filete_Espelho", new Vector3(0f, 0f, -0.0155f), 0.78f, 0.84f, 0.008f, 0.007f, pal.metalBrass);
             GameObject mirrorGlass = CreateDetailBox(mirrorFrame.transform, "Lamina_Espelho", new Vector3(0f, 0f, -0.014f), new Vector3(0.764f, 0.824f, 0.008f), pal.mirrorGlass);
-            Shader planarMirrorShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/PlanarMirror.shader")
+            Shader planarMirrorShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.PlanarMirrorShaderPath)
                 ?? Shader.Find("Canal420/PlanarMirror");
             MirrorHauntController mirrorHaunt = GetOrAdd<MirrorHauntController>(mirrorFrame);
             mirrorHaunt.ConfigureMirrorAssets(mirrorGlass.GetComponent<Renderer>(), planarMirrorShader);
@@ -3633,10 +4369,10 @@ namespace Canal420.EditorTools
             CreateDetailBox(utilShelf.transform, "Trava_X_Estante_1", new Vector3(0.172f, 0.62f, 0f), new Vector3(0.008f, 1.06f, 0.014f), pal.metalDark, new Vector3(38f, 0f, 0f));
             CreateDetailBox(utilShelf.transform, "Trava_X_Estante_2", new Vector3(0.172f, 0.62f, 0f), new Vector3(0.008f, 1.06f, 0.014f), pal.metalDark, new Vector3(-38f, 0f, 0f));
 
-            GameObject towel1 = BuildFoldedClothMeshObject(utilShelf.transform, "Toalha_Dobrada_1", "Mesh_Toalha_Dobrada_C",
+            GameObject towel1 = BuildFoldedClothMeshObject(utilShelf.transform, "Toalha_Dobrada_1", "Mesh_Pano_Dobrado",
                 new Vector3(0f, 0.633f, 0.14f), new Vector3(0f, -90f, 0f), new Vector3(1.30f, 1.12f, 4.9f), pal.paperWhite, pal.fabricAsh);
             SnapToSupportTop(towel1, shelfMid);
-            GameObject towel2 = BuildFoldedClothMeshObject(utilShelf.transform, "Toalha_Dobrada_2", "Mesh_Toalha_Dobrada_C",
+            GameObject towel2 = BuildFoldedClothMeshObject(utilShelf.transform, "Toalha_Dobrada_2", "Mesh_Pano_Dobrado",
                 new Vector3(0.01f, 0.700f, 0.14f), new Vector3(0f, -94f, 0f), new Vector3(1.18f, 0.96f, 4.4f), pal.bedPastelBlue);
             SnapToSupportTop(towel2, towel1);
             GameObject soapBox = CreateDetailBox(utilShelf.transform, "Caixa_Sabonetes", new Vector3(-0.02f, 0.658f, -0.22f), new Vector3(0.14f, 0.050f, 0.18f), pal.folderKraft, new Vector3(0f, 12f, 0f));
@@ -4177,33 +4913,36 @@ namespace Canal420.EditorTools
             GameObject doormatMail = BuildUnopenedMailBundle(root, "Contas_Debaixo_Porta", new Vector3(-6.32f, 0.012f, 1.26f), 84f, pal, count: 3, finish: MailFinish.Folded);
             SnapToSupportTop(doormatMail, doormatCenterRib);
 
+            GameObject frontDoorGroup = CreateContainer(root, "Porta_Rua");
+            Transform frontDoorParent = frontDoorGroup.transform;
+
             // Folha maciça da porta da rua encaixada no vão Z=[+0.82..+1.74] de Parede_Oeste (X=-6.62), mantendo X >= -6.700 e 3mm livres sobre soleira
-            CreateBox(root, "Porta_Rua_Folha", new Vector3(-6.614f, 1.051f, 1.28f), new Vector3(0.048f, 2.090f, 0.914f), pal.doorWood, hasCollider: false);
+            CreateBox(frontDoorParent, "Porta_Rua_Folha", new Vector3(-6.614f, 1.051f, 1.28f), new Vector3(0.048f, 2.090f, 0.914f), pal.doorWood, hasCollider: false);
 
             // Almofadas chanfradas em relevo profundo + filetes internos de sombra + travessa escalonada (linguagem SH-01 reforçada para porta externa)
-            BuildOpenFrameTrimBarsRotatedZ(root, "Moldura_Rua_Sup", new Vector3(-6.5845f, 1.50f, 1.28f), 0.56f, 0.80f, 0.026f, 0.011f, pal.baseboardWood);
-            BuildOpenFrameTrimBarsRotatedZ(root, "Filete_Int_Rua_Sup", new Vector3(-6.5865f, 1.50f, 1.28f), 0.506f, 0.746f, 0.009f, 0.006f, pal.woodMahogany);
+            BuildOpenFrameTrimBarsRotatedZ(frontDoorParent, "Moldura_Rua_Sup", new Vector3(-6.5845f, 1.50f, 1.28f), 0.56f, 0.80f, 0.026f, 0.011f, pal.baseboardWood);
+            BuildOpenFrameTrimBarsRotatedZ(frontDoorParent, "Filete_Int_Rua_Sup", new Vector3(-6.5865f, 1.50f, 1.28f), 0.506f, 0.746f, 0.009f, 0.006f, pal.woodMahogany);
             Mesh frontPanelSupMesh = CreateChamferedRectLoftMesh("Mesh_Painel_Rua_Sup", 0.716f, 0.012f, 0.476f, 0.014f, 0.78f, 0.0052f);
-            CreateMeshObject(root, "Painel_Rua_Sup", frontPanelSupMesh, pal.doorWood, new Vector3(-6.5895f, 1.50f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateMeshObject(frontDoorParent, "Painel_Rua_Sup", frontPanelSupMesh, pal.doorWood, new Vector3(-6.5895f, 1.50f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
 
-            BuildOpenFrameTrimBarsRotatedZ(root, "Moldura_Rua_Inf", new Vector3(-6.5845f, 0.64f, 1.28f), 0.56f, 0.56f, 0.026f, 0.011f, pal.baseboardWood);
-            BuildOpenFrameTrimBarsRotatedZ(root, "Filete_Int_Rua_Inf", new Vector3(-6.5865f, 0.64f, 1.28f), 0.506f, 0.506f, 0.009f, 0.006f, pal.woodMahogany);
+            BuildOpenFrameTrimBarsRotatedZ(frontDoorParent, "Moldura_Rua_Inf", new Vector3(-6.5845f, 0.64f, 1.28f), 0.56f, 0.56f, 0.026f, 0.011f, pal.baseboardWood);
+            BuildOpenFrameTrimBarsRotatedZ(frontDoorParent, "Filete_Int_Rua_Inf", new Vector3(-6.5865f, 0.64f, 1.28f), 0.506f, 0.506f, 0.009f, 0.006f, pal.woodMahogany);
             Mesh frontPanelInfMesh = CreateChamferedRectLoftMesh("Mesh_Painel_Rua_Inf", 0.476f, 0.012f, 0.476f, 0.014f, 0.78f, 0.0052f);
-            CreateMeshObject(root, "Painel_Rua_Inf", frontPanelInfMesh, pal.doorWood, new Vector3(-6.5895f, 0.64f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateMeshObject(frontDoorParent, "Painel_Rua_Inf", frontPanelInfMesh, pal.doorWood, new Vector3(-6.5895f, 0.64f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
 
-            CreateDetailBox(root, "Travessa_Rua_Reforco", new Vector3(-6.5855f, 1.00f, 1.28f), new Vector3(0.008f, 0.056f, 0.58f), pal.baseboardWood);
-            CreateDetailBox(root, "Friso_Travessa_Rua_Sup", new Vector3(-6.5870f, 1.034f, 1.28f), new Vector3(0.005f, 0.006f, 0.596f), pal.woodMahogany);
-            CreateDetailBox(root, "Friso_Travessa_Rua_Inf", new Vector3(-6.5870f, 0.966f, 1.28f), new Vector3(0.005f, 0.006f, 0.596f), pal.woodMahogany);
+            CreateDetailBox(frontDoorParent, "Travessa_Rua_Reforco", new Vector3(-6.5855f, 1.00f, 1.28f), new Vector3(0.008f, 0.056f, 0.58f), pal.baseboardWood);
+            CreateDetailBox(frontDoorParent, "Friso_Travessa_Rua_Sup", new Vector3(-6.5870f, 1.034f, 1.28f), new Vector3(0.005f, 0.006f, 0.596f), pal.woodMahogany);
+            CreateDetailBox(frontDoorParent, "Friso_Travessa_Rua_Inf", new Vector3(-6.5870f, 0.966f, 1.28f), new Vector3(0.005f, 0.006f, 0.596f), pal.woodMahogany);
 
             // Vedação discreta, sem chapa metálica inferior.
-            CreateDetailBox(root, "Vedacao_Base_Porta_Rua", new Vector3(-6.586f, 0.0065f, 1.28f), new Vector3(0.006f, 0.0040f, 0.896f), pal.shadowBlack);
+            CreateDetailBox(frontDoorParent, "Vedacao_Base_Porta_Rua", new Vector3(-6.586f, 0.0065f, 1.28f), new Vector3(0.006f, 0.0040f, 0.896f), pal.shadowBlack);
 
             // Fenda de correio em latão na travessa inferior sólida (Y=0.245, abaixo da almofada inferior) com garganta recuada, dobradiça e aba com mola
-            CreateDetailBox(root, "Fenda_Escura_Correio", new Vector3(-6.5882f, 0.245f, 1.28f), new Vector3(0.0030f, 0.042f, 0.218f), pal.shadowBlack);
-            BuildOpenFrameTrimBarsZ(root, "Moldura_Fenda_Correio", new Vector3(-6.5845f, 0.245f, 1.28f), 0.248f, 0.068f, 0.012f, 0.010f, pal.metalBrass);
-            CreateDetailCylinder(root, "Dobradica_Correio", new Vector3(-6.5785f, 0.269f, 1.28f), new Vector3(0.0065f, 0.114f, 0.0065f), pal.metalBrass, new Vector3(90f, 0f, 0f));
-            CreateDetailBox(root, "Aba_Correio_Porta", new Vector3(-6.5762f, 0.245f, 1.28f), new Vector3(0.0045f, 0.044f, 0.218f), pal.metalBrass, new Vector3(0f, 0f, 8f));
-            CreateDetailCylinder(root, "Parafuso_Correio_N", new Vector3(-6.5788f, 0.245f, 1.397f), new Vector3(0.006f, 0.0012f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailBox(frontDoorParent, "Fenda_Escura_Correio", new Vector3(-6.5882f, 0.245f, 1.28f), new Vector3(0.0030f, 0.042f, 0.218f), pal.shadowBlack);
+            BuildOpenFrameTrimBarsZ(frontDoorParent, "Moldura_Fenda_Correio", new Vector3(-6.5845f, 0.245f, 1.28f), 0.248f, 0.068f, 0.012f, 0.010f, pal.metalBrass);
+            CreateDetailCylinder(frontDoorParent, "Dobradica_Correio", new Vector3(-6.5785f, 0.269f, 1.28f), new Vector3(0.0065f, 0.114f, 0.0065f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+            CreateDetailBox(frontDoorParent, "Aba_Correio_Porta", new Vector3(-6.5762f, 0.245f, 1.28f), new Vector3(0.0045f, 0.044f, 0.218f), pal.metalBrass, new Vector3(0f, 0f, 8f));
+            CreateDetailCylinder(frontDoorParent, "Parafuso_Correio_N", new Vector3(-6.5788f, 0.245f, 1.397f), new Vector3(0.006f, 0.0012f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
 
             // Olho mágico óptico torneado em latão com lente transparente e tampinha de privacidade entreaberta
             Mesh peepholeMesh = CreateFacetedLatheVesselMesh("Mesh_Olho_Magico_90s", 12, new[]
@@ -4215,16 +4954,16 @@ namespace Canal420.EditorTools
                 (0.0125f, 0.0110f),
                 (0.0125f, 0.0000f)
             });
-            CreateMeshObject(root, "Olho_Magico", peepholeMesh, pal.metalBrass, new Vector3(-6.5782f, 1.60f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
-            CreateDetailCylinder(root, "Tubo_Olho_Magico", new Vector3(-6.5668f, 1.60f, 1.28f), new Vector3(0.015f, 0.0018f, 0.015f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Vidro_Olho_Magico", new Vector3(-6.5646f, 1.60f, 1.28f), new Vector3(0.013f, 0.0012f, 0.013f), pal.details.clearGlass, new Vector3(0f, 0f, 90f));
+            CreateMeshObject(frontDoorParent, "Olho_Magico", peepholeMesh, pal.metalBrass, new Vector3(-6.5782f, 1.60f, 1.28f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateDetailCylinder(frontDoorParent, "Tubo_Olho_Magico", new Vector3(-6.5668f, 1.60f, 1.28f), new Vector3(0.015f, 0.0018f, 0.015f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Vidro_Olho_Magico", new Vector3(-6.5646f, 1.60f, 1.28f), new Vector3(0.013f, 0.0012f, 0.013f), pal.details.clearGlass, new Vector3(0f, 0f, 90f));
 
             // Conjunto de fechadura externa pesada: espelho chanfrado proporcionado à SH-01, tranca tetra/borboleta acima, maçaneta curva alinhada à contratesta e miolo
             Mesh frontEscutcheonMesh = CreateChamferedRectLoftMesh("Mesh_DoorEscutcheon_Rua_90s", 0.212f, 0.0085f, 0.062f, 0.009f, 0.88f, 0.0028f);
-            CreateMeshObject(root, "Espelho_Trinco", frontEscutcheonMesh, pal.metalBrass, new Vector3(-6.590f, 0.975f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
-            CreateDetailBox(root, "Miolo_Espelho_Trinco", new Vector3(-6.5810f, 0.975f, 1.66f), new Vector3(0.0024f, 0.174f, 0.044f), pal.woodMahogany);
-            CreateDetailCylinder(root, "Parafuso_Rua_Sup", new Vector3(-6.5790f, 1.068f, 1.66f), new Vector3(0.0068f, 0.0014f, 0.0068f), pal.metalDark, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Parafuso_Rua_Inf", new Vector3(-6.5790f, 0.882f, 1.66f), new Vector3(0.0068f, 0.0014f, 0.0068f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateMeshObject(frontDoorParent, "Espelho_Trinco", frontEscutcheonMesh, pal.metalBrass, new Vector3(-6.590f, 0.975f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateDetailBox(frontDoorParent, "Miolo_Espelho_Trinco", new Vector3(-6.5810f, 0.975f, 1.66f), new Vector3(0.0024f, 0.174f, 0.044f), pal.woodMahogany);
+            CreateDetailCylinder(frontDoorParent, "Parafuso_Rua_Sup", new Vector3(-6.5790f, 1.068f, 1.66f), new Vector3(0.0068f, 0.0014f, 0.0068f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Parafuso_Rua_Inf", new Vector3(-6.5790f, 0.882f, 1.66f), new Vector3(0.0068f, 0.0014f, 0.0068f), pal.metalDark, new Vector3(0f, 0f, 90f));
 
             Mesh deadboltMesh = CreateFacetedLatheVesselMesh("Mesh_Tambor_Tranca_Rua", 12, new[]
             {
@@ -4235,13 +4974,13 @@ namespace Canal420.EditorTools
                 (0.020f, 0.014f),
                 (0.020f, 0.000f)
             });
-            CreateMeshObject(root, "Cilindro_Tranca", deadboltMesh, pal.metalBrass, new Vector3(-6.588f, 1.215f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateMeshObject(frontDoorParent, "Cilindro_Tranca", deadboltMesh, pal.metalBrass, new Vector3(-6.588f, 1.215f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
             Mesh thumbturnMesh = CreateChamferedRectLoftMesh("Mesh_Borboleta_Tranca_Rua", 0.038f, 0.015f, 0.009f, 0.003f, 0.82f, 0.003f);
-            CreateMeshObject(root, "Trava_Interna_Borboleta", thumbturnMesh, pal.metalBrass, new Vector3(-6.568f, 1.215f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
+            CreateMeshObject(frontDoorParent, "Trava_Interna_Borboleta", thumbturnMesh, pal.metalBrass, new Vector3(-6.568f, 1.215f, 1.66f), new Vector3(0f, 0f, -90f), castShadows: false);
 
-            CreateDetailCylinder(root, "Roseta_Rua_Macaneta", new Vector3(-6.5775f, 1.005f, 1.66f), new Vector3(0.042f, 0.0038f, 0.042f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Anel_Eixo_Rua", new Vector3(-6.5728f, 1.005f, 1.66f), new Vector3(0.026f, 0.0026f, 0.026f), pal.metalDark, new Vector3(0f, 0f, 90f));
-            CreateCylinder(root, "Porta_Rua_Macaneta", new Vector3(-6.561f, 1.005f, 1.66f), new Vector3(0.019f, 0.015f, 0.019f), pal.metalBrass, localEuler: new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Roseta_Rua_Macaneta", new Vector3(-6.5775f, 1.005f, 1.66f), new Vector3(0.042f, 0.0038f, 0.042f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Anel_Eixo_Rua", new Vector3(-6.5728f, 1.005f, 1.66f), new Vector3(0.026f, 0.0026f, 0.026f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateCylinder(frontDoorParent, "Porta_Rua_Macaneta", new Vector3(-6.561f, 1.005f, 1.66f), new Vector3(0.019f, 0.015f, 0.019f), pal.metalBrass, localEuler: new Vector3(0f, 0f, 90f));
             Mesh frontLeverMesh = CreateFacetedCShapeHandleMesh(
                 "Mesh_Alavanca_Porta_Rua",
                 new[]
@@ -4255,22 +4994,22 @@ namespace Canal420.EditorTools
                 halfThicknessY: 0.0070f,
                 halfThicknessZ: 0.0080f,
                 sideAxis: Vector3.up);
-            CreateMeshObject(root, "Alavanca_Porta_Rua", frontLeverMesh, pal.metalBrass, new Vector3(-6.547f, 1.005f, 1.66f), Vector3.zero, castShadows: false);
-            CreateDetailCylinder(root, "Cubo_Alavanca_Rua", new Vector3(-6.547f, 1.005f, 1.66f), new Vector3(0.023f, 0.009f, 0.023f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Miolo_Chave_Rua", new Vector3(-6.5786f, 0.935f, 1.66f), new Vector3(0.021f, 0.0024f, 0.021f), pal.metalBrass, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Furo_Chave_Rua", new Vector3(-6.5758f, 0.938f, 1.66f), new Vector3(0.0078f, 0.0012f, 0.0078f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
-            CreateDetailBox(root, "Fenda_Chave_Rua", new Vector3(-6.5754f, 0.931f, 1.66f), new Vector3(0.0018f, 0.011f, 0.0038f), pal.shadowBlack);
+            CreateMeshObject(frontDoorParent, "Alavanca_Porta_Rua", frontLeverMesh, pal.metalBrass, new Vector3(-6.547f, 1.005f, 1.66f), Vector3.zero, castShadows: false);
+            CreateDetailCylinder(frontDoorParent, "Cubo_Alavanca_Rua", new Vector3(-6.547f, 1.005f, 1.66f), new Vector3(0.023f, 0.009f, 0.023f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Miolo_Chave_Rua", new Vector3(-6.5786f, 0.935f, 1.66f), new Vector3(0.021f, 0.0024f, 0.021f), pal.metalBrass, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Furo_Chave_Rua", new Vector3(-6.5758f, 0.938f, 1.66f), new Vector3(0.0078f, 0.0012f, 0.0078f), pal.shadowBlack, new Vector3(0f, 0f, 90f));
+            CreateDetailBox(frontDoorParent, "Fenda_Chave_Rua", new Vector3(-6.5754f, 0.931f, 1.66f), new Vector3(0.0018f, 0.011f, 0.0038f), pal.shadowBlack);
 
             // Corrente de segurança em latão passada no trilho com 12 elos toroidais genuinamente entrelaçados tangentes à catenária até o batente
-            CreateDetailBox(root, "Trilho_Corrente_Base", new Vector3(-6.5865f, 1.500f, 1.630f), new Vector3(0.007f, 0.032f, 0.128f), pal.metalBrass);
-            CreateDetailBox(root, "Trilho_Corrente_Sup", new Vector3(-6.5785f, 1.5105f, 1.630f), new Vector3(0.009f, 0.009f, 0.124f), pal.metalBrass);
-            CreateDetailBox(root, "Trilho_Corrente_Inf", new Vector3(-6.5785f, 1.4895f, 1.630f), new Vector3(0.009f, 0.009f, 0.124f), pal.metalBrass);
-            CreateDetailBox(root, "Fenda_Trilho_Corrente", new Vector3(-6.5820f, 1.500f, 1.630f), new Vector3(0.004f, 0.010f, 0.104f), pal.shadowBlack);
-            CreateDetailCylinder(root, "Parafuso_Trilho_S", new Vector3(-6.5824f, 1.500f, 1.572f), new Vector3(0.006f, 0.0014f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
-            CreateDetailCylinder(root, "Parafuso_Trilho_N", new Vector3(-6.5824f, 1.500f, 1.688f), new Vector3(0.006f, 0.0014f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
-            CreateBox(root, "Porta_Rua_Corrente", new Vector3(-6.570f, 1.500f, 1.652f), new Vector3(0.012f, 0.012f, 0.014f), pal.metalBrass, hasCollider: false);
-            CreateDetailBox(root, "Base_Corrente_Batente", new Vector3(-6.523f, 1.500f, 1.760f), new Vector3(0.014f, 0.034f, 0.024f), pal.metalBrass);
-            CreateDetailCylinder(root, "Argola_Batente_Corrente", new Vector3(-6.517f, 1.500f, 1.756f), new Vector3(0.014f, 0.005f, 0.014f), pal.metalBrass, new Vector3(90f, 0f, 0f));
+            CreateDetailBox(frontDoorParent, "Trilho_Corrente_Base", new Vector3(-6.5865f, 1.500f, 1.630f), new Vector3(0.007f, 0.032f, 0.128f), pal.metalBrass);
+            CreateDetailBox(frontDoorParent, "Trilho_Corrente_Sup", new Vector3(-6.5785f, 1.5105f, 1.630f), new Vector3(0.009f, 0.009f, 0.124f), pal.metalBrass);
+            CreateDetailBox(frontDoorParent, "Trilho_Corrente_Inf", new Vector3(-6.5785f, 1.4895f, 1.630f), new Vector3(0.009f, 0.009f, 0.124f), pal.metalBrass);
+            CreateDetailBox(frontDoorParent, "Fenda_Trilho_Corrente", new Vector3(-6.5820f, 1.500f, 1.630f), new Vector3(0.004f, 0.010f, 0.104f), pal.shadowBlack);
+            CreateDetailCylinder(frontDoorParent, "Parafuso_Trilho_S", new Vector3(-6.5824f, 1.500f, 1.572f), new Vector3(0.006f, 0.0014f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateDetailCylinder(frontDoorParent, "Parafuso_Trilho_N", new Vector3(-6.5824f, 1.500f, 1.688f), new Vector3(0.006f, 0.0014f, 0.006f), pal.metalDark, new Vector3(0f, 0f, 90f));
+            CreateBox(frontDoorParent, "Porta_Rua_Corrente", new Vector3(-6.570f, 1.500f, 1.652f), new Vector3(0.012f, 0.012f, 0.014f), pal.metalBrass, hasCollider: false);
+            CreateDetailBox(frontDoorParent, "Base_Corrente_Batente", new Vector3(-6.523f, 1.500f, 1.760f), new Vector3(0.014f, 0.034f, 0.024f), pal.metalBrass);
+            CreateDetailCylinder(frontDoorParent, "Argola_Batente_Corrente", new Vector3(-6.517f, 1.500f, 1.756f), new Vector3(0.014f, 0.005f, 0.014f), pal.metalBrass, new Vector3(90f, 0f, 0f));
 
             Mesh chainLinkMesh = CreateClosedRingTubeMesh("Mesh_Elo_Corrente_Porta", 10, 6, 0.0086f, 0.0020f, 0.0020f);
             Vector3 chainStart = new Vector3(-6.566f, 1.498f, 1.656f);
@@ -4287,7 +5026,7 @@ namespace Canal420.EditorTools
                     -Mathf.Cos(frac * Mathf.PI) * Mathf.PI * 0.028f,
                     chainEnd.z - chainStart.z).normalized;
                 Quaternion linkRot = Quaternion.LookRotation(tangent, Vector3.up) * Quaternion.Euler(0f, 0f, (c % 2 == 0) ? 0f : 90f);
-                GameObject linkObj = CreateMeshObject(root, $"Corrente_Elo_{c}", chainLinkMesh, pal.metalBrass, new Vector3(ex, sagY, ez), Vector3.zero, castShadows: false);
+                GameObject linkObj = CreateMeshObject(frontDoorParent, $"Corrente_Elo_{c}", chainLinkMesh, pal.metalBrass, new Vector3(ex, sagY, ez), Vector3.zero, castShadows: false);
                 linkObj.transform.localRotation = linkRot;
             }
 
@@ -4295,12 +5034,12 @@ namespace Canal420.EditorTools
             float[] frontHingeYs = { 1.80f, 1.05f, 0.30f };
             for (int fh = 0; fh < frontHingeYs.Length; fh++)
             {
-                CreateDetailCylinder(root, $"Dobradica_Rua_{fh}", new Vector3(-6.587f, frontHingeYs[fh], 0.826f), new Vector3(0.016f, 0.048f, 0.016f), pal.metalBrass);
-                CreateDetailCylinder(root, $"Pino_Dobradica_Rua_Sup_{fh}", new Vector3(-6.587f, frontHingeYs[fh] + 0.052f, 0.826f), new Vector3(0.020f, 0.005f, 0.020f), pal.metalBrass);
-                CreateDetailCylinder(root, $"Pino_Dobradica_Rua_Inf_{fh}", new Vector3(-6.587f, frontHingeYs[fh] - 0.052f, 0.826f), new Vector3(0.020f, 0.005f, 0.020f), pal.metalBrass);
+                CreateDetailCylinder(frontDoorParent, $"Dobradica_Rua_{fh}", new Vector3(-6.587f, frontHingeYs[fh], 0.826f), new Vector3(0.016f, 0.048f, 0.016f), pal.metalBrass);
+                CreateDetailCylinder(frontDoorParent, $"Pino_Dobradica_Rua_Sup_{fh}", new Vector3(-6.587f, frontHingeYs[fh] + 0.052f, 0.826f), new Vector3(0.020f, 0.005f, 0.020f), pal.metalBrass);
+                CreateDetailCylinder(frontDoorParent, $"Pino_Dobradica_Rua_Inf_{fh}", new Vector3(-6.587f, frontHingeYs[fh] - 0.052f, 0.826f), new Vector3(0.020f, 0.005f, 0.020f), pal.metalBrass);
             }
 
-            InspectableObject frontDoor = MakeSpot(root, "Porta_Rua_Interagir", new Vector3(-6.48f, 1.08f, 1.28f), new Vector3(0.24f, 2.08f, 0.92f));
+            InspectableObject frontDoor = MakeSpot(frontDoorParent, "Porta_Rua_Interagir", new Vector3(-6.48f, 1.08f, 1.28f), new Vector3(0.24f, 2.08f, 0.92f), isProxyOnly: false);
             frontDoor.ConfigureTask(
                 id: "porta_rua_opc",
                 prompt: "Olhar a porta da rua",
@@ -4309,6 +5048,7 @@ namespace Canal420.EditorTools
                 linear: false,
                 sound: FoleySoundId.DoorLocked
             );
+            RePivotContainerPreservingWorldChildren(frontDoorParent, new Vector3(-6.614f, 0f, 1.28f));
 
             // Cabideiro posicionado livre do capacho, da passadeira (início em X=-5.19, borda N em Z=1.67), do rodapé (Z=2.006) e da parede norte
             GameObject rack = CreateContainer(root, "Cabideiro_Entrada");
@@ -4599,9 +5339,9 @@ namespace Canal420.EditorTools
             {
                 CreateCeilingLamp(lightsRoot.transform, "Luz_Quarto_Cian", new Vector3(-1.24f, lampY, 4.11f), 3.80f, pal, castShadows: true, spotAngle: 118f, innerSpotAngle: 54f, shadowTier: 2, spotCookie: ceilingCookie),
                 CreateCeilingLamp(lightsRoot.transform, "Luz_Banheiro", new Vector3(-5.03f, lampY, 4.11f), 3.65f, pal, castShadows: true, spotAngle: 124f, innerSpotAngle: 68f, shadowTier: 2, spotCookie: ceilingCookie),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Oeste", new Vector3(-4.00f, lampY, 1.28f), 3.35f, pal, castShadows: true, spotAngle: 122f, innerSpotAngle: 48f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Oeste", new Vector3(-4.00f, lampY, 1.28f), 3.35f, pal, castShadows: true, spotAngle: 122f, innerSpotAngle: 48f, shadowTier: 1, spotCookie: ceilingCookie),
                 CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Centro", new Vector3(-0.42f, lampY, 1.28f), 4.25f, pal, castShadows: true, spotAngle: 140f, innerSpotAngle: 48f, shadowTier: 2, spotCookie: ceilingCookie),
-                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Leste", new Vector3(1.78f, lampY, 4.03f), 3.70f, pal, castShadows: true, spotAngle: 114f, innerSpotAngle: 44f, shadowTier: 2, spotCookie: ceilingCookie),
+                CreateCeilingLamp(lightsRoot.transform, "Luz_Corredor_Leste", new Vector3(1.78f, lampY, 4.03f), 3.70f, pal, castShadows: true, spotAngle: 114f, innerSpotAngle: 44f, shadowTier: 1, spotCookie: ceilingCookie),
                 CreateCeilingLamp(lightsRoot.transform, "Luz_Cozinha", new Vector3(-4.74f, lampY, -2.73f), 4.75f, pal, castShadows: true, spotAngle: 132f, innerSpotAngle: 82f, shadowTier: 2, spotCookie: ceilingCookie),
                 CreateCeilingLamp(lightsRoot.transform, "Luz_Sala_Estar", new Vector3(-0.73f, lampY, -2.73f), 4.75f, pal, castShadows: true, spotAngle: 130f, innerSpotAngle: 78f, shadowTier: 2, spotCookie: ceilingCookie),
                 CreateCeilingLamp(lightsRoot.transform, "Luz_Escritorio", new Vector3(3.91f, lampY, -2.73f), 4.75f, pal, castShadows: true, spotAngle: 134f, innerSpotAngle: 80f, shadowTier: 2, spotCookie: ceilingCookie)
@@ -4637,9 +5377,9 @@ namespace Canal420.EditorTools
             l.cookie = bankerCookie;
             l.shadows = LightShadows.Soft;
             l.shadowNearPlane = 0.08f;
-            l.shadowBias = 0.015f;
-            l.shadowNormalBias = 0.13f;
-            ConfigureLightURPShadowTier(l, 2);
+            l.shadowBias = 0.04f;
+            l.shadowNormalBias = 0.12f;
+            ConfigureLightURPShadowTier(l, 1, useCustomShadowBias: true);
             l.enabled = true;
             return l;
         }
@@ -4664,9 +5404,9 @@ namespace Canal420.EditorTools
                 l.intensity = 0.62f;
                 l.shadows = LightShadows.Soft;
                 l.shadowNearPlane = 0.08f;
-                l.shadowBias = 0.012f;
-                l.shadowNormalBias = 0.10f;
-                ConfigureLightURPShadowTier(l, 2);
+                l.shadowBias = 0.04f;
+                l.shadowNormalBias = 0.12f;
+                ConfigureLightURPShadowTier(l, 1, useCustomShadowBias: true);
                 list.Add(l);
             }
 
@@ -4686,9 +5426,7 @@ namespace Canal420.EditorTools
                 l.intensity = 0.54f;
                 l.shadows = LightShadows.Soft;
                 l.shadowNearPlane = 0.10f;
-                l.shadowBias = 0.015f;
-                l.shadowNormalBias = 0.13f;
-                ConfigureLightURPShadowTier(l, 2);
+                ConfigureLightURPShadowTier(l, 1);
                 list.Add(l);
             }
 
@@ -4712,9 +5450,7 @@ namespace Canal420.EditorTools
                 l.cookie = cookies.vanityBar;
                 l.shadows = LightShadows.Soft;
                 l.shadowNearPlane = 0.08f;
-                l.shadowBias = 0.015f;
-                l.shadowNormalBias = 0.13f;
-                ConfigureLightURPShadowTier(l, 2);
+                ConfigureLightURPShadowTier(l, 1);
                 list.Add(l);
             }
 
@@ -4783,8 +5519,6 @@ namespace Canal420.EditorTools
             l.color = color;
             l.shadows = LightShadows.Soft;
             l.shadowNearPlane = 0.10f;
-            l.shadowBias = 0.018f;
-            l.shadowNormalBias = 0.14f;
             ConfigureLightURPShadowTier(l, 0);
             return l;
         }
@@ -4819,7 +5553,7 @@ namespace Canal420.EditorTools
             return probe;
         }
 
-        private static void ConfigureLightURPShadowTier(Light l, int shadowTier)
+        private static void ConfigureLightURPShadowTier(Light l, int shadowTier, bool useCustomShadowBias = false)
         {
             if (l == null) return;
             UniversalAdditionalLightData lightData = GetOrAdd<UniversalAdditionalLightData>(l.gameObject);
@@ -4828,8 +5562,13 @@ namespace Canal420.EditorTools
             if (tierProp != null)
             {
                 tierProp.intValue = Mathf.Clamp(shadowTier, 0, 2);
-                lso.ApplyModifiedPropertiesWithoutUndo();
             }
+            SerializedProperty usePipeProp = lso.FindProperty("m_UsePipelineSettings");
+            if (usePipeProp != null)
+            {
+                usePipeProp.boolValue = !useCustomShadowBias;
+            }
+            lso.ApplyModifiedPropertiesWithoutUndo();
             EditorUtility.SetDirty(lightData);
         }
 
@@ -4916,29 +5655,92 @@ namespace Canal420.EditorTools
             }
         }
 
-        private static void ConfigureInteriorRendering()
+        internal static void ConfigureInteriorRendering()
         {
             // A floating-point LogC grading LUT preserves the small day-specific
             // shadow lifts. The camera buffer precision is independent of the LUT.
-            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
+            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(Canal420AssetPaths.PcRenderPipelineAssetPath);
             if (pipeline == null) throw new System.InvalidOperationException("Missing PC_RPAsset.");
-            if (!pipeline.useRenderingLayers)
+
+            var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(Canal420AssetPaths.PcRendererDataAssetPath);
+            if (data != null)
             {
-                var settings = new SerializedObject(pipeline);
-                settings.FindProperty("m_SupportsLightLayers").boolValue = true;
-                settings.ApplyModifiedPropertiesWithoutUndo();
+                ConfigureSsaoFeatureSettings(data, active: true, downsample: false, blurQuality: 0);
             }
+
+            UniversalRendererData noSsaoData = EnsureClonedRendererAsset(
+                Canal420AssetPaths.PcRendererDataAssetPath,
+                Canal420AssetPaths.PcRendererNoSsaoDataAssetPath);
+            if (noSsaoData != null)
+            {
+                ConfigureSsaoFeatureSettings(noSsaoData, active: false, downsample: false, blurQuality: 0);
+            }
+
+            UniversalRendererData halfSsaoData = EnsureClonedRendererAsset(
+                Canal420AssetPaths.PcRendererDataAssetPath,
+                Canal420AssetPaths.PcRendererHalfSsaoDataAssetPath);
+            if (halfSsaoData != null)
+            {
+                ConfigureSsaoFeatureSettings(halfSsaoData, active: true, downsample: true, blurQuality: 1);
+            }
+
+            var settings = new SerializedObject(pipeline);
+            SerializedProperty lightLayersProp = settings.FindProperty("m_SupportsLightLayers");
+            if (lightLayersProp != null) lightLayersProp.boolValue = true;
+            SerializedProperty tierLowProp = settings.FindProperty("m_AdditionalLightsShadowResolutionTierLow");
+            if (tierLowProp != null) tierLowProp.intValue = 256;
+            SerializedProperty tierMedProp = settings.FindProperty("m_AdditionalLightsShadowResolutionTierMedium");
+            if (tierMedProp != null) tierMedProp.intValue = 512;
+            SerializedProperty tierHighProp = settings.FindProperty("m_AdditionalLightsShadowResolutionTierHigh");
+            if (tierHighProp != null) tierHighProp.intValue = 1024;
+            SerializedProperty msaaProp = settings.FindProperty("m_MSAA");
+            if (msaaProp != null) msaaProp.intValue = 1;
+
+            if (data != null && noSsaoData != null && halfSsaoData != null)
+            {
+                SerializedProperty rendererListProp = settings.FindProperty("m_RendererDataList");
+                if (rendererListProp != null)
+                {
+                    rendererListProp.arraySize = 3;
+                    rendererListProp.GetArrayElementAtIndex(Canal420AssetPaths.RendererIndexDefault).objectReferenceValue = data;
+                    rendererListProp.GetArrayElementAtIndex(Canal420AssetPaths.RendererIndexNoSsao).objectReferenceValue = noSsaoData;
+                    rendererListProp.GetArrayElementAtIndex(Canal420AssetPaths.RendererIndexHalfSsao).objectReferenceValue = halfSsaoData;
+                }
+                SerializedProperty defaultRendererProp = settings.FindProperty("m_DefaultRendererIndex");
+                if (defaultRendererProp != null) defaultRendererProp.intValue = Canal420AssetPaths.RendererIndexDefault;
+            }
+            settings.ApplyModifiedPropertiesWithoutUndo();
+
             pipeline.supportsHDR = true;
             pipeline.colorGradingMode = ColorGradingMode.HighDynamicRange;
             pipeline.hdrColorBufferPrecision = HDRColorBufferPrecision._32Bits;
+            pipeline.msaaSampleCount = 1;
             EditorUtility.SetDirty(pipeline);
+            AssetDatabase.SaveAssets();
+        }
 
-            var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
+        private static UniversalRendererData EnsureClonedRendererAsset(string sourcePath, string destPath)
+        {
+            var existing = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(destPath);
+            if (existing != null) return existing;
+            if (!AssetDatabase.CopyAsset(sourcePath, destPath))
+            {
+                throw new System.InvalidOperationException($"Failed to copy renderer asset '{sourcePath}' to '{destPath}'.");
+            }
+            AssetDatabase.ImportAsset(destPath, ImportAssetOptions.ForceSynchronousImport);
+            return AssetDatabase.LoadAssetAtPath<UniversalRendererData>(destPath);
+        }
+
+        private static void ConfigureSsaoFeatureSettings(UniversalRendererData data, bool active, bool downsample, int blurQuality)
+        {
             if (data == null) return;
+            bool changed = false;
             foreach (var feature in data.rendererFeatures)
             {
                 if (feature == null || feature.GetType().Name != "ScreenSpaceAmbientOcclusion") continue;
                 var so = new SerializedObject(feature);
+                SerializedProperty activeProp = so.FindProperty("m_Active");
+                if (activeProp != null) activeProp.boolValue = active;
                 // URP 17.5 Forward+ reconstructs normals from depth, avoiding an opaque normals pass.
                 so.FindProperty("m_Settings.Source").intValue = 0;
                 so.FindProperty("m_Settings.NormalSamples").intValue = 2;
@@ -4946,7 +5748,27 @@ namespace Canal420.EditorTools
                 so.FindProperty("m_Settings.Intensity").floatValue = 0.54f;
                 so.FindProperty("m_Settings.DirectLightingStrength").floatValue = 0.10f;
                 so.FindProperty("m_Settings.Falloff").floatValue = 14f;
-                if (so.ApplyModifiedPropertiesWithoutUndo()) data.SetDirty();
+                SerializedProperty downsampleProp = so.FindProperty("m_Settings.Downsample");
+                if (downsampleProp != null) downsampleProp.boolValue = downsample;
+                SerializedProperty blurProp = so.FindProperty("m_Settings.BlurQuality");
+                if (blurProp != null) blurProp.intValue = blurQuality;
+                if (so.ApplyModifiedPropertiesWithoutUndo())
+                {
+                    EditorUtility.SetDirty(feature);
+                    changed = true;
+                }
+                if (feature.isActive != active)
+                {
+                    feature.SetActive(active);
+                    EditorUtility.SetDirty(feature);
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                EditorUtility.SetDirty(data);
+                data.SetDirty();
+                AssetDatabase.SaveAssetIfDirty(data);
             }
         }
 
@@ -5274,7 +6096,7 @@ namespace Canal420.EditorTools
             // Aparição 3D real parada na porta do banheiro atrás de Cian (visível no reflexo planar real do espelho até ele virar)
             GameObject mirrorApparition = BuildSculptedPS1Humanoid(
                 d2Root.transform, "Aparicao_Porta_Banheiro_D2", SilhouetteArchetype.Margaret,
-                pal.margaretNightgown, pal.margaretPallor, pal);
+                null, pal.margaretPallor, pal);
             mirrorApparition.transform.localPosition = new Vector3(-4.82f, 0f, 2.38f);
             mirrorApparition.transform.localRotation = Quaternion.identity;
             GetOrAdd<HumanoidSpasmAnimator>(mirrorApparition);
@@ -5939,7 +6761,7 @@ namespace Canal420.EditorTools
             SnapToSupportWorldY(trashPaperD3, 0f);
 
             // Rig da Margaret dentro do Quarto das Filhas (X = +3.50f, Z = +4.60f, atrás da Porta_Quarto_Pivot)
-            GameObject margaretJumpscare = BuildSculptedPS1Humanoid(d3Root.transform, "Margaret_Jumpscare", SilhouetteArchetype.Margaret, pal.margaretNightgown, pal.margaretPallor, pal);
+            GameObject margaretJumpscare = BuildSculptedPS1Humanoid(d3Root.transform, "Margaret_Jumpscare", SilhouetteArchetype.Margaret, null, pal.margaretPallor, pal);
             margaretJumpscare.transform.localPosition = new Vector3(3.50f, 0f, 4.60f);
             GetOrAdd<HumanoidSpasmAnimator>(margaretJumpscare);
             margaretJumpscare.SetActive(false);
@@ -6231,6 +7053,8 @@ namespace Canal420.EditorTools
             }
 
             playerObj.tag = "Player";
+            int playerLayer = LayerMask.NameToLayer("Player");
+            if (playerLayer >= 0) playerObj.layer = playerLayer;
             playerObj.transform.SetParent(null);
             playerObj.transform.localScale = Vector3.one;
             playerObj.transform.SetPositionAndRotation(startSpawn.position, startSpawn.rotation);
@@ -6255,6 +7079,7 @@ namespace Canal420.EditorTools
             cam.transform.localRotation = Quaternion.identity;
             cam.transform.localScale = Vector3.one;
             cam.nearClipPlane = 0.06f;
+            cam.farClipPlane = 28f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.010f, 0.010f, 0.010f, 1f);
 
@@ -6317,9 +7142,16 @@ namespace Canal420.EditorTools
             SerializedObject intSO = new SerializedObject(interaction);
             intSO.FindProperty("raycastOrigin").objectReferenceValue = cam.transform;
             intSO.FindProperty("interactionDistance").floatValue = 3.25f;
-            intSO.FindProperty("assistSphereRadius").floatValue = 0.24f;
+            intSO.FindProperty("assistSphereRadius").floatValue = 0.15f;
             intSO.FindProperty("maxAssistAngle").floatValue = 14f;
             intSO.FindProperty("targetRetentionGrace").floatValue = 0.12f;
+            int excludedInteractMask = (1 << 2);
+            if (playerLayer >= 0) excludedInteractMask |= (1 << playerLayer);
+            int volFxLayer = LayerMask.NameToLayer("VolumetricFX");
+            if (volFxLayer >= 0) excludedInteractMask |= (1 << volFxLayer);
+            int invPreviewLayer = LayerMask.NameToLayer("InventoryPreview3D");
+            if (invPreviewLayer >= 0) excludedInteractMask |= (1 << invPreviewLayer);
+            intSO.FindProperty("interactableLayers").intValue = ~excludedInteractMask;
             intSO.ApplyModifiedPropertiesWithoutUndo();
 
             SerializedObject fcSO = new SerializedObject(flashlightCtrl);
@@ -6358,8 +7190,8 @@ namespace Canal420.EditorTools
             vol.isGlobal = true;
             if (vol.sharedProfile == null)
             {
-                vol.sharedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset")
-                                 ?? AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/Settings/DefaultVolumeProfile.asset");
+                vol.sharedProfile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(Canal420AssetPaths.SampleSceneProfileAssetPath)
+                                 ?? AssetDatabase.LoadAssetAtPath<VolumeProfile>(Canal420AssetPaths.DefaultVolumeProfileAssetPath);
             }
 
             if (vol.sharedProfile != null)
@@ -6517,7 +7349,7 @@ namespace Canal420.EditorTools
 
         private static Texture EnsureInteriorNeutralCubemapAsset()
         {
-            const string assetPath = "Assets/Settings/InteriorNeutralCubemap.asset";
+            string assetPath = Canal420AssetPaths.InteriorNeutralCubemapAssetPath;
             Cubemap cube = AssetDatabase.LoadAssetAtPath<Cubemap>(assetPath);
             if (cube == null)
             {
@@ -6596,7 +7428,6 @@ namespace Canal420.EditorTools
             public Material portraitNormal;
             public Material portraitCorrupted;
             public Material margaretPallor;
-            public Material margaretNightgown;
             public Material cianShirtWrinkled;
             public Material cianTrousersDark;
             public Material cianSkinWeary;
@@ -6657,25 +7488,22 @@ namespace Canal420.EditorTools
 
         private static void EnsureMaterialFolders()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Materials"))
-                AssetDatabase.CreateFolder("Assets", "Materials");
-            if (!AssetDatabase.IsValidFolder(MaterialsFolder))
-                AssetDatabase.CreateFolder("Assets/Materials", "Greybox");
+            Canal420AssetPaths.EnsureFolderExists(MaterialsFolder);
         }
 
         private static GreyboxPalette CreateOrLoadPalette()
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            Shader dirtyLit = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/LowPolyDirtyLit.shader")
+            Shader dirtyLit = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.LowPolyDirtyLitShaderPath)
                 ?? Shader.Find("Canal420/LowPolyDirtyLit")
                 ?? urpLit;
-            Shader crtPhosphor = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/CRTPhosphorDisplay.shader")
+            Shader crtPhosphor = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.CrtPhosphorDisplayShaderPath)
                 ?? Shader.Find("Canal420/CRTPhosphorDisplay")
                 ?? urpLit;
-            Shader rainyGlassShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/RainyWindowGlass.shader")
+            Shader rainyGlassShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.RainyWindowGlassShaderPath)
                 ?? Shader.Find("Canal420/RainyWindowGlass")
                 ?? urpLit;
-            Shader nightBackdropShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/NightWindowBackdrop.shader")
+            Shader nightBackdropShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.NightWindowBackdropShaderPath)
                 ?? Shader.Find("Canal420/NightWindowBackdrop")
                 ?? urpLit;
 
@@ -6704,7 +7532,6 @@ namespace Canal420.EditorTools
                 portraitNormal = GetOrCreateMat(urpLit, "M_Portrait_Normal", new Color(0.49f, 0.54f, 0.61f), 0.28f, 0f),
                 portraitCorrupted = GetOrCreateMat(urpLit, "M_Portrait_Corrupted", new Color(0.44f, 0.05f, 0.07f), 0.33f, 0f),
                 margaretPallor = GetOrCreateMat(dirtyLit, "M_Margaret_Pallor", new Color(0.54f, 0.52f, 0.50f), 0.20f, 0f),
-                margaretNightgown = GetOrCreateMat(dirtyLit, "M_Margaret_Nightgown", new Color(0.28f, 0.30f, 0.34f), 0.10f, 0f),
                 cianShirtWrinkled = GetOrCreateMat(dirtyLit, "M_Cian_Shirt_Wrinkled", new Color(0.46f, 0.45f, 0.41f), 0.14f, 0f),
                 cianTrousersDark = GetOrCreateMat(dirtyLit, "M_Cian_Trousers_Dark", new Color(0.11f, 0.12f, 0.14f), 0.12f, 0f),
                 cianSkinWeary = GetOrCreateMat(dirtyLit, "M_Cian_Skin_Weary", new Color(0.40f, 0.37f, 0.35f), 0.18f, 0f),
@@ -6824,7 +7651,6 @@ namespace Canal420.EditorTools
             ApplyRetroSurface(pal.cianShirtWrinkled, retro.woolCoat, worldScale: 2.60f, strength: 0.18f, dampStrength: 0.12f, bumpStrength: 0.14f, roughnessVar: 0.08f);
             ApplyRetroSurface(pal.cianTrousersDark, retro.woolCoat, worldScale: 2.60f, strength: 0.16f, dampStrength: 0.12f, bumpStrength: 0.14f, roughnessVar: 0.08f);
             ApplyRetroSurface(pal.childNightgownDusty, retro.woolCoat, worldScale: 2.40f, strength: 0.18f, dampStrength: 0.12f, bumpStrength: 0.14f, roughnessVar: 0.08f);
-            ApplyRetroSurface(pal.margaretNightgown, retro.woolCoat, worldScale: 2.40f, strength: 0.16f, dampStrength: 0.10f, bumpStrength: 0.14f, roughnessVar: 0.08f);
 
             // Props e pele migrados para LowPolyDirtyLit (recebem OpalReturn/floorReturn de forma coerente sem sujeira de rodapé)
             ApplyCleanDirtyLitProps(pal.margaretPallor, dampStrength: 0f, microVarStrength: 0.03f);
@@ -7311,7 +8137,13 @@ namespace Canal420.EditorTools
                 new Vector2(-hx,     -hz + c),
                 new Vector2(-hx + c, -hz)
             };
-            Mesh mesh = CreateClosedPolygonLoftMesh($"Mesh_{name}", poly, new[]
+            string meshAssetName = name switch
+            {
+                "Soleira_Escritorio" => "Mesh_Soleira_Copa",
+                "Soleira_PortaTrancada" => "Mesh_Soleira_PortaRua",
+                _ => $"Mesh_{name}"
+            };
+            Mesh mesh = CreateClosedPolygonLoftMesh(meshAssetName, poly, new[]
             {
                 (0.0000f, 1.00f, 1.00f, 0f, 0f),
                 (0.0018f, 1.00f, 1.00f, 0f, 0f),
@@ -7769,8 +8601,6 @@ namespace Canal420.EditorTools
                 DayManager.CeilingSourceMask(lightObj.transform.position);
             l.shadows = castShadows ? LightShadows.Soft : LightShadows.None;
             l.shadowNearPlane = 0.08f;
-            l.shadowBias = 0.015f;
-            l.shadowNormalBias = 0.13f;
             ConfigureLightURPShadowTier(l, shadowTier);
             return l;
         }
@@ -8146,11 +8976,9 @@ namespace Canal420.EditorTools
 
     internal sealed class KenomaLogoTexturePostprocessor : AssetPostprocessor
     {
-        private const string KenomaAssetPath = "Assets/Resources/UI/KENOMA.png";
-
         private void OnPreprocessTexture()
         {
-            if (!string.Equals(assetPath, KenomaAssetPath, System.StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(assetPath, Canal420AssetPaths.KenomaAssetPath, System.StringComparison.OrdinalIgnoreCase))
                 return;
 
             TextureImporter importer = assetImporter as TextureImporter;
@@ -8161,14 +8989,12 @@ namespace Canal420.EditorTools
             importer.sRGBTexture = true;
             importer.alphaSource = TextureImporterAlphaSource.None;
             importer.alphaIsTransparency = false;
-            importer.mipmapEnabled = true;
-            importer.mipMapBias = -0.5f;
-            importer.ignoreMipmapLimit = true;
-            importer.filterMode = FilterMode.Trilinear;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Bilinear;
             importer.anisoLevel = 1;
             importer.wrapMode = TextureWrapMode.Clamp;
             importer.npotScale = TextureImporterNPOTScale.None;
-            importer.maxTextureSize = 2048;
+            importer.maxTextureSize = 1024;
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
         }
     }

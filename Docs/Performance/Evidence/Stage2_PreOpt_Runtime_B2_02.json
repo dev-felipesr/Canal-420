@@ -1,0 +1,42 @@
+{
+  "generated_utc": "2026-12-17T01:45:21Z",
+  "phase": "Pre_B2_02",
+  "unity_version": "6000.5.0f1",
+  "graphics_device": "Apple M5",
+  "cycles": [
+    {
+      "cycle": 1,
+      "transitions": [
+        { "step": "Day1", "ms": 32.821, "gc_heap_delta_bytes": 155648, "frame_gc_alloc_bytes": 1160 },
+        { "step": "Day2", "ms": 12.008, "gc_heap_delta_bytes": 98304, "frame_gc_alloc_bytes": 3081271 },
+        { "step": "Day3", "ms": 23.348, "gc_heap_delta_bytes": 532480, "frame_gc_alloc_bytes": 991238 },
+        { "step": "Day4_Prelude", "ms": 12.722, "gc_heap_delta_bytes": 98304, "frame_gc_alloc_bytes": 7771630 },
+        { "step": "Menu", "ms": 16.173, "gc_heap_delta_bytes": 98304, "frame_gc_alloc_bytes": 645692 }
+      ],
+      "live_counts": { "Material": 259, "Texture2D": 268, "RenderTexture": 15, "AudioClip": 103 }
+    },
+    {
+      "cycle": 2,
+      "transitions": [
+        { "step": "Day1", "ms": 7.440, "gc_heap_delta_bytes": 98304, "frame_gc_alloc_bytes": 52940 },
+        { "step": "Day2", "ms": 5.879, "gc_heap_delta_bytes": 98304, "frame_gc_alloc_bytes": 654921 },
+        { "step": "Day3", "ms": 11.459, "gc_heap_delta_bytes": 98304, "frame_gc_alloc_bytes": 655193 },
+        { "step": "Day4_Prelude", "ms": 5.458, "gc_heap_delta_bytes": 233472, "frame_gc_alloc_bytes": 733778 },
+        { "step": "Menu", "ms": 15.596, "gc_heap_delta_bytes": 229376, "frame_gc_alloc_bytes": 643422 }
+      ],
+      "live_counts": { "Material": 261, "Texture2D": 268, "RenderTexture": 17, "AudioClip": 103 }
+    },
+    {
+      "cycle": 3,
+      "transitions": [
+        { "step": "Day1", "ms": 6.557, "gc_heap_delta_bytes": 237568, "frame_gc_alloc_bytes": 11892 },
+        { "step": "Day2", "ms": 4.111, "gc_heap_delta_bytes": 421888, "frame_gc_alloc_bytes": 643531 },
+        { "step": "Day3", "ms": 5.255, "gc_heap_delta_bytes": 581632, "frame_gc_alloc_bytes": 657283 },
+        { "step": "Day4_Prelude", "ms": 4.419, "gc_heap_delta_bytes": 581632, "frame_gc_alloc_bytes": 644219 },
+        { "step": "Menu", "ms": 12.934, "gc_heap_delta_bytes": 565248, "frame_gc_alloc_bytes": 640467 }
+      ],
+      "live_counts": { "Material": 261, "Texture2D": 268, "RenderTexture": 17, "AudioClip": 103 }
+    }
+  ],
+  "mean_transition_ms": 11.745
+}

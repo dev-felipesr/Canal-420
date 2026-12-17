@@ -12,6 +12,13 @@ namespace Canal420.Interaction
         public static event Action<string> OnTaskCompleted;
         public static event Action<string> OnLockedRequirementAttempted;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            OnTaskCompleted = null;
+            OnLockedRequirementAttempted = null;
+        }
+
         [Header("Identificação e Fluxo")]
         [SerializeField] private string taskId = "";
         [SerializeField] private bool isLinearObjective = false;
@@ -76,6 +83,17 @@ namespace Canal420.Interaction
         private int consumedUseCount = 0;
         private bool interactionEnabled = true;
         private bool blockedByClosedContainer = false;
+        private string cachedNormalizedTaskId;
+        private string cachedTaskIdSource;
+        private string cachedRereadPrompt;
+        private string cachedRereadPromptSource;
+
+        internal string InteractionPromptRef => interactionPrompt;
+        internal string ThoughtSubtitleRef => thoughtSubtitle;
+        internal FoleySoundId InteractSoundRef => interactSound;
+        internal string DocumentBodyRef => documentBody;
+        internal bool IsMultiUseConsumableRef => isMultiUseConsumable;
+        internal GameObject[] ConsumableStepVisualsRef => consumableStepVisuals;
 
         private float alertCycleTimer = 0f;
         private bool alertCycleBeepPlayed = false;
@@ -103,9 +121,32 @@ namespace Canal420.Interaction
         {
             get
             {
-                string raw = string.IsNullOrWhiteSpace(taskId) ? gameObject.name : taskId;
-                return raw.Trim().ToLowerInvariant();
+                if (cachedNormalizedTaskId == null || !string.Equals(cachedTaskIdSource, taskId, System.StringComparison.Ordinal))
+                {
+                    RefreshCachedStrings();
+                }
+                return cachedNormalizedTaskId;
             }
+        }
+
+        private void Awake()
+        {
+            RefreshCachedStrings();
+        }
+
+        private void OnValidate()
+        {
+            RefreshCachedStrings();
+        }
+
+        private void RefreshCachedStrings()
+        {
+            string raw = string.IsNullOrWhiteSpace(taskId) ? gameObject.name : taskId;
+            cachedTaskIdSource = taskId;
+            cachedNormalizedTaskId = raw.Trim().ToLowerInvariant();
+
+            cachedRereadPromptSource = interactionPrompt;
+            cachedRereadPrompt = hasReadableDocument ? $"Reler: {interactionPrompt}" : interactionPrompt;
         }
 
         private void OnDisable()
@@ -223,7 +264,14 @@ namespace Canal420.Interaction
 
             if (hasInteracted && !disableAfterFirstUse)
             {
-                return hasReadableDocument ? $"Reler: {interactionPrompt}" : interactionPrompt;
+                if (!hasReadableDocument)
+                    return interactionPrompt;
+
+                if (cachedRereadPrompt == null || !string.Equals(cachedRereadPromptSource, interactionPrompt, System.StringComparison.Ordinal))
+                {
+                    RefreshCachedStrings();
+                }
+                return cachedRereadPrompt;
             }
 
             return interactionPrompt;
@@ -411,6 +459,80 @@ namespace Canal420.Interaction
                 ? thoughtSubtitle
                 : repeatThoughtSubtitle;
 
+            if (hasReadableDocument && InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(documentBody))
+            {
+                bool wasAlreadyOpen = InteractionSystem.Instance.IsDocumentOpen;
+                InteractionSystem.Instance.ShowDocument(documentTitle, documentBody, () =>
+                {
+                    if (firstTime)
+                    {
+                        OnTaskCompleted?.Invoke(NormalizedTaskId);
+                    }
+
+                    if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(thoughtToShow))
+                    {
+                        if (firstTime && !string.IsNullOrWhiteSpace(suppressedTruthFlash))
+                        {
+                            InteractionSystem.Instance.ShowDissociationGlitchSubtitle(suppressedTruthFlash, thoughtToShow, subtitleDuration);
+                        }
+                        else
+                        {
+                            InteractionSystem.Instance.ShowSubtitle(thoughtToShow, subtitleDuration);
+                        }
+                    }
+                }, documentStyle);
+
+                if (wasAlreadyOpen || !InteractionSystem.Instance.IsDocumentOpen)
+                    return;
+
+                if (firstTime && interactSound != FoleySoundId.None && interactSound != FoleySoundId.PaperRustle && Canal420AudioManager.Instance != null)
+                {
+                    Canal420AudioManager.Instance.PlayFoley2D(interactSound, 0.78f);
+                }
+
+                if (firstTime)
+                {
+                    hasInteracted = true;
+
+                    if (!string.IsNullOrWhiteSpace(grantsItemId))
+                    {
+                        InventoryState.AddItem(grantsItemId);
+                    }
+
+                    if (visualToHideOnPickup != null)
+                    {
+                        visualToHideOnPickup.SetActive(false);
+                    }
+
+                    if (visualToRevealWhenUnlocked != null)
+                    {
+                        visualToRevealWhenUnlocked.SetActive(true);
+                    }
+
+                    onFirstInteract?.Invoke();
+
+                    if (disableAfterFirstUse)
+                    {
+                        interactionEnabled = false;
+                    }
+
+                    RefreshColliderEnabledState();
+                }
+
+                onAnyInteract?.Invoke();
+
+                if (linkedFaucet != null)
+                {
+                    linkedFaucet.TriggerRunWater();
+                }
+                else if (NormalizedTaskId == "lavar_rosto")
+                {
+                    linkedFaucet = FindAnyObjectByType<FaucetWaterController>();
+                    if (linkedFaucet != null) linkedFaucet.TriggerRunWater();
+                }
+                return;
+            }
+
             if (!hasReadableDocument && Canal420AudioManager.Instance != null && interactSound != FoleySoundId.None)
             {
                 Canal420AudioManager.Instance.PlayFoley2D(interactSound, 0.85f);
@@ -458,29 +580,7 @@ namespace Canal420.Interaction
                 if (linkedFaucet != null) linkedFaucet.TriggerRunWater();
             }
 
-            if (hasReadableDocument && InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(documentBody))
-            {
-                if (firstTime && interactSound != FoleySoundId.None && interactSound != FoleySoundId.PaperRustle && Canal420AudioManager.Instance != null)
-                {
-                    Canal420AudioManager.Instance.PlayFoley2D(interactSound, 0.78f);
-                }
-
-                InteractionSystem.Instance.ShowDocument(documentTitle, documentBody, () =>
-                {
-                    if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(thoughtToShow))
-                    {
-                        if (firstTime && !string.IsNullOrWhiteSpace(suppressedTruthFlash))
-                        {
-                            InteractionSystem.Instance.ShowDissociationGlitchSubtitle(suppressedTruthFlash, thoughtToShow, subtitleDuration);
-                        }
-                        else
-                        {
-                            InteractionSystem.Instance.ShowSubtitle(thoughtToShow, subtitleDuration);
-                        }
-                    }
-                }, documentStyle);
-            }
-            else if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(thoughtToShow))
+            if (InteractionSystem.Instance != null && !string.IsNullOrWhiteSpace(thoughtToShow))
             {
                 if (firstTime && !string.IsNullOrWhiteSpace(suppressedTruthFlash))
                 {
@@ -681,6 +781,7 @@ namespace Canal420.Interaction
             requiredItemId = "";
             disableAfterFirstUse = false;
             isMultiUseConsumable = false;
+            RefreshCachedStrings();
         }
 
         public void ConfigurePickup(
@@ -706,6 +807,7 @@ namespace Canal420.Interaction
             requiredItemId = "";
             disableAfterFirstUse = true;
             isMultiUseConsumable = false;
+            RefreshCachedStrings();
         }
 
         public void ConfigureItemReceiver(
@@ -740,6 +842,7 @@ namespace Canal420.Interaction
             grantsItemId = "";
             disableAfterFirstUse = false;
             isMultiUseConsumable = false;
+            RefreshCachedStrings();
         }
 
         public void ConfigureDocument(
@@ -775,6 +878,7 @@ namespace Canal420.Interaction
             grantsItemId = "";
             disableAfterFirstUse = false;
             isMultiUseConsumable = false;
+            RefreshCachedStrings();
         }
 
         public void ConfigureMultiUseConsumable(
@@ -801,6 +905,7 @@ namespace Canal420.Interaction
             requiredItemId = string.Empty;
             disableAfterFirstUse = false;
             consumedUseCount = 0;
+            RefreshCachedStrings();
         }
     }
 }

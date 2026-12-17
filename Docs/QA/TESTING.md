@@ -16,17 +16,17 @@
 
 ## 1. Test Infrastructure Overview & Critical Warnings
 
-Canal 420 currently contains **33 automated tests** (`1,188` assertions across `4,990` LOC) and **3 static scene validators** (`2,297` LOC), all compiled inside `Assembly-CSharp-Editor` (`0` `.asmdef` files):
+Canal 420 currently contains **72 automated tests** (`33` baseline tests + `39` Stage 2 tests across 6 EditMode domain fixtures + `Canal420PlayModeTests.cs`) and **3 static scene validators** (`2,625` LOC), compiled across **4 `.asmdef` assemblies** (`Canal420.Runtime`, `Canal420.Editor`, `Canal420.Tests.EditMode`, `Canal420.Tests.PlayMode`, `B2-03`):
 
 | File | Entries | LOC | Asserts | `BindingFlags.NonPublic` | Runner Platform | Key Caveat |
 |---|---:|---:|---:|---:|---|---|
-| `Assets/Scripts/Editor/Canal420LightingTests.cs` | `26` `[Test]` | `4,217` | `997` | `109` | `-testPlatform EditMode` | Has undocumented `[InitializeOnLoad]` auto-runner (`QA-007`); Test #23 fails in cold batchmode (`QA-003`); Test #25 writes host `PlayerPrefs` (`QA-004`). |
-| `Assets/Scripts/Editor/Canal420PlayModeTests.cs` | `7` `[UnityTest]` | `773` | `191` | `15` | **`-testPlatform EditMode`** *(NOT PlayMode!)* | Lives in Editor assembly (`QA-006`); `-testPlatform PlayMode` discovers **`0` tests**! Always writes host `PlayerPrefs` in `[UnityTearDown]` (`QA-004`); heavy state-injection bypasses (`QA-002`). |
-| `Assets/Scripts/Editor/Canal420SceneValidator.cs` | `3` static methods | `2,297` | N/A | `1` | `-executeMethod` / MenuItem | `ValidateOpenScene` & `AuditSceneGeometry` are pure read-only `void` (exit `0` even on errors!); use `ValidateAllBatch` for CI exit gating (`QA-009`). |
+| `Assets/Tests/EditMode/{Lighting,Geometry,Shader,Audio,UIModal,Narrative}*.cs` + `Canal420TestHelpers.cs` + `Canal420LightingTests.cs` | `26` `[Test]` + `27` Stage 2 tests | `~7,525` | `1,685+` | `7` *(invariant scans only)* | `-testPlatform EditMode` | Split from monolithic `Canal420LightingTests.cs` into 6 domain fixtures + thin runner (`B2-03`); `[InitializeOnLoad]` gated behind `Canal420_EnableAutoTests` (`B0-01`); `M1` cold-CI resolved (`B0-02`); isolated via `PreferenceStore`/`InMemoryPreferencesBackend` (`B0-03`) & `SaveStorageService.OverrideSaveRootForTests` (`B2-04`); includes `B0_04`..`B4_03` Stage 2 tests (`B4_03_*` audits all `30` clip bindings across the 5 scene `Animator`s for `0` unbound curves and verifies `replacementPrefab` graduation slot survival + `DayManager` ref remap across `2×` full rebuilds). |
+| `Assets/Tests/PlayMode/Canal420PlayModeTests.cs` | `19` `[UnityTest]` | `~2,115` | `406+` | `1` *(`SubsystemRegistration` scan)* | **`-testPlatform PlayMode`** | Migrated to `Canal420.Tests.PlayMode.asmdef` using `SceneManager.LoadSceneAsync` (`B2-03` resolved `QA-006`; `0` `EnterPlayMode`/`EditorSceneManager`); isolated via `PreferenceStore` + `SaveStorageService.OverrideSaveRootForTests`; requires Metal GPU (not `-nographics`). Includes `P8`..`P19` (`P19` verifies `0` `Canal420AnchorId`, `0` `PropSelectionRoot`, `0` `PropSelectionOptOut`, and intact `Lote_*` room batches in PlayMode). |
+| `Assets/Scripts/Editor/Canal420SceneValidator.cs` | `3` static methods | `2,625` | N/A | `1` | `-executeMethod` / MenuItem | `ValidateOpenScene` & `AuditSceneGeometry` are pure read-only `void` (exit `0` even on errors!); use `ValidateAllBatch` for CI exit gating (`QA-009`). |
 
-> **CRITICAL SAFETY WARNINGS (Current `v53` Baseline):**
-> 1. **OS `PlayerPrefs` Pollution (`QA-004`):** Running `M3VerbsInventoryModalsSettingsAndMainMenuInvariants` or any of the 7 `Canal420PlayModeTests` writes directly to host OS `~/Library/Preferences/unity.KENOMA.Canal 420.plist` (macOS) or `HKCU\Software\KENOMA\Canal 420` (Windows). Snapshot and restore the `.plist`/Registry key until Block `B0-03` lands!
-> 2. **Silent `[InitializeOnLoad]` Hooks (`GRAYBOX-001`, `QA-007`):** Exiting Play Mode or reloading scripts fires `Canal420GreyboxBuilder.TryAutoBuildOnceOnLoad()` (which can silently overwrite `SampleScene.unity`) and `Canal420LightingTests.TryRunDeferredEditorCheck()` (which runs all 26 EditMode tests once per Editor session). Always back up unsaved scene edits outside `Assets/` until Block `B0-01` lands.
+> **CRITICAL SAFETY WARNINGS (Updated Post-`B0-03`):**
+> 1. **OS `PlayerPrefs` Isolation (`QA-004` — Resolved in `B0-03`):** All runtime & test preference calls now route through `Canal420.Core.PreferenceStore` (`IPreferencesBackend`). EditMode (`31/31` incl. `M3`) leaves host `.plist` 100% byte-identical; `Canal420PlayModeTests` (`7/7`) isolates all `Canal420_*` keys across `EnterPlayMode` Domain Reload via `SessionState` + `SubsystemRegistration`, though on macOS `EnterPlayMode` still updates engine-internal `PT_Run` (`com.unity.test-framework.performance`) and `unity.player_session_count` via `cfprefsd` (`getpwuid`).
+> 2. **Silent `[InitializeOnLoad]` Hooks (`GRAYBOX-001`, `QA-007` — Disarmed in `B0-01`):** Gated behind `!Application.isBatchMode && EditorPrefs.GetBool("Canal420_EnableAutoRebuild" / "Canal420_EnableAutoTests", false)` (default `false`); `MenuBuildResidence()` / `BuildAndFixCompleteResidence()` enforce 5 guards + durable backups outside `Assets/`/`Temp/`/`/tmp/`.
 > 3. **Serialized `dotnet build` Only:** Never run concurrent `dotnet build` commands — both `.csproj` files share `Temp/bin/Debug/`. Always serialize via `${TMPDIR:-/tmp}/canal420_build.lock`.
 
 ---
@@ -68,7 +68,7 @@ dotnet build "Assembly-CSharp-Editor.csproj" --no-incremental -v minimal
 > **Status: `EXECUTED & VERIFIED` (`B0-02`, 2026-12-16).** Derived from `runs[1].per_test_results` in [EDITMODE_ISOLATED_RUN_RESULTS.json](../Audit/Evidence/EDITMODE_ISOLATED_RUN_RESULTS.json) and statically cross-checked against `Assets/Scripts/Editor/Canal420LightingTests.cs`: **explicitly excludes `M3VerbsInventoryModalsSettingsAndMainMenuInvariants`** (still gated until `B0-03` isolates host `PlayerPrefs`). Verified **`25/25` PASS** in both `-nographics` (static HLSL `UnityPerMaterial` CBUFFER audit) and Metal GPU (offscreen `cam.Render()` warmup + `ShaderUtil.GetSRPBatcherCompatibilityCode == 0`), plus `8/8` `[Category("ReadOnly")]` and `4/4` `B0_01_*`/`B0_02_*` tests. Use this explicit filter until `B0-03` unlocks full `26/26` + `7/7`.
 
 ```bash
-# [RECONSTRUCTED — UNRUN] Explicit 25-test non-PlayerPrefs EditMode selection (excludes M3 and all PlayMode tests)
+# [EXECUTED & VERIFIED — B0-02] Explicit 25-test non-PlayerPrefs EditMode selection (excludes M3 and all PlayMode tests)
 SAFE_25_FILTER="\
 Canal420.EditorTools.Canal420LightingTests.AllDaysPreserveIndoorRulesAndBlackoutProgression;\
 Canal420.EditorTools.Canal420LightingTests.AllMotivatedLightsCastContainedShadowsAndLowSaturation;\
@@ -103,18 +103,18 @@ Canal420.EditorTools.Canal420LightingTests.ZeroExternalLightAndZeroSkyboxInScene
   -testResults /tmp/c420_editmode_safe25.xml -logFile /tmp/c420_editmode_safe25.log
 ```
 
-### 2.1.C. Blocked & Proposed Commands (DO NOT RUN Until Prerequisites Land)
+### 2.1.C. Unlocked (`B0-03` .. `B2-03`) Commands
 
-- **`[BLOCKED UNTIL B0-03]` Unfiltered EditMode Suite (`26` tests, incl. `M3VerbsInventoryModalsSettingsAndMainMenuInvariants`):**
-  - `-runTests -testPlatform EditMode -testFilter Canal420.EditorTools.Canal420LightingTests` — **PROHIBITED** until `B0-03` empirically proves `IPreferencesBackend` isolation (zero writes to host `~/Library/Preferences/unity.KENOMA.Canal 420.plist` / Registry) AND `B0-02` resolves `M1VisualShaders` cold-CI (`QA-003`).
-- **`[BLOCKED UNTIL B0-03]` PlayMode Suite (`7` `[UnityTest]` in Editor assembly):**
-  - `-runTests -testPlatform EditMode -testFilter Canal420.EditorTools.Canal420PlayModeTests` — **PROHIBITED** until `B0-03` proves host `PlayerPrefs` isolation (currently writes `Canal420_MasterVolume` unconditionally in `[UnityTearDown]` and leaks `Canal420_FOV` outside `try/finally` in `P1`).
-- **`[BLOCKED DURING B0-01 & UNTIL B0-02 + B0-03]` `Canal420LightingTests.RunBatchBuildAndAudit()`:**
-  - Chains into `MenuBuildResidence()` + `RunAllSuiteBatch()` (`M1` cold-CI failure + `M3` host `PlayerPrefs` write).
-- **`[PROPOSED — POST B2-03 ONLY]` Native `.asmdef` Builds & `-testPlatform PlayMode`:**
-  - `dotnet build "Canal420.Runtime.csproj" && dotnet build "Canal420.Editor.csproj"` and `-runTests -testPlatform PlayMode` become valid **only after `B2-03`** creates the 4-assembly layout and relocates `Canal420PlayModeTests`.
+- **`[UNLOCKED & VERIFIED IN B2-03]` Unfiltered EditMode Suite (`43` tests across 6 domain fixtures under `Canal420.Tests.EditMode`):**
+  - `-runTests -testPlatform EditMode` — Verified **`43/43` PASS** in both `-nographics` and Metal GPU with host `~/Library/Preferences/unity.KENOMA.Canal 420.plist` SHA-256 **100% byte-identical**.
+- **`[UNLOCKED & VERIFIED IN B2-03]` Native PlayMode Suite (`10` `[UnityTest]` in `Canal420.Tests.PlayMode`, Metal GPU):**
+  - `-runTests -testPlatform PlayMode` — Verified **`10/10` PASS** (`0` `Canal420_*` preference keys altered; requires Metal GPU, not `-nographics`, because PlayMode `TickRealtimeProbes` renders `RenderTexture`s).
+- **`[CAUTION — CAT C]` `Canal420LightingTests.RunBatchBuildAndAudit()`:**
+  - Invokes `MenuBuildResidence()` (gated by 5 pre-rebuild guards + durable backup as of `B0-01`) + `RunAllSuiteBatch()`.
+- **`[ACTIVE AS OF B2-03]` Native `.asmdef` Builds (`0E/0W`):**
+  - `dotnet build "Canal420.Runtime.csproj" && dotnet build "Canal420.Editor.csproj" && dotnet build "Canal420.Tests.EditMode.csproj" && dotnet build "Canal420.Tests.PlayMode.csproj"` (serialized via `${TMPDIR:-/tmp}/canal420_build.lock`).
 
-> **Note on Clean Clones:** `Assembly-CSharp.csproj` and `Assembly-CSharp-Editor.csproj` are gitignored (`*.csproj`). On a fresh clone, Unity Editor must generate project files once before `dotnet build` can run.
+> **Note on Clean Clones:** `*.csproj` files are gitignored. On a fresh clone, Unity Editor must generate project files once before `dotnet build` can run.
 
 ### 2.1.D. Progressive Per-Block Test Gates (Never Apply `33/33` Prematurely)
 
@@ -184,19 +184,31 @@ All runs executed strictly inside a scratch disposable copy outside the producti
 | 22 | `P1PauseProjectorDoorAndAudioMixInvariants` | B1 | PASS (`3.5ms`) | `133 / 30` | Clean multi-invariant test with 2 temp GOs |
 | 23 | `M1VisualShadersCookiesWindowsAndParticlesInvariants` | B1 | **Stage 1 FAIL -> `B0-02` PASS (`-nographics` & Metal)** | `123+ / 34+` | **`QA-003` Resolved in `B0-02`:** `-nographics` static HLSL `UnityPerMaterial` audit (not GPU proof) + warmed Metal GPU `GetSRPBatcherCompatibilityCode == 0` |
 | 24 | `M2AudioBusesLimiterRainDesyncSpectrumAndSilenceInvariants` | B1 | PASS (`42.7ms`) | `280 / 69` | Strong Goertzel spectral & rolloff audit |
-| 25 | `M3VerbsInventoryModalsSettingsAndMainMenuInvariants` | **B2** | **SKIPPED (`PlayerPrefs`)** | `195 / 52` | Writes OS `Canal420_SavedDay` + `PlayerPrefs.Save()` (`QA-004`) |
+| 25 | `M3VerbsInventoryModalsSettingsAndMainMenuInvariants` | B1 *(Isolated `B0-03`)* | **Stage 1 SKIPPED -> `B0-03` PASS** | `195 / 52` | Isolated via `PreferenceStore` + `InMemoryPreferencesBackend` (`B0-03`; 0 OS writes) |
 | 26 | `M4NarrativeCohesionDay3VertigoEnvironmentalLoreAndClocksInvariants` | B1 | PASS (`8.1ms`) | `214 / 55` | `17` private `.Invoke` calls on `DayManager` |
 
-### 4.3. `Canal420PlayModeTests.cs` (7 `[UnityTest]` Methods — All Cat B2, Skipped in Stage 1 for `PlayerPrefs` Isolation)
+### 4.3. `Canal420PlayModeTests.cs` (19 `[UnityTest]` Methods — Native `-testPlatform PlayMode`, `PreferenceStore` & `SaveStorageService` Isolated)
 | # | Test Method | LOC / Asserts | State Injections & Real-Gameplay Blind Spots |
 |---|---|---:|---|
-| P1 | `PlayMode_MainMenuLiveShowcaseInputIsolationAndSettingsRoundTrip` | `123 / 45` | **Unguarded `Canal420_FOV=74` leak outside `try/finally` (`QA-004`).** Never clicks buttons or sends real input; skips logo splash. |
-| P2 | `PlayMode_AudioRainDesyncOcclusionSilenceAndPausedVolumeUpdates` | `79 / 20` | Unconditionally writes `Canal420_MasterVolume` in TearDown; never tests door-open/close occlusion delta or 7-room reverb (`AUDIO-008`). |
+| P1 | `PlayMode_MainMenuLiveShowcaseInputIsolationAndSettingsRoundTrip` | `123 / 45` | `Canal420_FOV=74` wrapped in `try/finally` via `InMemoryPreferencesBackend` (`B0-03`); never clicks buttons or sends real input; skips logo splash. |
+| P2 | `PlayMode_AudioRainDesyncOcclusionSilenceAndPausedVolumeUpdates` | `79 / 20` | Unconditional `PlayerPrefs.SetFloat` TearDown removed (`B0-03`); never tests door-open/close occlusion delta or 7-room reverb (`AUDIO-008`). |
 | P3 | `PlayMode_Day1ToDay4ProgressionContainersVertigoAndEndScreen` | `121 / 40` | **Severe bypass (`QA-002`):** calls private `ApplyDaySetupImmediate`, injects inventory items, skips 100% of Day 1/2/4 gameplay & 95% of Day 3. |
 | P4 | `PlayMode_Day2DoorBeforeTapeAndLatePrescription` | `41 / 8` | Calls `.Interact()` directly without moving/raycasting; stops as soon as `tv.IsDay2NewsActive == true` (never tests sofa/news/`[E]`/transition). |
 | P5 | `PlayMode_Day3CluesReplayAndProbeRefresh` | `55 / 13` | `0` `.Interact()` calls; invokes private `HandleTaskCompleted` and sets `WatcherHallucination.hasTriggered` via reflection. |
 | P6 | `PlayMode_Day3PortraitBeforePowerSafeAndRoomModal` | `74 / 21` | Strongest interaction test (10 `.Interact()`), but bypasses container lids via `SetContainerAccessBlocked(false)`, teleports, stops before climax attack. |
 | P7 | `PlayMode_ModalConcurrencyAndReturnToMainMenuCleanup` | `133 / 39` | Only tests from Day 1; skips keyboard shortcut tests, pause during TV/Safe/Day 4, and `Continue` after returning to Menu. |
+| P8 | `PlayMode_B1_04_GameplayPauseMenuResetCassetteAndAudioParity` | `140+ / 20+` | Verifies `QA-SYS-01..05` & `GAMEPLAY-005`: Bathroom Beat D suppression, Day 2 News + Day 4 pause/resume synchronization, menu return door/look reset, Day 2 cassette beckon deferral + doc close tick, `HallucinationTrigger` `OnDisable` camera restore, and runtime audio parity (`B1-04`). |
+| P9 | `PlayMode_B1_05_AntiEntrapmentVhsReachabilityAndAudioOcclusionParity` | `200+ / 30+` | Verifies `TEST-PHYS-01` (door/oven/drawer anti-entrapment via `IsOverlappingPlayerCapsule`), `TEST-PHYS-02` (`VHS_AnivMeninas94_Interagir` standing & crouching reachability via `PerformSmartInteractionSearch`), and `TEST-AUD-01` (`ComputeOcclusionWeight` closed/ajar/open + 81-pair 9-room parity `±0.0001f` with `AcousticOccluder` mask) (`B1-05`). |
+| P10 | `PlayMode_B2_02_AllSevenInventoryPreviewsAndDomainReloadDisabledThreeCycleReset` | `120+ / 20+` | Verifies all 7 `[I]` 3D item previews instantiate non-batched renderers without `Resources.FindObjectsOfTypeAll` and simulates `QA-SYS-06` (3 consecutive `SubsystemRegistration` + `SceneManager.LoadSceneAsync` cycles with Domain Reload OFF, 0 duplicate `DayManager`/`PlayerController`) (`B2-02`). |
+| P11 | `PlayMode_B2_04_ContinueHydratesJournalAndFlagsAcrossSceneReload` | `85+ / 15+` | Verifies `QA-SYS-04`: Day 1->2 journal doc/clue + flag discovery persists via isolated `SaveStorageService`, `Continue` hydrates `[J]` Journal + flags after `SceneManager.LoadSceneAsync("SampleScene")`, and `Novo jogo` cleanly resets save slot, flags & journal (`B2-04`). |
+| P12 | `PlayMode_B2_05_AccessibilityReducedFlashingBusSlidersHoldToggleRebindAndLanguage` | `200+ / 40+` | Uses `InputTestFixture` (`AllDeviceInputAlwaysGoesToGameView`) to verify `InputFacade` rebinding (`F -> G` flashlight toggle), `Esc` cancel rebind keeping `GameSettingsUI.IsOpen`, Hold/Toggle Crouch/Sprint/Zoom, `Reduced Flashing` ON (`HorrorScreenOverlay` `<= 0.14f`, `ProceduralCRTFeed` `DeadGlassResidualPulse`, `InteriorLightingController` Day 3 corridor sputter `>= 0.72f`, `FlashlightController` anomaly `>= 0.72f`), `1.35x` subtitles, 4 `AudioBus` sliders, and live `pt-BR <-> en-US` rendered `Text` switching across all 4 settings tabs & `MainMenuUI` (`B2-05`). |
+| P13 | `PlayMode_B3_01_ZeroShadowAtlasDowngradesAndGpuPassOptimizations` | `145+ / 24+` | Verifies `0` URP shadow-atlas downgrade warnings across Day 1..3 + all 4 quality tiers (`Baixo..Ultra`) + flashlight ON, lazy `[I]` `640×640` `antiAliasing=1` RT creation on `OpenInspector`, `MirrorHauntController` & `[I]` `NoSSAO` (`SetRenderer(1)`) + `renderShadows=false`, stationary armed-only mirror 20 Hz throttle, and `AtmosphericParticlesController` closed-room & `>10m` cone culling (`B3-01`). |
+| P14 | `PlayMode_B3_02_MemoryCookiePortalAndDepthPrimingInvariants` | `63 / 10+` | Verifies `farClipPlane=28m`, `_CanalPortalCount=3`, `shadowDistance` (`12/14/16/18m`), and project runtime `Texture2D` footprint `<= 35 MB` (`B3-02`). |
+| P15 | `PlayMode_B3_04_ProfCpu01_IdleHoverZeroCanvasRebuilds` | `82 / 8` | Verifies `PROF-CPU-01`: `0` `Canvas.BuildBatch` rebuilds and clean `CanvasUpdateRegistry` across 120 idle gaze frames and 120 steady hover frames (`B3-04`). |
+| P16 | `PlayMode_B3_04_ProfCpu03_CrtAndProbeCullingAndReentry` | `54 / 6` | Verifies `PROF-CPU-03`: `0` `ProceduralCRTFeed` renders and `0` `Probe_Sala` `RenderProbe()` calls while occluded in closed `Banheiro`, plus immediate refresh within `<= 2` frames upon Living Room re-entry (`B3-04`). |
+| P17 | `PlayMode_B3_04_ProfCpu04_Day3PeakCorridorMirrorFlashlight` | `46 / 4` | Verifies `PROF-CPU-04`: Day 3 corridor + `energia_corredor_ativa` + flashlight ON + bathroom mirror reflection run with `0` console error/exception logs (`B3-04`). |
+| P18 | `PlayMode_B3_05_TestAud01_PoolsReverbDoorOcclusionAndDoppler` | `101 / 20+` | Verifies `TEST-AUD-01` (`Corredor_Oeste -> Banheiro` closed/ajar/open door occlusion + all 7 `CurrentRoomAcousticId` rooms), `AUDIO-002` (`0` converged reverb/LPF writes & stopped silent `dreadProximitySource`), `AUDIO-004` (`RefreshLiveBusVolumesImmediate()` on `foley2DPool`/`foley3DPool`), and `AUDIO-005` (`tvSpatialSource.dopplerLevel == 0f`) (`B3-05`). |
+| P19 | `PlayMode_B4_01_ZeroAnchorIdsInPlayMode` | `26 / 4` | Verifies `PrepareGameGeometry` strips all `Canal420AnchorId` and `PropSelectionRoot` markers before PlayMode while preserving `Lote_*` room batches (`>= 125`) (`B4-01`). |
 
 ---
 
@@ -204,16 +216,16 @@ All runs executed strictly inside a scratch disposable copy outside the producti
 
 | Finding | Priority | Defect Summary | Stage 2 Block | Concrete Fix / Test Addition |
 |---|---|---|---|---|
-| `QA-001` | **P1** | `125` `BindingFlags.NonPublic` reflection couplings | `B2-03` | Replace with narrow `internal` test seams via `InternalsVisibleTo("Canal420.Tests.EditMode")` |
+| `QA-001` | **P1** | `149` `BindingFlags.NonPublic` reflection couplings | `B2-03` *(Resolved)* | Replaced with narrow `internal` test seams via `AssemblyInfo.cs` & `EditorAssemblyInfo.cs` (`149 -> 9`, `-94.0%`; only invariant scans remain) |
 | `QA-002` | **P1** | PlayMode state-injection bypasses (`0/27` genuine gameplay) | `B6-01` | Add 4 genuine PlayMode walkthrough fixtures (1 per Day) using `InputTestFixture` + real raycasts |
 | `QA-003` | **P1** | Cold-batchmode deterministic failure in `M1VisualShaders` | `B0-02` *(Resolved)* | Static HLSL CBUFFER audit in `-nographics` + mandatory warmed GPU `GetSRPBatcherCompatibilityCode == 0` check + negative control (`25/25` PASS) |
-| `QA-004` | **P1** | Host OS `PlayerPrefs` pollution + unguarded `Canal420_FOV` leak | `B0-03` | Inject in-memory `IPreferencesBackend` + `try/finally` on all test restorations |
+| `QA-004` | **P1** | Host OS `PlayerPrefs` pollution + unguarded `Canal420_FOV` leak | `B0-03` *(Resolved)* | Routed all 9 scripts through `PreferenceStore` (`IPreferencesBackend` + `InMemoryPreferencesBackend` surviving `EnterPlayMode` via `SessionState` + `SubsystemRegistration`) + `try/finally` (`31/31` EditMode + `7/7` PlayMode PASS, `0` `Canal420_*` host key diffs) |
 | `QA-005` | **P1** | Rebuild wipes manual edits, duplicates reparented props, leaks `PropSelectionRoot` | `B0-01` *(Leak fixed)*, `B4-01`, `B4-02` | Strip `PropSelectionRoot` across all roots (`B0-01` done) + add automated persistence & zero-duplication test (`B4-01`/`B4-02`) |
-| `QA-006` | **P2** | `Canal420PlayModeTests` in Editor assembly (`0` `-testPlatform PlayMode` tests) | `B2-03` | Move into `Canal420.Tests.PlayMode.asmdef` using `SceneManager.LoadScene` |
+| `QA-006` | **P2** | `Canal420PlayModeTests` in Editor assembly (`0` `-testPlatform PlayMode` tests) | `B2-03` *(Resolved)* | Moved to `Assets/Tests/PlayMode/` (`Canal420.Tests.PlayMode.asmdef`) via `AssetDatabase.MoveAsset`, migrated to `SceneManager.LoadSceneAsync`, `10/10` PASS under `-testPlatform PlayMode` |
 | `QA-007` | **P2** | Undocumented `[InitializeOnLoad]` auto-test runner mutating live Editor state | `B0-01` *(Resolved)* | Gate behind off-by-default `EditorPrefs` opt-in (`Canal420_EnableAutoTests`) |
-| `QA-008` | **P2** | Monolithic mega-tests (`584` LOC) & redundant double validator run in `RunAllSuiteBatch` | `B0-02` *(Partial)*, `B2-03` | Removed duplicate validator call in `RunAllSuiteBatch` & added `[Category("ReadOnly")]` (`B0-02` done); split mega-tests into domain fixtures (`B2-03`) |
+| `QA-008` | **P2** | Monolithic mega-tests (`584` LOC) & redundant double validator run in `RunAllSuiteBatch` | `B0-02` + `B2-03` *(Resolved)* | Removed duplicate validator call in `RunAllSuiteBatch` & added `[Category("ReadOnly")]` (`B0-02`); split `Canal420LightingTests` (`6,194` LOC) into 6 cohesive domain fixtures (`B2-03`) |
 | `QA-009` | **P2** | Brittle hardcoded float/coord assertions & `void` non-failing menu runners | `B0-02` *(Partial)*, `B2-03` | `RunAllSuiteBatch` runs `ValidateAllBatch` once & throws (`B0-02`); use range/invariant contracts (`B2-03`) |
-| `QA-010` | **P2** | No PlayMode performance/memory/shadow-atlas regression gate (`23`-map overflow) | `B3-01`, `B6-01` | Add `Unity.PerformanceTesting` suite across `VIS-01..12` + `LogAssert.NoUnexpectedReceived` |
+| `QA-010` | **P2** | No PlayMode performance/memory/shadow-atlas regression gate (`23`-map overflow) | `B3-01` *(Shadow-atlas gate done)*, `B6-01` | `PlayMode_B3_01` enforces `0` URP shadow-atlas downgrades across Day 1..3 + `Baixo..Ultra` (`Stage2_Post_B3_01.json`); full `Unity.PerformanceTesting` `PROF-CPU-01..04` gate completes in `B3-04`/`B6-01` |
 
 ---
 

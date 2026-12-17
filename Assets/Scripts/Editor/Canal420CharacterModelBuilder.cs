@@ -5,16 +5,17 @@ using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
 using UnityEngine.Rendering;
+using Canal420.Core;
 using Canal420.Events;
 
 namespace Canal420.EditorTools
 {
     public static partial class Canal420GreyboxBuilder
     {
-        private const string CharacterTexFolder = "Assets/Textures/Characters";
-        private const string CharacterModelsFolder = "Assets/Models/Characters";
-        private const string CharacterAnimsFolder = "Assets/Models/Characters/Animations";
-        private const string CharacterAnimatorControllerPath = "Assets/Models/Characters/AC_Canal420_Humanoid.controller";
+        private const string CharacterTexFolder = Canal420AssetPaths.CharacterTexturesFolder;
+        private const string CharacterModelsFolder = Canal420AssetPaths.CharacterModelsFolder;
+        private const string CharacterAnimsFolder = Canal420AssetPaths.CharacterAnimationsFolder;
+        private const string CharacterAnimatorControllerPath = Canal420AssetPaths.CharacterAnimatorControllerPath;
 
         private struct CharacterMaterials
         {
@@ -97,16 +98,8 @@ namespace Canal420.EditorTools
 
         private static void EnsureCharacterAssetFolders()
         {
-            if (!AssetDatabase.IsValidFolder("Assets/Textures"))
-                AssetDatabase.CreateFolder("Assets", "Textures");
-            if (!AssetDatabase.IsValidFolder(CharacterTexFolder))
-                AssetDatabase.CreateFolder("Assets/Textures", "Characters");
-            if (!AssetDatabase.IsValidFolder("Assets/Models"))
-                AssetDatabase.CreateFolder("Assets", "Models");
-            if (!AssetDatabase.IsValidFolder(CharacterModelsFolder))
-                AssetDatabase.CreateFolder("Assets/Models", "Characters");
-            if (!AssetDatabase.IsValidFolder(CharacterAnimsFolder))
-                AssetDatabase.CreateFolder(CharacterModelsFolder, "Animations");
+            Canal420AssetPaths.EnsureFolderExists(CharacterTexFolder);
+            Canal420AssetPaths.EnsureFolderExists(CharacterAnimsFolder);
         }
 
         private static int cachedCharacterMaterialsFrame = -1;
@@ -128,7 +121,7 @@ namespace Canal420.EditorTools
 
             EnsureCharacterAssetFolders();
 
-            Shader litShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/LowPolyDirtyLit.shader");
+            Shader litShader = AssetDatabase.LoadAssetAtPath<Shader>(Canal420AssetPaths.LowPolyDirtyLitShaderPath);
             if (litShader == null) litShader = Shader.Find("Universal Render Pipeline/Lit");
             if (litShader == null) litShader = Shader.Find("Standard");
             Shader texShader = Shader.Find("Universal Render Pipeline/Lit");
@@ -465,6 +458,8 @@ namespace Canal420.EditorTools
             AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(CharacterAnimatorControllerPath);
             if (MatchesHumanoidGraph(controller, new[] { clipIdle, clipLurk, clipRun, clipFrenzy, clipBrokenNeck, clipAttackLunge }))
             {
+                EnsureArchetypeOverrideController(controller, SilhouetteArchetype.SlumpedCian);
+                EnsureArchetypeOverrideController(controller, SilhouetteArchetype.ShadowDash);
                 lastControllerBuiltFrame = Time.frameCount;
                 return cachedBuiltController = controller;
             }
@@ -537,9 +532,56 @@ namespace Canal420.EditorTools
             AddAnyStateModeTransition(sm, stAttackLunge, (int)SpasmAnimMode.VisceralImpactSnap, 0.04f);
 
             EditorUtility.SetDirty(controller);
+            EnsureArchetypeOverrideController(controller, SilhouetteArchetype.SlumpedCian);
+            EnsureArchetypeOverrideController(controller, SilhouetteArchetype.ShadowDash);
             cachedBuiltController = controller;
             lastControllerBuiltFrame = Time.frameCount;
             return controller;
+        }
+
+        private static RuntimeAnimatorController EnsureArchetypeOverrideController(
+            AnimatorController baseController,
+            SilhouetteArchetype archetype)
+        {
+            if (archetype != SilhouetteArchetype.SlumpedCian && archetype != SilhouetteArchetype.ShadowDash)
+                return baseController;
+
+            bool isCian = archetype == SilhouetteArchetype.SlumpedCian;
+            string assetPath = isCian
+                ? Canal420AssetPaths.CharacterSlumpedCianOverrideControllerPath
+                : Canal420AssetPaths.CharacterShadowDashOverrideControllerPath;
+            string suffix = isCian ? "SlumpedCian" : "ShadowDash";
+            string bone16Path = isCian ? "Torso_Esguio/Gravata_Frouxa" : "Bone_Hips/Bone_Secondary";
+
+            AnimationClip baseLurk = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{CharacterAnimsFolder}/Anim_Char_LurkPeek.anim");
+            AnimationClip baseRun = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{CharacterAnimsFolder}/Anim_Char_RunRetreat.anim");
+            AnimationClip baseBrokenNeck = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{CharacterAnimsFolder}/Anim_Char_BrokenNeckStill.anim");
+            AnimationClip baseAttack = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{CharacterAnimsFolder}/Anim_Char_VisceralAttackLunge.anim");
+
+            AnimationClip ovLurk = CreateOrUpdateHumanoidClip($"Anim_Char_LurkPeek_{suffix}", true, 3.2f, (c, d) => BuildLurkPeekClipCurves(c, d, bone16Path));
+            AnimationClip ovRun = CreateOrUpdateHumanoidClip($"Anim_Char_RunRetreat_{suffix}", true, 0.44f, (c, d) => BuildRunRetreatClipCurves(c, d, bone16Path));
+            AnimationClip ovBrokenNeck = CreateOrUpdateHumanoidClip($"Anim_Char_BrokenNeckStill_{suffix}", true, 2.0f, (c, d) => BuildBrokenNeckStillClipCurves(c, d, bone16Path));
+            AnimationClip ovAttack = CreateOrUpdateHumanoidClip($"Anim_Char_VisceralAttackLunge_{suffix}", false, 0.22f, (c, d) => BuildVisceralAttackLungeClipCurves(c, d, bone16Path));
+
+            AnimatorOverrideController aoc = AssetDatabase.LoadAssetAtPath<AnimatorOverrideController>(assetPath);
+            if (aoc == null)
+            {
+                aoc = new AnimatorOverrideController(baseController);
+                AssetDatabase.CreateAsset(aoc, assetPath);
+            }
+            else if (aoc.runtimeAnimatorController != baseController)
+            {
+                aoc.runtimeAnimatorController = baseController;
+            }
+
+            var overrides = new List<KeyValuePair<AnimationClip, AnimationClip>>(4);
+            if (baseLurk != null) overrides.Add(new KeyValuePair<AnimationClip, AnimationClip>(baseLurk, ovLurk));
+            if (baseRun != null) overrides.Add(new KeyValuePair<AnimationClip, AnimationClip>(baseRun, ovRun));
+            if (baseBrokenNeck != null) overrides.Add(new KeyValuePair<AnimationClip, AnimationClip>(baseBrokenNeck, ovBrokenNeck));
+            if (baseAttack != null) overrides.Add(new KeyValuePair<AnimationClip, AnimationClip>(baseAttack, ovAttack));
+            aoc.ApplyOverrides(overrides);
+            EditorUtility.SetDirty(aoc);
+            return aoc;
         }
 
         private static void AddAnyStateModeTransition(AnimatorStateMachine sm, AnimatorState targetState, int modeValue, float duration)
@@ -647,6 +689,9 @@ namespace Canal420.EditorTools
         }
 
         private static void BuildLurkPeekClipCurves(AnimationClip clip, float d)
+            => BuildLurkPeekClipCurves(clip, d, "Cabeca_Silhueta/Cabelo_Caido_Esq");
+
+        private static void BuildLurkPeekClipCurves(AnimationClip clip, float d, string bone16Path)
         {
             float q1 = d * 0.25f, q2 = d * 0.50f, q3 = d * 0.75f;
             AddQuatTrack(clip, "Torso_Esguio",
@@ -665,11 +710,14 @@ namespace Canal420.EditorTools
             AddQuatTrack(clip, "Perna_Esq/Canela_Esq", (0f, Vector3.zero), (d, Vector3.zero));
             AddQuatTrack(clip, "Perna_Dir", (0f, Vector3.zero), (d, Vector3.zero));
             AddQuatTrack(clip, "Perna_Dir/Canela_Dir", (0f, Vector3.zero), (d, Vector3.zero));
-            AddQuatTrack(clip, "Cabeca_Silhueta/Cabelo_Caido_Esq", (0f, new Vector3(1f, 0f, -2f)), (q2, new Vector3(2.2f, 0f, -3.5f)), (d, new Vector3(1f, 0f, -2f)));
+            AddQuatTrack(clip, bone16Path, (0f, new Vector3(1f, 0f, -2f)), (q2, new Vector3(2.2f, 0f, -3.5f)), (d, new Vector3(1f, 0f, -2f)));
             AddScaleTrack(clip, "Cabeca_Silhueta/Boca_Escura", (0f, Vector3.one), (d, Vector3.one));
         }
 
         private static void BuildRunRetreatClipCurves(AnimationClip clip, float d)
+            => BuildRunRetreatClipCurves(clip, d, "Cabeca_Silhueta/Cabelo_Caido_Esq");
+
+        private static void BuildRunRetreatClipCurves(AnimationClip clip, float d, string bone16Path)
         {
             float q1 = d * 0.25f, q2 = d * 0.50f, q3 = d * 0.75f;
             // Genuine brisk running stride: hips/torso lean forward, knees bend backward (+X), thighs & arms counter-swing
@@ -707,7 +755,7 @@ namespace Canal420.EditorTools
             AddQuatTrack(clip, "Braco_Dir/Antebraco_Dir",
                 (0f, new Vector3(-68f, 0f, 0f)), (q2, new Vector3(-36f, 0f, 0f)), (d, new Vector3(-68f, 0f, 0f)));
 
-            AddQuatTrack(clip, "Cabeca_Silhueta/Cabelo_Caido_Esq", (0f, new Vector3(-12f, 0f, 4f)), (q2, new Vector3(-16f, 0f, -4f)), (d, new Vector3(-12f, 0f, 4f)));
+            AddQuatTrack(clip, bone16Path, (0f, new Vector3(-12f, 0f, 4f)), (q2, new Vector3(-16f, 0f, -4f)), (d, new Vector3(-12f, 0f, 4f)));
             AddScaleTrack(clip, "Cabeca_Silhueta/Boca_Escura", (0f, Vector3.one), (d, Vector3.one));
         }
 
@@ -731,6 +779,9 @@ namespace Canal420.EditorTools
         }
 
         private static void BuildBrokenNeckStillClipCurves(AnimationClip clip, float d)
+            => BuildBrokenNeckStillClipCurves(clip, d, "Cabeca_Silhueta/Cabelo_Caido_Esq");
+
+        private static void BuildBrokenNeckStillClipCurves(AnimationClip clip, float d, string bone16Path)
         {
             float q1 = d * 0.25f, q2 = d * 0.50f, q3 = d * 0.75f;
             AddQuatTrack(clip, "Torso_Esguio",
@@ -749,12 +800,15 @@ namespace Canal420.EditorTools
             AddQuatTrack(clip, "Perna_Esq/Canela_Esq", (0f, new Vector3(6f, 0f, 0f)), (d, new Vector3(6f, 0f, 0f)));
             AddQuatTrack(clip, "Perna_Dir", (0f, new Vector3(5f, 0f, 0f)), (d, new Vector3(5f, 0f, 0f)));
             AddQuatTrack(clip, "Perna_Dir/Canela_Dir", (0f, new Vector3(4f, 0f, 0f)), (d, new Vector3(4f, 0f, 0f)));
-            AddQuatTrack(clip, "Cabeca_Silhueta/Cabelo_Caido_Esq", (0f, new Vector3(4f, 0f, -10f)), (q2, new Vector3(4.5f, 0f, -11f)), (d, new Vector3(4f, 0f, -10f)));
+            AddQuatTrack(clip, bone16Path, (0f, new Vector3(4f, 0f, -10f)), (q2, new Vector3(4.5f, 0f, -11f)), (d, new Vector3(4f, 0f, -10f)));
             AddScaleTrack(clip, "Cabeca_Silhueta/Boca_Escura",
                 (0f, new Vector3(1.04f, 1.24f, 1f)), (q2, new Vector3(1.05f, 1.30f, 1f)), (d, new Vector3(1.04f, 1.24f, 1f)));
         }
 
         private static void BuildVisceralAttackLungeClipCurves(AnimationClip clip, float d)
+            => BuildVisceralAttackLungeClipCurves(clip, d, "Cabeca_Silhueta/Cabelo_Caido_Esq");
+
+        private static void BuildVisceralAttackLungeClipCurves(AnimationClip clip, float d, string bone16Path)
         {
             float tMid = d * 0.42f;
             // Fluid skeletal attack lunge: coil -> violent torso pitch + arms lunging outward with flexing elbows + head/jaw snap
@@ -790,8 +844,8 @@ namespace Canal420.EditorTools
             AddQuatTrack(clip, "Perna_Dir", (0f, new Vector3(6f, 0f, 0f)), (d, new Vector3(26f, 0f, 0f)));
             AddQuatTrack(clip, "Perna_Dir/Canela_Dir", (0f, new Vector3(6f, 0f, 0f)), (d, new Vector3(36f, 0f, 0f)));
 
-            // Hair trails dramatically behind head snap
-            AddQuatTrack(clip, "Cabeca_Silhueta/Cabelo_Caido_Esq",
+            // Secondary bone 16 (hair / tie / shadow secondary) trails behind head/torso snap
+            AddQuatTrack(clip, bone16Path,
                 (0f, new Vector3(4f, 0f, -8f)), (tMid, new Vector3(-16f, 0f, 6f)), (d, new Vector3(-24f, 0f, 10f)));
 
             AddScaleTrack(clip, "Cabeca_Silhueta/Boca_Escura",
@@ -1689,9 +1743,9 @@ namespace Canal420.EditorTools
             smr.updateWhenOffscreen = true;
             smr.localBounds = new Bounds(new Vector3(0f, 0.90f * scale, 0.08f * scale), new Vector3(1.10f * scale, 2.05f * scale, 1.35f * scale));
 
-            // 5. Wire real Unity Animator + saved AnimatorController (plays real .anim clips at runtime)
+            // 5. Wire real Unity Animator + saved AnimatorController / archetype OverrideController
             Animator animator = GetOrAdd<Animator>(root);
-            animator.runtimeAnimatorController = controller;
+            animator.runtimeAnimatorController = EnsureArchetypeOverrideController(controller, archetype);
             animator.applyRootMotion = false;
             animator.updateMode = AnimatorUpdateMode.Normal;
             animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;

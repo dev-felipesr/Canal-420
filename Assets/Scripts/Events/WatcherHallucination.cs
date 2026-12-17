@@ -47,9 +47,15 @@ namespace Canal420.Events
         public Vector3 PeekWorldPosition => peekPoint != null ? peekPoint.position : transform.position;
         public Vector3 CurrentFigureWorldPosition => silhouetteObject != null ? silhouetteObject.transform.position : PeekWorldPosition;
 
+        internal bool HideViaDarkBlackoutRef => hideViaDarkBlackout;
+        internal Light[] NearbyLightsToPulseForTests { get => nearbyLightsToPulse; set => nearbyLightsToPulse = value; }
+        internal bool[] PulsedLightsWereLitForTests { get => pulsedLightsWereLit; set => pulsedLightsWereLit = value; }
+        internal bool HasUnrestoredPulsedLightsForTests { get => hasUnrestoredPulsedLights; set => hasUnrestoredPulsedLights = value; }
+        internal bool HasTriggeredForTests { get => hasTriggered; set => hasTriggered = value; }
+
         private void Awake()
         {
-            cachedPlayer = FindAnyObjectByType<PlayerController>();
+            cachedPlayer = PlayerController.Instance ?? FindAnyObjectByType<PlayerController>();
             if (silhouetteObject != null)
             {
                 spasmAnim = silhouetteObject.GetComponent<HumanoidSpasmAnimator>();
@@ -166,6 +172,17 @@ namespace Canal420.Events
             if (silhouetteObject != null) silhouetteObject.SetActive(false);
         }
 
+        private Camera cachedMainCamera;
+
+        private Camera GetMainCamera()
+        {
+            if (cachedMainCamera == null || !cachedMainCamera.isActiveAndEnabled)
+            {
+                cachedMainCamera = Camera.main;
+            }
+            return cachedMainCamera;
+        }
+
         private void Update()
         {
             if (!isArmed || isRetreating || hasTriggered || silhouetteObject == null)
@@ -179,7 +196,7 @@ namespace Canal420.Events
             }
 
             armedElapsed += Time.deltaTime;
-            Camera cam = Camera.main;
+            Camera cam = GetMainCamera();
             if (cam == null) return;
 
             Vector3 eyeTarget = peekPoint.position + Vector3.up * eyeHeightOffset;

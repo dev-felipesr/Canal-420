@@ -161,6 +161,34 @@ To close EditMode blind spots, capture a **pre-change PlayMode baseline** on an 
   - `VIS-12b`: Day 3 Blackout + Flashlight Focused (`(-1.80, 1.65, 1.28)` -> `(2.503, 1.50, 1.28)`) — validates flashlight bloom, bounce, volumetric cone, and dark 32-bit vs 64-bit HDR banding (`LIGHT-006`).
   - `VIS-12c`: PlayMode/Standalone Window Frost & Parallax Parity (`SalaSul`, `CozinhaOeste`, `QuartoFilhas` Day 4 Dawn) — proves `LIGHT-001` fix (18% edge frost only, distinct skylines, working X-parallax).
 
+### 6.3. Stage 2 Block `B1-03` Pre/Post PlayMode Runtime Verification (`LIGHT-001`, `LIGHT-002`, `BUILD-001`)
+Captured inside isolated Metal 4 PlayMode (`1920×1080`, `Alto`, `Brightness=0.50`, `BrightShadows=OFF`, `12` settled frames/view) before and after `B1-03`:
+- **Pre-`B1-03` Artifact:** [Stage2_PreOpt_Runtime_B1_03.json](Evidence/Stage2_PreOpt_Runtime_B1_03.json) & [Captures_Stage2_Runtime/Pre_B1_03/](Evidence/Captures_Stage2_Runtime/Pre_B1_03/)
+- **Post-`B1-03` Artifact:** [Stage2_Post_B1_03.json](Evidence/Stage2_Post_B1_03.json) & [Captures_Stage2_Runtime/Post_B1_03/](Evidence/Captures_Stage2_Runtime/Post_B1_03/)
+
+| Check / View ID | Pre-`B1-03` (`Stage2_PreOpt_Runtime_B1_03.json`) | Post-`B1-03` (`Stage2_Post_B1_03.json`) | Verified Outcome |
+|---|---|---|---|
+| **8 Window/Backdrop Renderers (`isPartOfStaticBatch`)** | `7/8` batched (`true`), `Combined Mesh (root: scene) 4 / 8 / 19` | **`0/8` batched (`false`)** (`Cube` / `Quad`, `"DisableBatching"="True"`) | `LIGHT-001` resolved; crisp 18% edge frost, clear center glass, distinct skylines & X-parallax |
+| **`VIS-03` (Corridor W->E, Day 1)** | Mean `0.1768`, P50 `0.1786`, Clip `0.00%` | Mean `0.1766`, P50 `0.1786`, Clip `0.00%` | Parity preserved; zero shadow acne on walls/doorframes/table |
+| **`VIS-05` (Master Bedroom, Day 1)** | Mean `0.0926`, P50 `0.0851`, Clip `0.00%` | Mean `0.0926`, P50 `0.0851`, Clip `0.00%` | Parity preserved; `Luz_Abajur_Margaret` (`0.04/0.12`) acne-free |
+| **`VIS-07` (Office, Day 1)** | Mean `0.0753`, P50 `0.0507`, Clip `0.00%` | Mean `0.0753`, P50 `0.0507`, Clip `0.00%` | Parity preserved; `Luz_Mesa_Escritorio_Circuito` (`0.04/0.12`) acne-free |
+| **`VIS-12b` (Day 3 Blackout + Flashlight)** | Mean `0.0522`, Max `0.7445`, P50 `0.0420`, Clip `0.00%` | Mean `0.0519`, Max `0.7759`, P50 `0.0420`, Clip `0.00%` | Parity preserved; `Lanterna_Mao_Pivot` (`0.04/0.12`) acne-free |
+| **`VIS-12c_SalaSul` / `QuartoNorte` / `CozinhaOeste` / `QuartoFilhas`** | Batched UVs smeared (`Combined Mesh`), `0.00%` clip | Unbatched (`isPartOfStaticBatch: false`), `0.00%` clip | Crisp raindrop streaks, 18% edge frost, and intact Dawn/Sodium skybox parallax |
+| **Shadow Atlas Log (`4096²`)** | `7×` `Reduced additional punctual light shadows` (`17–23` maps) | `7×` `Reduced additional punctual light shadows` (`17–23` maps) | Expected unchanged until `B3-01` (`PERF-GPU-003`) |
+
+### 6.4. Stage 2 Block `B2-02` Pre/Post `PROF-CPU-02` Transition Runtime Verification (`PERF-CPU-002`)
+Captured across **3 consecutive Day 1 -> Day 2 -> Day 3 -> Day 4 -> Main Menu cycles** (`15` transitions) inside isolated Metal 4 PlayMode (`Apple M5`, `InMemoryPreferencesBackend`) before and after `B2-02`:
+- **Pre-`B2-02` Artifact:** [Stage2_PreOpt_Runtime_B2_02.json](Evidence/Stage2_PreOpt_Runtime_B2_02.json)
+- **Post-`B2-02` Artifact:** [Stage2_Post_B2_02.json](Evidence/Stage2_Post_B2_02.json)
+
+| Metric (`PROF-CPU-02`) | Pre-`B2-02` (`Stage2_PreOpt_Runtime_B2_02.json`) | Post-`B2-02` (`Stage2_Post_B2_02.json`) | Delta / Verified Outcome |
+|---|---|---|---|
+| **Mean Transition Time (`15` transitions)** | `11.745 ms` | **`6.351 ms`** | **`-45.9%`** (`5.394 ms` saved per transition) |
+| **Cycle 1 (`Day1 / Day2 / Day3 / Day4 / Menu`)** | `32.821 / 12.008 / 23.348 / 12.722 / 16.173 ms` | `21.302 / 4.839 / 10.335 / 1.855 / 13.949 ms` | Eliminated per-transition `CacheSceneInteractiveProps` 5,414-Transform scan |
+| **Cycle 2 (`Day1 / Day2 / Day3 / Day4 / Menu`)** | `7.440 / 5.879 / 11.459 / 5.458 / 15.596 ms` | `2.326 / 1.993 / 3.735 / 1.561 / 12.968 ms` | `Day2`/`Day3` frame `GC.Alloc` `654,921 / 655,193 B` -> **`26,465 / 26,735 B`** (`-96%`) |
+| **Cycle 3 (`Day1 / Day2 / Day3 / Day4 / Menu`)** | `6.557 / 4.111 / 5.255 / 4.419 / 12.934 ms` | `1.971 / 1.999 / 3.534 / 1.640 / 11.254 ms` | `Day2`/`Day3` frame `GC.Alloc` `643,531 / 657,283 B` -> **`15,073 / 28,129 B`** |
+| **Live Object Counts (Cycle 2 -> Cycle 3)** | `Material: 261->261, Texture2D: 268->268, RT: 17->17, AudioClip: 103->103` | `Material: 261->261, Texture2D: 268->268, RT: 18->18, AudioClip: 103->103` | `0` monotonic resource growth across cycles (`RT=18` includes wired `InventoryInspectorUI` preview RT) |
+
 ---
 
 ## 7. Major Performance Bottlenecks (Prioritized Summary)
@@ -172,7 +200,7 @@ To close EditMode blind spots, capture a **pre-change PlayMode baseline** on an 
 | 3 | `PERF-GPU-004` | **Mirror Camera SSAO + 2nd Shadow Pass + 60 Hz Bypass** | `Camera_Reflexo_Espelho` uses `PC_Renderer` (SSAO + shadows) and bypasses 20 Hz whenever `Armed` or flashlight is on | Eliminates Bathroom GPU frame spike | `B3-01` |
 | 4 | `PERF-GPU-002` | **Redundant Back-Face 5×5 PCF Shadow Fetch** | `LowPolyDirtyLit.shader:685-714` fetches shadow+cookie when `dot(N,L) <= 0` for `Y < 0.78m` | Zero-visual-delta fragment GPU savings across all furnished rooms | `B3-02` |
 | 5 | `PERF-CPU-001` | **Per-Frame UGUI Canvas Dirtying & String Alloc** | `InteractionSystem.Update` mutates `sizeDelta`/`color`/`text`/`alpha` & calls `col.gameObject.name`/`NormalizedTaskId` every frame | `0` idle `Canvas.BuildBatch` calls & `0 B/frame` idle `GC.Alloc` | `B3-04` |
-| 6 | `PERF-CPU-002` | **5,414-Transform Scans on Every Day Transition** | `PsychologicalHorrorDirector.ConfigureForDay` & `DayManager` run sorted `FindObjectsByType` + 7+ DFS walks every transition | Eliminates transition CPU hitches & transient GC arrays | `B2-02` |
+| 6 | `PERF-CPU-002` | **5,414-Transform Scans on Every Day Transition** | `PsychologicalHorrorDirector.ConfigureForDay` & `DayManager` run sorted `FindObjectsByType` + 7+ DFS walks every transition | Eliminates transition CPU hitches & transient GC arrays (`11.745 ms -> 6.351 ms`, `-96%` Day 2/3 GC alloc) | `B2-02` *(Resolved)* |
 | 7 | `PERF-CPU-003` | **Unculled 20 FPS CRT CPU Synthesis + `Probe_Sala`** | `43,200`-px dual-pass CPU synthesis + `172.8 KB` upload + probe render runs even when occluded behind walls | `0` CRT CPU/probe work when player is outside Living Room/Arch | `B3-04` |
 | 8 | `PERF-GPU-005`/`006` | **`73.49 MB` Textures + `16 MB` ColorHigh Cookie Atlas** | `42` uncompressed Details PNGs (`30/42` NPOT squashed) + `2048²` `KENOMA` + `2048² ColorHigh` for 7 grayscale cookies | `~43–55 MB` VRAM saved + crisper 3D printed documents | `B3-02` |
 | 9 | `PERF-GPU-008` | **Cold First-Frame PSO Compile (`124.97 ms`)** | `VIS-01` took `124.971 ms` vs `1.79 ms` warm; empty `m_GraphicsStateCollection` + unstripped Terrain/Lightmap/Video variants | Eliminates first-encounter shader hitches & speeds builds | `B3-02` |
@@ -200,3 +228,80 @@ Every Stage 2 performance or rendering block (`B1-03`, `B2-02`, `B3-01`..`B3-05`
    - `PROF-CPU-03`: `0` `ProceduralCRTFeed.RenderFrameNow` calls and `0` `Probe_Sala.RenderProbe` calls while occluded in `Banheiro`.
    - Warm `VIS-03` EditMode `Camera.Render()` timing stays `<= 3.738 ms` (EditMode-to-EditMode parity only); actual PlayMode CPU/GPU frame-time improvement MUST be proved strictly against the separate pre-change PlayMode `PlayerLoop` baseline (`N/A` if uncaptured); cold `VIS-01` PSO hitch reduced via traced `GraphicsStateCollection`.
 5. **Rejection / Rollback Trigger:** Any controlled experiment (`B3-03` corridor gradient, `B3-03` 64-bit HDR, `B3-01` MSAA/SMAA/SSAO decoupling, `B3-02` `DepthPriming = Auto`) that introduces visible shadow acne, dark banding, doorframe aliasing regressions, or >5% GPU frame-time regression MUST be rejected and rolled back immediately.
+
+---
+
+## 6. Stage 2 Block `B3-01` Runtime Telemetry & Visual Delta (`2026-12-17`)
+
+> **Stage 1 Baseline Preserved:** All Stage 1 tables above (`RENDER_TELEMETRY_AND_CAPTURES.json`, `C420-AUDIT-20261216-5c74d55`) remain untouched. Measurements below compare isolated PlayMode Metal captures (`1920×1080`, Apple M5) before vs. after `B3-01` (`Stage2_PreOpt_Runtime_B3_01.json` vs. `Stage2_Post_B3_01.json`).
+
+| Metric / Gate | Pre-`B3-01` (`Stage2_PreOpt_Runtime_B3_01.json`) | Post-`B3-01` (`Stage2_Post_B3_01.json`) | Notes / Delta |
+|---|---|---|---|
+| **URP Shadow Atlas Downgrades (`VIS-01..12` + `Baixo..Ultra`)** | **`24`** (`21/22/23` maps in `4096²`; `8..22` maps in `2048²`) | **`0`** (`0` across all 22 views & all 4 tiers) | **`-100%`** (`256/512/1024` tiers + 6 tier-1 small lamps + `2048²` Low/Med step-down) |
+| **MSAA vs. Post-Process / Desligado AA** | `Médio`/`Alto`: `2x` MSAA + SMAA; `Ultra`: `4x` MSAA + SMAA | `1x` MSAA decoupled across `Desligado`, `FXAA`, and `SMAA` | Eliminates redundant MSAA resolve + edge passes (`GameSettingsUI`) |
+| **SSAO Renderer Tiering** | Single `PC_Renderer` (full-res Bilateral SSAO) on all tiers & sub-cameras | `0: PC_Renderer_NoSSAO`, `1: PC_Renderer_HalfSSAO` (Downsample + Gaussian), `2/3: PC_Renderer` | Mirror & `[I]` Inventory cameras use `PC_Renderer_NoSSAO` (`SetRenderer(1)`) |
+| **Mirror & Inventory RT Overhead** | Mirror `renderShadows=true` + armed-flag 60 Hz bypass; `[I]` RT eager `640×640` `2x` MSAA | Mirror `renderShadows=false`, `isMirrorDoorDiscrepancyShowing`, stationary flashlight 20 Hz; `[I]` RT lazy on `[I]`, `antiAliasing=1` | `0` eager `640×640` RT allocation before `[I]` opens (`PlayMode_B3_01`) |
+| **Volumetric Cone Culling** | All active-light `ScatterVolume` cones drawn across house | `> 10 m` distance + closed-room door culling in `AtmosphericParticlesController.LateUpdate` | Cuts off-room `ZTest Always` cone overdraw |
+| **`Texture2D` Runtime Footprint (`Profiler`)** | `277` textures, `127.94 MB` | `277` textures, `127.94 MB` *(texture compression & `1024²` cookies deferred to `B3-02`)* | Expected unchanged in `B3-01`; `[I]` RT lazy-saved at startup |
+| **Visual Parity (`VIS-03/05/12a/12b/12c_*`)** | `pct_gt_098 = 0.00%` | `pct_gt_098 = 0.00%` across all 22 views; mirror reflection, Day 3 portrait cone & all 4 windows intact | Verified via direct PNG inspection (`Captures_Stage2_Runtime/Post_B3_01/`) |
+
+---
+
+## 7. Stage 2 Block `B3-02` Runtime Telemetry, VRAM & `DepthPriming` Benchmark (`2026-12-17`)
+
+> **Stage 1 Baseline Preserved:** All Stage 1 tables above (`73.49 MB`, `16.00 MB`, `124.971 ms`) remain untouched. Measurements below compare isolated PlayMode Metal captures (`1920×1080`, `Alto`, Apple M5) before vs. after `B3-02` ([Stage2_PreOpt_Runtime_B3_02.json](Evidence/Stage2_PreOpt_Runtime_B3_02.json) vs. [Stage2_Post_B3_02.json](Evidence/Stage2_Post_B3_02.json)).
+
+| Metric / Gate | Pre-`B3-02` (`Stage2_PreOpt_Runtime_B3_02.json`) | Post-`B3-02` (`Stage2_Post_B3_02.json`) | Notes / Delta |
+|---|---|---|---|
+| **Project Disk `Texture2D` Footprint (`Details + Retro + Cookies + Chars + KENOMA`)** | `73.49 MB` (Stage 1) / `details_tex_mb = 56.11`, `kenoma_tex_mb = 10.67` | **`20.55 MB`** (`<= 35 MB` gate PASS; `Details = 14.17 MB`, `KENOMA = 2.00 MB`, `Retro = 1.97 MB`, `Chars = 1.77 MB`, `Cookies = 0.63 MB`) | **`-72.0%`** vs. Stage 1; `35/35` `Details` PNGs verified `TextureFormat.BC7` (`npotScale=None`, `aniso=4`, `mipmapEnabled=isPot`); `13/13` `RetroSurface` preserved `Uncompressed` (`aniso=4`) |
+| **Total PlayMode `FindObjectsOfTypeAll<Texture2D>` (`Profiler`, incl. Editor GUI)** | `277` textures, `127.94 MB` (`details_tex_mb = 56.11`, `kenoma_tex_mb = 10.67`) | `277` textures, **`79.08 MB`** (`details_tex_mb = 15.91`, `kenoma_tex_mb = 2.00`) | **`-48.86 MB`** total Editor-PlayMode `Texture2D` drop (game-only assets verified `<= 35 MB` inside `PlayMode_B3_02_*`) |
+| **URP Light Cookie Atlas (`PC_RPAsset`)** | `2048×2048`, `ColorHigh (3)`, **`16.00 MB`** | `1024×1024`, `GrayscaleHigh (1, R16)`, **`2.00 MB`** | **`-87.5%`** (`-14.00 MB`; `<= 2 MB` gate PASS) |
+| **Camera `farClipPlane` & Tiered `shadowDistance`** | `1000.00 m`; `16 / 20 / 22 / 26 m` (`Alto = 22 m`) | **`28.00 m`**; **`12 / 14 / 16 / 18 m`** (`PC_RPAsset = 18 m`) | Full corridor (`VIS-03`) & kitchen (`VIS-02`) shadow sightlines verified intact |
+| **HLSL Back-Face Shadow Guard & Portal Bounds** | Hardcoded 3 portal rects in `LowPolyDirtyLit.shader`; `GetAdditionalLight(..., shadowMask)` ran when `floorReturn && dot(N,L) <= 0` | Global `_CanalPortalBounds[4]` / `_CanalPortalMeta[4]` / `_CanalPortalCount=3` from `InteriorLightingController`; direct shadow/cookie tap gated on `dot(N,L) > 0` | `mean` luminance across all 9 `VIS-01..12c` views identical to 4 decimal places (`0.0955 / 0.1016 / 0.1767 / 0.0742 / 0.0926 / 0.1527 / 0.0751 / 0.1476 / 0.0686`); `pct_gt_098 = 0.00%` |
+| **`GraphicsStateCollection` & Variant Stripping** | `m_GraphicsStateCollection: null`, Terrain/MainLightShadows/MixedLighting/LensFlare/Video/Linear+Exp Fog enabled | `Canal420.graphicsstate` (`48` variants, `65` states, `m_CollectionStartupAction = 2 Warmup`, `m_WarmupAsync = 0`) + unused variants stripped + `UploadMeshData(true)` (`BuildPipeline.isBuildingPlayer`) | Note: cold `VIS-01` `Camera.Render()` in isolated fresh `-batchmode` copy measured `713.841 ms` vs `183.081 ms` pre-`B3-02` due to fresh Metal shader-cache compilation; runtime startup warmup configured for player builds |
+| **`DepthPrimingMode` Controlled A/B Experiment** | `Disabled (0)` | **Kept `Disabled (0)` (`Auto` rejected)** | 6-view Metal PlayMode benchmark: `Disabled = 8.308 ms` vs. `Auto = 8.406 ms` (`max_delta = 0`); TBDR Apple M5 Forward+ avoids redundant depth prepass |
+| **Close-Up Document & Visual Inspection** | Stage 1 / `Pre_B3_02` baseline | `Tex_Jornal_Baixada_1994.png`, `Tex_Calendario_Set1994.png`, `VIS-02/03/05/12a/12c` crisp (`0.00%` clipping) | Verified directly via PNG inspection (`Captures_Stage2_Runtime/Post_B3_02/`) |
+
+---
+
+## 8. Stage 2 Block `B3-03` Controlled A/B Experiment Outcome (`2026-12-17`)
+
+> **Empirical Disposition (`B3-03`):** Both optional experimental arms (`LIGHT-003` corridor range/spot widening & `LIGHT-006` 64-bit HDR) were executed strictly inside an isolated disposable PlayMode copy (`1920×1080`, `Ultra` tier, Apple M5 Metal 4, `50%` & `100%` brightness across `VIS-03`, `VIS-04`, `VIS-08`, `VIS-09`, `VIS-12b` -> `30` PNG captures) and **REJECTED (`Baseline Retained — Pending Optional Developer A/B Override`)**. Zero production code, scene, or asset changes were committed.
+> - **A/B Telemetry JSON:** [Stage2_B3_03_AB_Comparison.json](Evidence/Stage2_B3_03_AB_Comparison.json)
+> - **A/B Capture Folders:** [Captures_Stage2_Runtime/B3_03_AB/](Evidence/Captures_Stage2_Runtime/B3_03_AB/) (`Baseline/`, `VariantA_Corridor/`, `VariantB_HDR64/`)
+
+| View & Brightness | Baseline (`2.26m/48°`, `32-bit`) | Variant A (`LIGHT-003`: `2.75m/56°`) | Variant B (`LIGHT-006`: `64-bit HDR`) | Disposition & Observation |
+|---|---|---|---|---|
+| **`VIS-03` (50% / 100%)** | Mean `0.1766` / `0.3088`, P50 `0.1804` / `0.3176` | Mean `0.1857` (`+0.0091`) / `0.3227` (`+0.0139`), P50 `0.1882` / `0.3333` | Mean `0.1758` / `0.3092` | **Variant A lifts & flattens corridor chiaroscuro (`ADR-006`)** |
+| **`VIS-04` (50% / 100%)** | Mean `0.0745` / `0.1551`, P50 `0.0510` / `0.1294` | Mean `0.0807` (`+0.0062`) / `0.1687` (`+0.0136`), P50 `0.0627` / `0.1490` | Mean `0.0749` / `0.1462` | **Variant A noticeably brightens dark east-wing wall (`+23%` P50 at 50%)** |
+| **`VIS-08` (50% / 100%)** | Mean `0.0414` / `0.0771`, P50 `0.0392` / `0.0824` | Mean `0.0410` / `0.0767` | Mean `0.0414` / `0.0767` | Blackout baseline (`min >= 0.010`) preserved |
+| **`VIS-09` (50% / 100%)** | Mean `0.0414` / `0.0767`, `1.020–1.127 ms` | Mean `0.0410` / `0.0767`, `0.944–1.013 ms` | Mean `0.0414` / `0.0767`, `0.905–0.966 ms` | `ApplyDaySetupImmediate` corridor blackout state unchanged without switch activation |
+| **`VIS-12b` (50% / 100%)** | Mean `0.0602` / `0.1030`, `darkCols = 1873 / 4203` | Mean `0.0624` / `0.1025` | Mean `0.0624` / `0.1023`, `darkCols = 1740 / 3677` | **Variant B dark-gradient difference visually imperceptible (dithering + 8-bit display output) while doubling HDR RT bandwidth** |
+| **Invariants (`max HSV sat`, `pct_gt_098`)** | `0.4309 <= 0.45f`, `0.00%` | `0.4309 <= 0.45f`, `0.00%`, `AssertBeamCoverage` PASS | `0.4309 <= 0.45f`, `0.00%` | **Both arms Rejected; production retains `2.26m/48°` & `32-bit` HDR** |
+
+---
+
+## 9. Stage 2 Block `B3-04` Runtime Telemetry & CPU Optimization Delta (`2026-12-17`)
+
+> **Stage 1 Baseline Preserved:** All Stage 1 tables above remain untouched. Measurements below compare isolated PlayMode Metal captures (Apple M5, `ProfilerRecorder`) before vs. after `B3-04` ([Stage2_PreOpt_Runtime_B3_04.json](Evidence/Stage2_PreOpt_Runtime_B3_04.json) vs. [Stage2_Post_B3_04.json](Evidence/Stage2_Post_B3_04.json)). Counters unavailable on Apple M5 (`Canvas.SendWillRenderCanvases`, `Audio DSP Load`) retain `-1` (`N/A`) rather than fabricated zeros.
+
+| Metric / Gate | Pre-`B3-04` (`Stage2_PreOpt_Runtime_B3_04.json`) | Post-`B3-04` (`Stage2_Post_B3_04.json`) | Notes / Delta |
+|---|---|---|---|
+| **`PROF-CPU-01` Idle `Canvas.BuildBatch` (180 frames)** | `180` (`1.00` rebuild/frame) | **`0`** (`0.00` rebuilds/frame) | **`-100%`** (`InteractionSystem` crosshair/prompt/subtitle/toast dirty guards + 4 nested sub-canvases) |
+| **`PROF-CPU-01` Idle Main Thread / `GC.Alloc`** | `0.471 ms` / `517.6 B/frame` | **`0.439 ms`** / **`475.1 B/frame`** | `-6.8%` main thread, `-42.5 B/frame` (`InspectableObject` cached `NormalizedTaskId`/prompt, `EntityId` wall/door cache) |
+| **`PROF-CPU-01` Hover `Canvas.BuildBatch` (180 frames)** | `180` (`1.00` rebuild/frame) | **`0`** (`0.00` rebuilds/frame) | **`-100%`** (`ApplyCrosshairVisual` & `ShowPromptSmooth` epsilon convergence guards) |
+| **`PROF-CPU-01` Hover Main Thread / `GC.Alloc`** | `0.218 ms` / `419.9 B/frame` | **`0.201 ms`** / **`379.7 B/frame`** | `-7.8%` main thread, `-40.2 B/frame` steady hover |
+| **`PROF-CPU-03` Closed `Banheiro` CRT Updates (`2.0s`)** | `40` `RenderFrameNow` calls | **`0`** calls (`9,832` frames) | **`-100%`** (off-room visibility + `IsPositionInLivingRoomOrArch` + `MainMenuUI.IsAnyOpen` gating; zero-copy `GetRawTextureData<Color32>`) |
+| **`PROF-CPU-03` Closed `Banheiro` `Probe_Sala` Calls (`2.0s`)** | `2` `RenderProbe()` calls | **`0`** calls | **`-100%`** (culled alongside CRT updates while off-room & not visible) |
+| **`PROF-CPU-03` Living Room Re-Entry Refresh (`<= 2` frames)** | `false` *(no un-cull transition)* | **`true`** | Immediate frame-1 refresh on `wasCulled -> visible` transition (`RenderFrameCountForTests` + `ProbeRenderCountForTests`) |
+| **`PROF-CPU-04` Day 3 Corridor/Mirror + Flashlight** | `25.763 ms` / `1,020.3 B/frame` *(probe settle)*; `DSP = -1.000` (`N/A`) | **`0.208 ms`** / **`592.6 B/frame`**; `DSP = -1.000` (`N/A`) | `-41.9%` GC (`-427.7 B/frame`) via `SanityEffects` static/wave split, `InventoryState.HasDay3CorridorPower`, `PlayerController` capsule/camera epsilon guards, cached `Camera.main` & `WaitForSeconds`, lazy `HorrorScreenOverlay` textures, and 14× `Apply(false, true)` |
+
+---
+
+## 10. Stage 2 Block `B3-05` Audio Engine Reliability & Efficiency (`2026-12-17`)
+
+> **`ADR-005` Preservation Verified:** All `76/76` restored audio clips and `.meta` importers under `Assets/Audio/` (`156` entries total) remain 100% SHA-256 byte-identical to `PREFLIGHT_MANIFEST.json`. `Audio.DSPLoad` remains `N/A` (`-1.000`, `ProfilerRecorder` `Valid == false` on Apple M5).
+
+- **`AUDIO-002` + `PERF-CPU-005` (Converged Zero-Churn & Silent Voice Freeing):** Added `float` reverb accumulators (`smoothReverbRoom`/`RoomHF`/`RoomLF`/`Reflections`/`Reverb`) fixing high-FPS `RoundToInt` stall + convergence dirty-guards on `UpdateRoomAcoustics` and `SmoothOcclusionSlots` (`0` redundant `AudioReverbZone` & `AudioLowPassFilter` writes across 30 converged frames in `PlayMode_B3_05`); stopped `dreadProximitySource` when silent (`<= 0.0001f`).
+- **`AUDIO-003` (Sample-Rate-Normalized Limiter):** Anchored `Canal420MasterLimiter` `attackCoeff`/`releaseCoeff` to `48,000 Hz` (`0.03f` / `0.0004f` bit-exact at `48 kHz`) via `AudioSettings.outputSampleRate` + `OnAudioConfigurationChanged` using lock-free `volatile float` fields (zero Unity API calls on the DSP audio thread), verified via `TEST-AUD-02` at `44.1 kHz`, `48 kHz`, and `96 kHz` (`<= 0.98` ceiling, `0` NaN/Inf, `<= 0.025` envelope delta across equivalent ms timestamps).
+- **`AUDIO-004` / `005` / `006` / `008`:** Isolated `AudioBus.UI` into a 2-slot `ignoreListenerPause = true` pool, expanded `foley2DPool` to 6 slots using `Stop() + clip + Play()`, updated `foley2DPool` / `binauralPool` / `uiPool` / `foley3DPool` in `RefreshLiveBusVolumesImmediate()`, unified `CassetteTapeHauntD2` onto `HorrorStingers`, set `tvSpatialSource.dopplerLevel = 0f`, made `PhoneHalfRingAborted` lazy-only, and verified `TEST-AUD-01` (`Corredor_Oeste -> Banheiro` closed/ajar/open door occlusion + all 7 `CurrentRoomAcousticId` rooms).
